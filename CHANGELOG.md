@@ -10,6 +10,11 @@
 
 ## [Unreleased]
 
+### Fixed — Inventario › Ajuste a Kepler: lo que el recuento no visitó no se borra (ICR.8E.45 · 2026-12-29)
+- Si Prevención recuenta un producto en unos lugares y no pasa por otro donde el inventario lo había contado (la bodega o un anaquel), la corrección ahora suma ese lugar con lo que se contó ahí. Antes esa mercancía desaparecía de Kepler.
+- Si lo recontado ya alcanza por sí solo todo lo que se había contado, no se suma nada: la mercancía sólo cambió de lugar.
+- La pantalla dice qué productos se sumaron así y cuáles no. Si lo contado por lugar no cuadra con el cierre, el ajuste se detiene.
+
 ### Fixed — La API se caía al abrir «Pólizas» de Tickets sin factura (OPS.MEM.5 · 2026-12-29)
 - Sacar el mes de cada póliza creaba un formateador de fechas por renglón y llenaba la memoria del servidor. Ahora se usa uno solo; lo que muestra la pantalla no cambia. Detalle en `docs/GOTCHAS.md` §107.
 

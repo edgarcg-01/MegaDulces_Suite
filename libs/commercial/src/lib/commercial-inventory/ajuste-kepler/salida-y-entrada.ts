@@ -30,6 +30,11 @@ import { costoDe, huellaDeLote, UNIDAD_BASE, type AjusteCalculado, type LoteCalc
  * entrada lo sube a cero y suma lo recontado. Da lo mismo cuándo se capturen los documentos; por eso lo que Kepler decía en
  * ese momento sólo se usa como testigo.
  *
+ * `[ICR.8E.45]` **Un lugar que el recuento no visitó se queda con su primer conteo**, sea de bodega o de tienda (Edgar,
+ * 2026-12-29: «apliquemos lo de bodega + lo recontado en tienda», y después «autorizo sumar»). Medido en INV-2026-00034: 131
+ * recuentos cerraron sin pasar por la bodega donde el primer conteo encontró el producto, y 43 sin pasar por un anaquel de la
+ * tienda; rectificar sólo con lo visitado borraba esa mercancía de Kepler. Ver `loRectificado`.
+ *
  * ⛔ Lo que no tiene ficha en Kepler de la sucursal no puede entrar, y lo contado en una unidad sin equivalencia no es una
  * cantidad: ninguno de los dos entra con lo contado al cierre, y se declaran.
  */
@@ -48,7 +53,10 @@ export interface ProductoDePrevencion {
   sku: string;
   recount_id: string | null;
   contado: boolean;
+  /** Lo que se contó en los lugares que visitó el recuento. */
   recuento: number | null;
+  /** Lo que el primer conteo dejó en los lugares que el recuento no visitó; `null` = no se sabe cuánto; sin dato, nada. */
+  sin_visitar?: number | null;
   /** Lo contado con que cerró el inventario; `null` = el cierre no lo dejó escrito. */
   contado_al_cierre: number | null;
   /** El cierre ya decidió con cuánto queda (no es de clase P) y aun así está en la lista: «lo viejo» es eso, no lo contado. */
@@ -70,6 +78,22 @@ export function cuadraConKepler(foto: number, movido: number, kepler: number | n
   const antes = foto + movido;
   const tolera = Math.max(1, Math.abs(foto) * 0.1);
   return [antes, antes - Math.max(foto, 0), viejo ?? antes].some((x) => Math.abs(kepler - x) <= tolera);
+}
+
+/**
+ * Con cuánto queda un producto recontado: lo de los lugares visitados más lo de los lugares que nadie volvió a ver.
+ *
+ * Si los visitados ya tienen por sí solos todo lo del primer conteo (con lo que se movió desde el corte), lo demás ya se pasó a
+ * ellos y sumarlo lo contaría dos veces. Medido: 600 en tienda y 600 en bodega; al recontar, la tienda sola tenía 1,176.
+ */
+export function loRectificado(
+  p: { recuento: number; sin_visitar: number; contado_al_cierre: number | null; movido: number },
+): { cantidad: number; sumado: number; ya_estaba: boolean } {
+  const recuento = r4(p.recuento);
+  const falta = r4(p.sin_visitar);
+  if (falta <= 0) return { cantidad: recuento, sumado: 0, ya_estaba: false };
+  if (recuento >= r4((p.contado_al_cierre ?? 0) + p.movido)) return { cantidad: recuento, sumado: 0, ya_estaba: true };
+  return { cantidad: r4(recuento + falta), sumado: falta, ya_estaba: false };
 }
 
 export interface OpcionesSalidaYEntrada {
@@ -106,6 +130,8 @@ export function enSalidaYEntrada(
   const dudosos: string[] = [];
   const sinFicha: string[] = [];
   const sinUnidad: string[] = [];
+  const sumados: string[] = [];
+  const yaEstaban: string[] = [];
   /** Con qué tiene que quedar cada producto de Prevención, sacado de lo que se contó y no de los documentos. */
   const debeQuedar = new Map<string, { foto: number; movido: number; queda: number }>();
   let sinRevisar = 0;
@@ -158,8 +184,15 @@ export function enSalidaYEntrada(
       bloqueos.push({ sku, motivo: 'No se sabe qué se movió en Kepler entre el corte y el conteo de Prevención: su rectificación no se puede calcular.' });
       continue;
     }
+    if (p.sin_visitar === null) {
+      bloqueos.push({ sku, motivo: 'El recuento no pasó por un lugar donde el primer conteo lo encontró, y no se sabe cuánto había ahí: lo contado por lugar no suma lo del cierre.' });
+      continue;
+    }
     const viejo = r4(quedo + p.movido);
-    const recuento = r4(p.recuento);
+    const final = loRectificado({ recuento: p.recuento, sin_visitar: p.sin_visitar ?? 0, contado_al_cierre: p.contado_al_cierre, movido: p.movido });
+    const recuento = final.cantidad;
+    if (final.sumado > 0) sumados.push(sku);
+    if (final.ya_estaba) yaEstaban.push(sku);
     if (!cuadraConKepler(foto, p.movido, p.kepler_al_recontar, viejo)) dudosos.push(sku);
     debeQuedar.set(sku, { foto, movido: p.movido, queda: recuento });
     if (recuento === viejo) continue;
@@ -211,6 +244,10 @@ export function enSalidaYEntrada(
     declarado.push(`${sinFicha.length} producto(s) de Prevención no tienen ficha con unidad en Kepler de la sucursal y no pueden entrar: ${sinFicha.sort().slice(0, 10).join(', ')}${sinFicha.length > 10 ? '…' : ''}.`);
   if (sinUnidad.length)
     declarado.push(`${sinUnidad.length} producto(s) se contaron en una unidad que no se puede convertir: no entran con ese conteo, entran con el de Prevención: ${sinUnidad.sort().slice(0, 10).join(', ')}${sinUnidad.length > 10 ? '…' : ''}.`);
+  if (sumados.length)
+    declarado.push(`${sumados.length} producto(s) se recontaron sin pasar por todos los lugares donde se habían contado: se rectifican con lo recontado más lo que el primer conteo dejó en los que faltaron: ${sumados.sort().slice(0, 10).join(', ')}${sumados.length > 10 ? '…' : ''}.`);
+  if (yaEstaban.length)
+    declarado.push(`${yaEstaban.length} producto(s) ya tenían en lo recontado todo lo del primer conteo: los lugares que faltaron no se sumaron, porque esa mercancía ya se había pasado: ${yaEstaban.sort().slice(0, 10).join(', ')}${yaEstaban.length > 10 ? '…' : ''}.`);
   if (dudosos.length)
     declarado.push(`${dudosos.length} producto(s) tenían en Kepler, al contarlos, algo distinto de lo que dicen sus movimientos. Revisa su existencia después de la rectificación: ${dudosos.slice(0, 10).join(', ')}${dudosos.length > 10 ? '…' : ''}.`);
   const sinCosto = lotes.reduce((s, l) => s + l.renglones_sin_costo, 0);

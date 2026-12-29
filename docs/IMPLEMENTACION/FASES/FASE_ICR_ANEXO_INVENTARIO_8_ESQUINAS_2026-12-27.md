@@ -209,6 +209,20 @@ rectificado»*). Reemplaza el punto 3 de `8E.34`. Son cuatro documentos, en este
   que se contó, sin un solo descuadre, y repetir la escritura se rechaza.
 - **Falta:** que la salida de todo se genere al iniciar el inventario y no al cerrarlo.
 
+**`8E.45` 🧪 · Lo que el recuento no visitó se queda con su primer conteo** (Edgar, 2026-12-29: *«apliquemos lo de bodega + lo
+recontado en tienda»*, y después *«autorizo sumar»*, también en la tienda). El recorrido de Prevención sólo manda a los lugares del
+mapa de productos. En Padre Hidalgo, 131 recuentos cerraron sin pasar por la bodega donde el inventario había contado el producto, y
+43 sin pasar por un anaquel de la tienda. Rectificar sólo con lo visitado borraba esa mercancía de Kepler.
+
+- **La cantidad rectificada** es lo recontado más lo que el primer conteo dejó en cada lugar que faltó. Cada lugar vale su último
+  conteo: el de la lista de diferencias o, si no hubo, lo capturado.
+- **No se suma** cuando lo recontado ya alcanza todo lo del primer conteo más lo que se movió (la mercancía cambió de lugar), ni cuando
+  el recuento no dice por qué lugares pasó: ése es de todo el producto.
+- **Se detiene** si lo contado por lugar no suma lo del cierre. Medido en Padre Hidalgo: suma en todos los productos.
+- **Límite que queda:** si una parte se movió de un lugar no visitado a uno visitado, esa parte se suma dos veces. Los casos dudosos se
+  vuelven a contar en piso antes de rectificar.
+- La causa de fondo, que el recorrido no pase por donde se contó, la corrige `ICR.SEG.28`.
+
 ## El recuento de sucursal (seguimiento) ante estas lecciones
 
 Revisado el 2026-12-27 con la sesión del módulo de seguimiento (`ICR.SEG`). Está completo en producción y nunca se ha usado: su
