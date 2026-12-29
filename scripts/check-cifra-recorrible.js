@@ -41,7 +41,7 @@ const fs = require('fs');
 const path = require('path');
 
 const RAIZ = path.resolve(__dirname, '..');
-const APPS = ['apps/view/src', 'apps/vendor/src', 'apps/portal/src'];
+const APPS = ['apps/view/src', 'apps/vendor/src', 'apps/portal/src', 'apps/ruta/src'];
 const DEUDA_FILE = path.join(__dirname, 'check-cifra-recorrible.deuda.json');
 
 const rel = (f) => path.relative(RAIZ, f).replace(/\\/g, '/');

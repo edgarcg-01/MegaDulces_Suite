@@ -1,0 +1,35 @@
+{
+  "name": "ruta",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "prefix": "app",
+  "sourceRoot": "apps/ruta/src",
+  "tags": ["scope:ruta", "type:app"],
+  "targets": {
+    "build": {
+      "executor": "@angular-devkit/build-angular:application",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/apps/ruta",
+        "index": "apps/ruta/src/index.html",
+        "browser": "apps/ruta/src/main.ts",
+        "polyfills": ["zone.js"],
+        "tsConfig": "apps/ruta/tsconfig.app.json",
+        "assets": [{ "glob": "**/*", "input": "apps/ruta/public" }],
+        "styles": ["apps/ruta/src/styles.css"],
+        "scripts": []
+      },
+      "configurations": {
+        "production": {
+          "budgets": [
+            { "type": "initial", "maximumWarning": "1mb", "maximumError": "2mb" },
+            { "type": "anyComponentStyle", "maximumWarning": "20kb", "maximumError": "40kb" }
+          ],
+          "outputHashing": "all"
+        },
+        "development": { "optimization": false, "extractLicenses": false, "sourceMap": true }
+      },
+      "defaultConfiguration": "production"
+    }
+  }
+}

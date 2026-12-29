@@ -31,7 +31,7 @@ const fs = require('fs');
 const path = require('path');
 
 const RAIZ = path.resolve(__dirname, '..');
-const APPS = ['apps/view/src', 'apps/vendor/src', 'apps/portal/src'];
+const APPS = ['apps/view/src', 'apps/vendor/src', 'apps/portal/src', 'apps/ruta/src'];
 
 /** A partir de acá ningún teléfono la contiene. 48rem = 768 px; la flota tope ronda 430 px. */
 const UMBRAL_REM = 48;

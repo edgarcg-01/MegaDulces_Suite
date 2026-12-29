@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- El nombre de la app lo pone app/build.gradle: «Ruta Directa» o «Ruta PRUEBA». -->
+    <string name="package_name">com.megadulces.ruta</string>
+    <string name="custom_url_scheme">com.megadulces.ruta</string>
+</resources>

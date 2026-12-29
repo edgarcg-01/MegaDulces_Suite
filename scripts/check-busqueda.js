@@ -42,7 +42,7 @@ const fs = require('fs');
 const path = require('path');
 
 const RAIZ = path.resolve(__dirname, '..');
-const APPS = ['apps/view/src', 'apps/vendor/src', 'apps/portal/src'];
+const APPS = ['apps/view/src', 'apps/vendor/src', 'apps/portal/src', 'apps/ruta/src'];
 const DEUDA_FILE = path.join(__dirname, 'check-busqueda.deuda.json');
 const DEUDA = new Set(
   fs.existsSync(DEUDA_FILE) ? JSON.parse(fs.readFileSync(DEUDA_FILE, 'utf8')) : [],
