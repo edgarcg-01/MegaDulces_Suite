@@ -101,8 +101,9 @@ export function totalExcepciones(c: ExcepcionesCajera): number {
 }
 
 /** `[PDV.QR]` Quién lo autorizó y si alguien lo comprobó. Los actos de antes del QR, y los que no piden a nadie, no dicen nada. */
-export function textoDeQuienAutorizo(x: Pick<ExcepcionCaja, 'autorizo' | 'autorizacion_comprobada'>): string {
+export function textoDeQuienAutorizo(x: Pick<ExcepcionCaja, 'autorizo' | 'autorizacion_comprobada' | 'a_distancia'>): string {
   if (!x.autorizacion_comprobada) return '';
+  if (x.a_distancia) return x.autorizacion_comprobada === 'nadie' ? ' · dice «a distancia» y nadie la autorizó' : ` · autorizó a distancia ${x.autorizo ?? 'alguien sin nombre'}`;
   if (x.autorizacion_comprobada === 'nadie') return ' · PIN sin comprobar';
   return ` · autorizó ${x.autorizo ?? 'alguien sin nombre'}${x.autorizacion_comprobada === 'caja' ? ' (comprobado sin conexión)' : ''}`;
 }

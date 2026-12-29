@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnDestroy, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { TableModule } from 'primeng/table';
 import { firstValueFrom } from 'rxjs';
 import { DENOMINACIONES_MXN, warehouseName } from '@megadulces/contracts';
@@ -21,7 +22,8 @@ import type { Acto } from '../caja-libro/libro-caja';
 import {
   actoCorte, actoGavetaAbierta, actoRenglonQuitado, actoSensorGaveta, actoRetiro, actoTicketCancelado, actoTicketCerrado, actoTurnoAbierto, actoTurnoCerrado,
 } from '../caja-libro/actos-caja';
-import { AutorizacionCajaService, SIN_VALIDAR, conAutorizacion, type Autorizado } from '../caja-libro/autorizacion-caja';
+import { EsperaADistancia, claveDe, enPalabras, renglonEnTexto, type FinDeEspera, type PorAutorizar } from '../caja-libro/a-distancia';
+import { AutorizacionCajaService, SIN_VALIDAR, conAutorizacion, type Autorizado, type Sello } from '../caja-libro/autorizacion-caja';
 import type { ActoAutorizable } from '@megadulces/contracts/pos/autorizacion-caja';
 import { esperadoEnGaveta, type TurnoDelLibro } from '../caja-libro/turno-del-libro';
 import { retiroCabe } from '../caja-libro/retiro-cabe';
@@ -106,9 +108,22 @@ function horaDelActo(iso: string): string {
 @Component({
   selector: 'app-tienda-caja',
   standalone: true,
-  imports: [TableModule, FreshnessPillComponent, LoadStateComponent, SucursalPickerComponent],
+  imports: [NgTemplateOutlet, TableModule, FreshnessPillComponent, LoadStateComponent, SucursalPickerComponent],
+  providers: [EsperaADistancia],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+  <!-- [PDV.DIS] Pedir la autorización a quien no está en la tienda: la misma pieza en el conteo, al quitar o cancelar y al devolver. -->
+  <ng-template #aDistancia>
+    @if (espera.viva(); as x) {
+      <div class="cj-dist">
+        <div class="cj-fila"><b>Se le pidió a {{ aQuien(x.a_quien) }}</b><span class="num" aria-hidden="true">vence en {{ espera.falta() }}</span></div>
+        <div class="cj-sub">{{ x.sin_red ? 'La Suite no contesta: se sigue preguntando. ' : 'En cuanto conteste, la caja sigue sola. ' }}El QR y el PIN todavía sirven.</div>
+        <button type="button" class="cj-hb" tabindex="-1" (click)="anularSolicitud()">Anular la solicitud <kbd>Esc</kbd></button>
+      </div>
+    } @else if (seOfrece()) {
+      <button type="button" class="cj-hb cj-pide" tabindex="-1" [disabled]="espera.pidiendo()" (click)="pedirADistancia()">{{ espera.pidiendo() ? 'Pidiendo…' : 'Pedir a distancia' }} <kbd>F9</kbd></button>
+    }
+  </ng-template>
   <div class="cj" [class.cj-verif]="verificando()">
     <header class="cj-head">
       <h1 class="cj-titulo">Caja</h1>
@@ -279,6 +294,7 @@ function horaDelActo(iso: string): string {
             @if (c.i >= denomsMx.length) {
               <div class="cj-h3">{{ c.tipo === 'retiro' ? 'Quien recibe' : 'Quien autoriza' }} pasa el QR de su teléfono por el lector.</div>
               <div class="cj-sub">Sin teléfono: teclea su PIN de respaldo y Enter.{{ c.tipo === 'corte' ? ' Con eso se cierra el turno y ya no se puede cambiar.' : c.tipo === 'apertura' ? ' Con eso se abre el turno con este fondo.' : '' }}</div>
+              <ng-container [ngTemplateOutlet]="aDistancia" />
             }
           </div>
         } @else if (auth(); as a) {
@@ -290,7 +306,7 @@ function horaDelActo(iso: string): string {
               <div class="cj-opt" [class.cj-opt-on]="a.motivo === i + 1"><kbd>{{ i + 1 }}</kbd>{{ m }}</div>
             }
             @if (pideQuedan()) { <div class="cj-h3">¿Cuántas se lleva el cliente? Tecléalas arriba y Enter. Con 0 se quita el renglón.</div> }
-            @else if (a.motivo) { <div class="cj-h3">Quien autoriza pasa el QR de su teléfono por el lector.</div><div class="cj-sub">Sin teléfono: teclea su PIN de respaldo y Enter.</div> }
+            @else if (a.motivo) { <div class="cj-h3">Quien autoriza pasa el QR de su teléfono por el lector.</div><div class="cj-sub">Sin teléfono: teclea su PIN de respaldo y Enter.</div> <ng-container [ngTemplateOutlet]="aDistancia" /> }
             @else { <div class="cj-sub">Elige el motivo con su número.</div> }
             @if (deEspera()) { <div class="cj-chip cj-chip-warn" role="status">Este ticket estuvo en espera: se cobra. Sólo lo autoriza la encargada, el jefe de zona o Dirección{{ libroActivo() ? ', y Prevención lo ve' : '' }}.</div> }
           </div>
@@ -318,7 +334,7 @@ function horaDelActo(iso: string): string {
               @for (m of motivosDevolucion; track m; let i = $index) {
                 <div class="cj-opt" [class.cj-opt-on]="tk.devolver.motivo === i + 1"><kbd>{{ i + 1 }}</kbd>{{ m }}</div>
               }
-              @if (tk.devolver.motivo) { <div class="cj-h3">Quien autoriza pasa el QR de su teléfono por el lector.</div><div class="cj-sub">Sin teléfono: teclea su PIN de respaldo y Enter.</div> }
+              @if (tk.devolver.motivo) { <div class="cj-h3">Quien autoriza pasa el QR de su teléfono por el lector.</div><div class="cj-sub">Sin teléfono: teclea su PIN de respaldo y Enter.</div> <ng-container [ngTemplateOutlet]="aDistancia" /> }
               @else { <div class="cj-sub">Elige el motivo con su número.</div> }
             } @else {
               <span class="cj-lbl">Tickets cobrados en este turno · {{ tk.lista.length }}</span>
@@ -425,7 +441,8 @@ function horaDelActo(iso: string): string {
     </app-load-state>
 
     <footer class="cj-pie" aria-label="Teclas de este momento">
-      @if (conteoVivo(); as c) { <span>Teclea cuántas piezas y <kbd>Enter</kbd> (vacío = 0)</span><span><kbd>↑</kbd> <kbd>↓</kbd> corregir otra</span><span><kbd>Esc</kbd> {{ c.tipo === 'apertura' ? 'empezar de nuevo' : c.tipo === 'corte' ? 'no cortar todavía' : 'no retirar' }}</span> }
+      @if (espera.viva()) { <span>QR, o PIN y <kbd>Enter</kbd></span><span><kbd>Esc</kbd> anular la solicitud</span> }
+      @else if (conteoVivo(); as c) { <span>Teclea cuántas piezas y <kbd>Enter</kbd> (vacío = 0)</span><span><kbd>↑</kbd> <kbd>↓</kbd> corregir otra</span><span><kbd>Esc</kbd> {{ c.tipo === 'apertura' ? 'empezar de nuevo' : c.tipo === 'corte' ? 'no cortar todavía' : 'no retirar' }}</span> }
       @else if (pideQuedan()) { <span>Teclea cuántas se lleva el cliente y <kbd>Enter</kbd></span><span><kbd>Esc</kbd> no hacerlo</span> }
       @else if (auth()) { <span><kbd>1</kbd>–<kbd>4</kbd> motivo</span><span>QR, o PIN y <kbd>Enter</kbd></span><span><kbd>Esc</kbd> no hacerlo</span> }
       @else if (verEspera() !== null) { <span>Elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> retomarlo para cobrar</span><span><kbd>Esc</kbd> volver a vender</span> }
@@ -536,6 +553,9 @@ function horaDelActo(iso: string): string {
     .cj-h3 { font-size: var(--fs-lg); font-weight: 600; }
     .cj-fila { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); }
     .cj-teclas, .cj-pie { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); color: var(--text-muted); }
+    .cj-dist { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--surface-hover-bg); }
+    .cj-dist .cj-fila { align-self: stretch; }
+    .cj-pide { align-self: flex-start; margin-top: var(--sp-2); }
     .cj-opt { display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); }
     .cj-opt-on { border: 2px solid var(--text-main); font-weight: 700; }
     .cj-tks { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 22rem; overflow-y: auto; overscroll-behavior: contain; }
@@ -587,6 +607,14 @@ export class TiendaCajaComponent implements OnDestroy {
   private readonly autorizaciones = inject(AutorizacionCajaService);
   /** [PDV.QR] Alguien de la sucursal ya registró su teléfono o su PIN: la caja pide el QR y dice que el PIN es el respaldo. */
   readonly autorizaConQr = signal(false);
+  // ── [PDV.DIS] Autorizar a distancia ──
+  readonly espera = inject(EsperaADistancia);
+  /** La sucursal lo tiene prendido. Se lee con las llaves de quienes autorizan. */
+  private readonly distanciaPrendida = signal(false);
+  private readonly enLinea = signal(navigator.onLine);
+  /** Lo que ya contestaron a distancia y todavía no se aplica: lo toma {@link autorizar}, una sola vez. */
+  private selloListo: { acto: ActoAutorizable; sello: Sello } | null = null;
+  readonly aQuien = enPalabras;
   private limiteBuscadoEn: string | null = null;
   private readonly gaveta = computed(() => {
     const t = this.turno();
@@ -802,7 +830,46 @@ export class TiendaCajaComponent implements OnDestroy {
     return totalesCaja(conMayoreo(this.renglones().map((l, i) => (i !== a.indice ? l : a.accion === 'bajar' ? { ...l, cantidad: l.cantidad - 1 } : a.quedan ? { ...l, cantidad: a.quedan } : { ...l, quitado: { motivo: '', quien: '' } })))).total;
   });
 
+  /**
+   * [PDV.DIS] Lo que esta ventana espera que alguien autorice, con lo que verá quien conteste. `null`: nada, o es un retiro,
+   * que se recibe en persona. En el corte va lo contado; lo esperado no sale de aquí.
+   */
+  private readonly porAutorizar = computed((): PorAutorizar | null => {
+    const con = (acto: PorAutorizar['acto'], d: Partial<PorAutorizar['detalle']> & { monto: number }): PorAutorizar => ({ acto, detalle: { motivo: null, folio: null, renglones: [], de_espera: false, ...d } });
+    const c = this.conteoVivo();
+    if (c) {
+      const n = this.denomsMx.length, t = this.turno();
+      if (c.tipo === 'retiro' || c.i < n || siguienteSinContar(c.vals, -1, n) < n || !(this.sumaConteo() > 0)) return null;
+      return con(c.tipo, { monto: this.sumaConteo(), motivo: c.tipo === 'corte' && t ? 'Turno de ' + t.cajera + ', desde ' + t.desde : null });
+    }
+    if (this.verificando()) return null;
+    const a = this.auth();
+    if (a) {
+      if (!a.motivo || this.pideQuedan()) return null;
+      const comun = { folio: this.folio(), motivo: MOTIVOS_QUITAR[a.motivo - 1], de_espera: this.deEspera() };
+      if (a.accion === 'cancelar') return con('cancelar', { ...comun, monto: this.tot().total, renglones: this.renglones().filter((l) => !l.quitado).map(renglonEnTexto) });
+      const l = this.renglones()[a.indice];
+      if (!l) return null;
+      const sale = a.accion === 'bajar' && l.cantidad > 1 ? 1 : a.quedan ? l.cantidad - a.quedan : l.cantidad;
+      // El importe del producto que sale, al precio que tenía: el mismo que queda en el libro, para que Prevención los coteje.
+      const fuera = { ...l, cantidad: sale, cantidadPrecio: cantidadParaPrecio(l) };
+      return con(a.accion, { ...comun, monto: r2(importeRenglon(fuera)), renglones: [renglonEnTexto(fuera)] });
+    }
+    const tk = this.tickets(), t = tk?.devolver?.motivo ? tk.lista[tk.i] : null;
+    return tk?.devolver && t ? con('devolver', { monto: t.total, folio: t.folio, motivo: MOTIVOS_DEVOLUCION[tk.devolver.motivo - 1], renglones: lineasDelTicket(t).filter((l) => !l.quitado).map(renglonEnTexto) }) : null;
+  });
+  /** Sin internet no se ofrece: quedan el QR y el PIN. */
+  readonly seOfrece = computed(() => this.distanciaPrendida() && this.enLinea() && !!this.porAutorizar());
+
   constructor() {
+    const red = () => this.enLinea.set(navigator.onLine);
+    addEventListener('online', red); addEventListener('offline', red);
+    inject(DestroyRef).onDestroy(() => { removeEventListener('online', red); removeEventListener('offline', red); });
+    // [PDV.DIS] Lo autorizado vale para lo que se pidió: si la ventana se cierra o ya pide otra cosa, la solicitud se anula.
+    effect(() => {
+      const v = this.espera.viva(), p = this.porAutorizar();
+      if (v && (!p || claveDe(p) !== v.clave)) untracked(() => this.espera.anular());
+    });
     // La sucursal del usuario, si la tiene: la caja es de UNA sucursal.
     // [PDV.MOS] Si no la tiene, la última que se eligió en este equipo: al recargar no se pide otra vez.
     if (this.sucursalPropia) this.sucursal.set(this.sucursalPropia);
@@ -992,6 +1059,9 @@ export class TiendaCajaComponent implements OnDestroy {
     if (a && a.tipo !== 'error' && k !== 'Shift') this.aviso.set(null);
     const v = this.texto().trim();
 
+    // [PDV.DIS] Con una solicitud viva, Esc sólo la anula: la ventana se queda para el QR o el PIN.
+    if (k === 'Escape' && this.espera.viva()) { e.preventDefault(); this.anularSolicitud(); return; }
+    if (k === 'F9' && this.seOfrece()) { void this.pedirADistancia(); return; }
     if (this.conteoVivo() && k === 'F6') { this.abrirVerificador(); return; }
     if (this.conteoVivo()) return this.teclaConteo(e, k, v);
     if (this.tickets()) return this.teclaTickets(e, k);
@@ -1314,23 +1384,57 @@ export class TiendaCajaComponent implements OnDestroy {
    * panel sigue abierto para el siguiente intento.
    */
   private async autorizar(acto: ActoAutorizable): Promise<Autorizado> {
+    const listo = this.selloListo;
+    this.selloListo = null;
+    if (listo?.acto === acto) return { ok: true, sello: listo.sello };
     const suc = this.suc();
     if (this.ocupado() || !suc) return { ok: false, mensaje: '' };
     this.ocupado.set(true);
     const r = await this.autorizaciones.pedir({ texto: this.texto(), acto, suc, deviceId: this.libroActivo() ? this.libro.resumen().identidad?.device_id ?? null : null, yo: this.yo })
       .finally(() => this.ocupado.set(false));
+    if (r.ok) this.espera.anular(); // la autorizaron en la tienda antes de que contestaran a distancia
     if (!r.ok) { this.limpiar(); this.avisar('error', r.mensaje); }
     else if (!this.autorizaConQr()) void this.refrescarAutorizan(); // alguien acaba de registrarse: el aviso de «nadie» ya no es cierto
     return r;
+  }
+
+  /** [PDV.DIS] F9 — Se lo pide a quien no está en la tienda. Lo que va es lo que la ventana ya tiene; no se teclea nada más. */
+  async pedirADistancia(): Promise<void> {
+    const p = this.porAutorizar(), suc = this.suc();
+    if (!p || !suc || this.espera.viva() || this.ocupado()) return;
+    if (p.acto === 'devolver') { const g = bloqueoPorGaveta(this.cajon.estado()); if (g) return this.avisar('error', g); }
+    this.limpiar();
+    const no = await this.espera.pedir(p, { suc, deviceId: this.libro.resumen().identidad?.device_id ?? null }, (f) => void this.contestaron(p, f));
+    if (no) this.avisar('error', no);
+    this.enfocar();
+  }
+
+  anularSolicitud(): void { if (this.espera.anular()) this.avisar('aviso', 'Solicitud anulada. Usa el QR o el PIN, o pídela otra vez.'); this.enfocar(); }
+
+  private async contestaron(p: PorAutorizar, f: FinDeEspera): Promise<void> {
+    if (f.fin === 'rechazada') return this.avisar('error', f.quien[0].toUpperCase() + f.quien.slice(1) + ' rechazó la solicitud.');
+    if (f.fin === 'vencida') return this.avisar('error', 'Nadie contestó en 5 minutos y la solicitud venció. Pídela otra vez, o usa el QR o el PIN.');
+    if (f.fin === 'anulada') return this.avisar('aviso', 'La solicitud quedó anulada. Pídela otra vez, o usa el QR o el PIN.');
+    // Si justo se está comprobando un PIN o guardando un acto, se espera: vale lo que llegó primero.
+    while (this.ocupado()) await new Promise((r) => setTimeout(r, 50));
+    const ahora = this.porAutorizar();
+    if (!ahora || claveDe(ahora) !== claveDe(p)) return;
+    this.selloListo = { acto: p.acto, sello: f.sello };
+    const c = this.conteo(), a = this.auth(), tk = this.tickets();
+    if (c) await this.confirmarConteo(c, '');
+    else if (a) await this.aplicarAutorizacion(a);
+    else if (tk?.devolver) await this.devolver(tk.lista[tk.i], MOTIVOS_DEVOLUCION[tk.devolver.motivo - 1]);
+    this.selloListo = null; // si no se llegó a usar, no queda para otra cosa
   }
 
   /** Las llaves de quienes autorizan en la sucursal: al abrir la caja y cada 30 min, para comprobar sin red. */
   private async refrescarAutorizan(): Promise<void> {
     const s = this.suc();
     if (!s) return;
-    this.autorizaConQr.set(this.autorizaciones.configurada(s));
+    const poner = () => { this.autorizaConQr.set(this.autorizaciones.configurada(s)); this.distanciaPrendida.set(this.autorizaciones.aDistancia(s)); };
+    poner();
     await this.autorizaciones.bajar(s);
-    if (this.suc() === s) this.autorizaConQr.set(this.autorizaciones.configurada(s));
+    if (this.suc() === s) poner();
   }
 
   // ── Cobro ──
@@ -2133,7 +2237,7 @@ export class TiendaCajaComponent implements OnDestroy {
     this.denomsMx.forEach((d, i) => { piezas[d.key] = c.vals[i] ?? 0; });
     if (c.tipo === 'apertura') {
       if (!(total > 0)) return this.avisar('error', 'El fondo no puede ser cero: vuelve a contar (Esc).');
-      if (v.length < 4) return this.avisar('error', 'Quien autoriza confirma el fondo: pasa el QR de su teléfono, o teclea su PIN de respaldo.');
+      if (v.length < 4 && !this.selloListo) return this.avisar('error', 'Quien autoriza confirma el fondo: pasa el QR de su teléfono, o teclea su PIN de respaldo.');
       const aut = await this.autorizar('apertura');
       if (!aut.ok) return;
       const limite = this.limiteParaAbrir();
@@ -2189,7 +2293,7 @@ export class TiendaCajaComponent implements OnDestroy {
    */
   private async entregarCorte(piezas: Record<string, number>, total: number, v: string): Promise<void> {
     if (!(total > 0)) return this.avisar('error', 'El conteo está en cero: cuenta otra vez (Esc para no cortar).');
-    if (v.length < 4) return this.avisar('error', 'Quien autoriza confirma el corte: pasa el QR de su teléfono, o teclea su PIN de respaldo.');
+    if (v.length < 4 && !this.selloListo) return this.avisar('error', 'Quien autoriza confirma el corte: pasa el QR de su teléfono, o teclea su PIN de respaldo.');
     if (this.libroActivo()) {
       let t: TurnoDelLibro | null;
       try {

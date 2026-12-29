@@ -2901,6 +2901,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.STORE_POS_LIMITE_FIJAR)]
       },
       {
+        // `[PDV.DIS]` Lo que una caja pide autorizar a quien no está en la tienda.
+        path: 'solicitudes-caja',
+        loadComponent: () => import('./modules/tienda/pages/tienda-solicitudes-caja.component').then(m => m.TiendaSolicitudesCajaComponent),
+        canActivate: [permissionGuard(Permission.STORE_POS_AUTORIZAR)]
+      },
+      {
         // `[PDV.QR]` El teléfono de quien autoriza en la caja: su QR y su PIN de respaldo.
         path: 'autorizar',
         loadComponent: () => import('./modules/tienda/pages/tienda-autorizar.component').then(m => m.TiendaAutorizarComponent),

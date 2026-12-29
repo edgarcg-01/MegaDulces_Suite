@@ -16,6 +16,7 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { imprimirTicket } from '../ticket-arqueo';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { ArqueoAvisoService } from '../arqueo-revision.service';
+import { CajaADistanciaComponent } from '../components/caja-a-distancia.component';
 import { CajaExcepcionesComponent } from '../components/caja-excepciones.component';
 
 /**
@@ -34,7 +35,7 @@ import { CajaExcepcionesComponent } from '../components/caja-excepciones.compone
 @Component({
   selector: 'app-tienda-arqueo-historial',
   standalone: true,
-  imports: [CommonModule, ButtonModule, ToastModule, TagModule, SegmentedComponent, FreshnessPillComponent, PageTabsComponent, CajaExcepcionesComponent],
+  imports: [CommonModule, ButtonModule, ToastModule, TagModule, SegmentedComponent, FreshnessPillComponent, PageTabsComponent, CajaExcepcionesComponent, CajaADistanciaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [MessageService],
   template: `
@@ -239,7 +240,8 @@ import { CajaExcepcionesComponent } from '../components/caja-excepciones.compone
       }
 
       <!-- [PDV.VAL] V1: la caja de la Suite, de su propio libro; no se cruza con los cortes de Kepler de arriba. -->
-      @if (revela) { <app-caja-excepciones [desde]="cajaDesde()" [hasta]="cajaHasta()" [refresco]="refresco()" /> }
+      @if (revela) { <app-caja-excepciones [desde]="cajaDesde()" [hasta]="cajaHasta()" [refresco]="refresco()" />
+        <app-caja-a-distancia [desde]="cajaDesde()" [hasta]="cajaHasta()" [refresco]="refresco()" /> }
     </div>
   `,
   styles: [`

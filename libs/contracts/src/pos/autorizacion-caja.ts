@@ -137,7 +137,11 @@ export type RespuestaAutorizacion =
 /** La llave pública de quien puede autorizar en la sucursal, para comprobar sin red. */
 export interface LlaveDeAutorizacion { key_code: string; public_key: string; username: string; nombre: string | null }
 /** `data_as_of`: de cuándo son las llaves. La caja las guarda para comprobar sin red, así que la copia conserva su edad. */
-export interface LlavesDeAutorizacion { warehouse_code: string; llaves: LlaveDeAutorizacion[]; hay_pin: boolean; generated_at: string; data_as_of: string }
+export interface LlavesDeAutorizacion {
+  warehouse_code: string; llaves: LlaveDeAutorizacion[]; hay_pin: boolean; generated_at: string; data_as_of: string;
+  /** `[PDV.DIS]` ¿En esta sucursal se puede pedir a distancia? Falta en una central anterior: es que no. */
+  a_distancia?: boolean;
+}
 
 /** Lo mío: mi teléfono registrado y si tengo PIN de respaldo. */
 export interface MiAutorizacion {
@@ -153,6 +157,7 @@ export interface RegistrarTelefono { public_key: string; label: string }
 
 /**
  * Cómo quedó autorizado un acto en el libro (`payload.autorizacion`). `qr_sin_red`: la firma la comprobó la caja, no la
- * central. `pin_sin_validar`: nadie comprobó el PIN (sin red, o la sucursal todavía no registra a nadie).
+ * central. `pin_sin_validar`: nadie comprobó el PIN (sin red, o la sucursal todavía no registra a nadie). `a_distancia`:
+ * contestó una solicitud desde su teléfono, sin estar en la tienda (`[PDV.DIS]`).
  */
-export type SelloAutorizacion = 'qr' | 'pin' | 'qr_sin_red' | 'pin_sin_validar';
+export type SelloAutorizacion = 'qr' | 'pin' | 'qr_sin_red' | 'pin_sin_validar' | 'a_distancia';

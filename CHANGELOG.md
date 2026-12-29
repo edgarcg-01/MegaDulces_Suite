@@ -116,6 +116,12 @@
 - La etiqueta de caja dice «UXC 15 PAQ» en lugar de «15 PAQ».
 - El total de cajas se puede escribir siempre («Escribir el total»), también con 10 o menos; incluye las ya escaneadas. «Lo recibido» dice cuáles se guardaron así.
 - Internal: `POST commercial/receiving/oc/received/:id/expiry`, con la regla de anular (lo de otra persona, sólo quien supervisa; con la recepción cerrada, ya no), y `GET commercial/receiving/oc/:folio/product`. Sin migración.
+### Added — Caja: autorizar a distancia (PDV.DIS · 2026-12-26)
+- Si nadie que autorice está en la tienda, la caja manda la solicitud con F9. Al jefe de zona le llega un aviso y, si en un minuto no contesta, también a Dirección. Vence a los cinco minutos. El retiro se sigue autorizando en la tienda.
+- «Solicitudes de caja» enseña en el teléfono la sucursal, qué se pide, cuánto, quién y por qué, con Autorizar y Rechazar.
+- Se prende y se apaga por sucursal en Límites de gaveta, y nace apagado en todas.
+- Arqueos por cajera compara cada autorización a distancia con lo que la caja anotó, y dice cuál no coincide.
+- Internal: llave de ruta `STORE_POS_AUTORIZAR`, `commercial/pos/remote-approvals`, migración `20261226104828`, que va antes que el código. No escribe en Kepler.
 
 ### Fixed — Compras › Vale de entrada: se avisa cuando la orden se hizo después de la factura (PQ.112.5 N2.4 · 2026-12-23)
 - Al contestar de qué producto o de cuál orden es, cada opción dice cuántos días después de la factura se hizo la orden. El resumen lo pone hasta arriba, con sus productos, para revisar que no sea un pedido nuevo que todavía no llega.

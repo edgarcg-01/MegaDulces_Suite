@@ -4,6 +4,8 @@ import type { LlavesDeAutorizacion, MiAutorizacion, PedirAutorizacion, Registrar
 import {
   isPlatformAdminRole, Permission, PermissionsCacheService, RequirePermissions, RolesGuard, ScopeService, TenantContextService, TenantKnexService,
 } from '@megadulces/platform-core';
+import { prendidaEn } from './pos-a-distancia';
+import { PosADistanciaAvisos } from './pos-a-distancia-avisos';
 import { autorizar, fijarPin, llavesDeSucursal, miAutorizacion, quitarTelefono, registrarTelefono, type PuedeAutorizar } from './pos-autorizaciones';
 
 @Injectable()
@@ -13,9 +15,10 @@ export class PosAutorizacionesService {
     private readonly ctx: TenantContextService,
     private readonly scope: ScopeService,
     private readonly permisos: PermissionsCacheService,
+    private readonly avisos: PosADistanciaAvisos,
   ) {}
 
-  private yo(): { tenantId: string; userId: string; username: string } {
+  yo(): { tenantId: string; userId: string; username: string } {
     const c = this.ctx.get();
     const username = c?.username?.trim().toUpperCase();
     if (!c?.userId || !username) throw new ForbiddenException('La sesión no dice quién eres: vuelve a entrar.');
@@ -23,7 +26,7 @@ export class PosAutorizacionesService {
   }
 
   /** La llave del acto y la sucursal en su alcance, medidas AHORA (no cuando registró el teléfono). */
-  private puedeEn(tenantId: string, suc: string): PuedeAutorizar {
+  puedeEn(tenantId: string, suc: string): PuedeAutorizar {
     return async (userId, roleName) => {
       if (!isPlatformAdminRole(roleName) && (await this.permisos.getPermissionsForUser(userId, tenantId, roleName))[Permission.STORE_POS_AUTORIZAR] !== true) return false;
       return this.scope.canRead(await this.scope.forUser(tenantId, userId, roleName), 'warehouse', suc);
@@ -35,9 +38,15 @@ export class PosAutorizacionesService {
     return this.tk.run(q.tenantId, (trx) => miAutorizacion(trx, q));
   }
 
-  telefono(b: RegistrarTelefono): Promise<MiAutorizacion> {
+  async telefono(b: RegistrarTelefono): Promise<MiAutorizacion> {
     const q = this.yo();
-    return this.tk.run(q.tenantId, async (trx) => { await registrarTelefono(trx, q, b?.public_key, b?.label); return miAutorizacion(trx, q); });
+    const [antes, m] = await this.tk.run(q.tenantId, async (trx) => {
+      const previo = (await miAutorizacion(trx, q)).telefono;
+      await registrarTelefono(trx, q, b?.public_key, b?.label);
+      return [previo, await miAutorizacion(trx, q)] as const;
+    });
+    if (antes && m.telefono && antes.key_code !== m.telefono.key_code) void this.avisos.otroTelefono(q.userId, m.telefono.label);
+    return m;
   }
 
   quitarTelefono(): Promise<MiAutorizacion> {
@@ -54,7 +63,9 @@ export class PosAutorizacionesService {
     const suc = String(warehouseCode ?? '').trim();
     await this.scope.assertCanRead('warehouse', suc);
     const tenantId = this.ctx.requireTenantId();
-    const r = await this.tk.run(tenantId, (trx) => llavesDeSucursal(trx, tenantId, this.puedeEn(tenantId, suc)));
+    const r = await this.tk.run(tenantId, async (trx) => ({
+      ...(await llavesDeSucursal(trx, tenantId, this.puedeEn(tenantId, suc))), a_distancia: await prendidaEn(trx, tenantId, suc),
+    }));
     const leido = new Date().toISOString();
     return { warehouse_code: suc, ...r, generated_at: leido, data_as_of: leido };
   }

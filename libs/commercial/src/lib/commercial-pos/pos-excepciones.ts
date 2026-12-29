@@ -175,6 +175,7 @@ export async function actosDeExcepcion(
             -- [PDV.QR] Lo que dice la caja se coteja con lo que contestó la central: esa persona, ese día, ese acto.
             EXISTS (SELECT 1 FROM commercial.pos_approvals ap JOIN identity.users u ON u.tenant_id = ap.tenant_id AND u.id = ap.approved_by
                      WHERE ap.tenant_id = e.tenant_id AND ap.ok AND ap.id::text = e.payload->>'autorizacion_id'
+                       AND (ap.method = 'remote') = (e.payload->>'autorizacion' = 'a_distancia')
                        AND upper(btrim(u.username)) = e.authorized_by) AS autorizacion_cotejada,
             e.payload->'renglon'->>'nombre' AS producto,
             CASE WHEN e.kind = 'ticket_impreso' THEN (e.payload->>'copia')::int END AS copia,
@@ -225,9 +226,9 @@ export async function actosDeExcepcion(
  * `caja`: la caja comprobó la firma sin red. `nadie`: el PIN no se comprobó, o la caja dice una autorización que la central
  * no dio. Las correcciones de 15 s y lo que no pide a nadie no llevan nada.
  */
-export function autorizacionDelActo(r: Record<string, unknown>): Pick<ExcepcionCaja, 'autorizo' | 'autorizacion_comprobada'> {
+export function autorizacionDelActo(r: Record<string, unknown>): Pick<ExcepcionCaja, 'autorizo' | 'autorizacion_comprobada' | 'a_distancia'> {
   const sello = r['autorizacion'] as string | null;
   if (!sello || sello === 'correccion_inmediata') return {};
-  const comprobada = sello === 'qr_sin_red' ? 'caja' as const : (sello === 'qr' || sello === 'pin') && r['autorizacion_cotejada'] === true ? 'central' as const : 'nadie' as const;
-  return { autorizo: comprobada === 'nadie' ? null : ((r['autorizo_nombre'] as string | null) ?? (r['authorized_by'] as string | null) ?? null), autorizacion_comprobada: comprobada };
+  const comprobada = sello === 'qr_sin_red' ? 'caja' as const : (sello === 'qr' || sello === 'pin' || sello === 'a_distancia') && r['autorizacion_cotejada'] === true ? 'central' as const : 'nadie' as const;
+  return { autorizo: comprobada === 'nadie' ? null : ((r['autorizo_nombre'] as string | null) ?? (r['authorized_by'] as string | null) ?? null), autorizacion_comprobada: comprobada, ...(sello === 'a_distancia' ? { a_distancia: true } : {}) };
 }

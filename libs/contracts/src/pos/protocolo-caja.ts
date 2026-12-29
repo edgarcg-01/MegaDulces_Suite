@@ -412,6 +412,8 @@ export interface ExcepcionCaja {
   autorizo?: string | null;
   /** Quién comprobó esa autorización: la central, la caja sin red, o nadie. */
   autorizacion_comprobada?: 'central' | 'caja' | 'nadie';
+  /** `[PDV.DIS]` La caja dice que se autorizó desde otro lugar. Ausente = no. */
+  a_distancia?: boolean;
 }
 
 /** Tope de actos de detalle por respuesta; si hay más, `excepciones_completas` es `false` y la pantalla lo dice. */

@@ -98,6 +98,9 @@ export class AutorizacionCajaService {
     return !!g && (g.llaves.length > 0 || g.hay_pin);
   }
 
+  /** `[PDV.DIS]` ¿Aquí se puede pedir a distancia? Lo dice la central al bajar las llaves; lo que no se sabe, es que no. */
+  aDistancia(suc: string | null): boolean { return !!suc && leerLlaves(this.alm, suc)?.a_distancia === true; }
+
   /** Baja las llaves de la sucursal para comprobar sin red. Si no se puede, se queda la copia del equipo. */
   async bajar(suc: string): Promise<void> {
     try {

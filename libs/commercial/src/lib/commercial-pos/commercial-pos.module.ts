@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 import { AbilityModule } from '@megadulces/platform-core';
+import { CommercialPushModule } from '../commercial-push/commercial-push.module';
+import { PosADistanciaAvisos } from './pos-a-distancia-avisos';
+import { PosADistanciaController, PosADistanciaService } from './pos-a-distancia.controller';
 import { PosAutorizacionesController, PosAutorizacionesService } from './pos-autorizaciones.controller';
 import { PosCajaController } from './pos-caja.controller';
 import { PosCajaService } from './pos-caja.service';
@@ -18,8 +21,8 @@ import { PosLimitesController, PosLimitesService } from './pos-limites.controlle
  * Se wirea en `AppModule` bajo el toggle `ENABLE_MULTITENANT`, como el resto de `libs/commercial`.
  */
 @Module({
-  imports: [AbilityModule],
-  controllers: [PosCajaController, PosClientesController, PosExcepcionesController, PosCortesController, PosLimitesController, PosFacturaPublicaController, PosFacturaPedidosController, PosAutorizacionesController],
-  providers: [PosCajaService, PosClientesService, PosExcepcionesService, PosCortesService, PosLimitesService, PosFacturaPublicaService, PosFacturaPedidosService, PosAutorizacionesService],
+  imports: [AbilityModule, CommercialPushModule],
+  controllers: [PosCajaController, PosClientesController, PosExcepcionesController, PosCortesController, PosLimitesController, PosFacturaPublicaController, PosFacturaPedidosController, PosAutorizacionesController, PosADistanciaController],
+  providers: [PosCajaService, PosClientesService, PosExcepcionesService, PosCortesService, PosLimitesService, PosFacturaPublicaService, PosFacturaPedidosService, PosAutorizacionesService, PosADistanciaService, PosADistanciaAvisos],
 })
 export class CommercialPosModule {}
