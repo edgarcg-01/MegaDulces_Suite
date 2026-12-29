@@ -136,10 +136,10 @@ function unirConY(xs: string[]): string {
 }
 
 /** El resultado de un renglón en palabras: qué dice el recuento contra Kepler y qué fue. */
-export function resultado(r: FollowUpRow): { texto: string; detalle: string | null; icono: string } {
+export function resultado(r: FollowUpRow, fichasLeidas = false): { texto: string; detalle: string | null; icono: string } {
   if (!r.recount) {
     if (r.status === 'cancelada') return { texto: 'Cancelado', detalle: r.cancel_reason, icono: 'pi-ban' };
-    if (sinFichaPorContar(r)) return { texto: 'Por contar', detalle: 'Sin ficha en Kepler', icono: 'pi-clock' };
+    if (sinFichaPorContar(r, fichasLeidas)) return { texto: 'Por contar', detalle: 'Sin ficha en Kepler', icono: 'pi-clock' };
     return { texto: 'Por contar', detalle: r.owner?.name ?? 'Sin persona', icono: 'pi-clock' };
   }
   const fue = r.finding === 'mal_conteo' ? 'Mal conteo' : r.finding === 'diferencia' ? 'Diferencia' : null;
@@ -161,17 +161,18 @@ export function rectificable(r: FollowUpRow, uid: string | null | undefined): bo
 
 /**
  * `[ICR.SEG.27]` ¿Falta por contar y la sucursal no puede contarlo? Sin ficha de Kepler, el teléfono lo rechaza. Es lo único que
- * se saca de la lista; el servidor lo vuelve a revisar y manda.
+ * se saca de la lista; el servidor lo vuelve a revisar y manda. `fichasLeidas` (`FollowUpList.kepler_items_read`): si no se leyó
+ * ninguna, no se dice de ningún producto que le falte la suya.
  */
-export function sinFichaPorContar(r: FollowUpRow): boolean {
-  return viva(r) && !r.recount && !r.unit_base;
+export function sinFichaPorContar(r: FollowUpRow, fichasLeidas: boolean): boolean {
+  return fichasLeidas && viva(r) && !r.recount && !r.unit_base;
 }
 
 /** Por qué no se ofrece rectificar, en una frase; `null` si sí se puede o ya está rectificado. */
-export function porQueNoSeRectifica(r: FollowUpRow, uid: string | null | undefined): string | null {
+export function porQueNoSeRectifica(r: FollowUpRow, uid: string | null | undefined, fichasLeidas = false): string | null {
   if (r.rectified || rectificable(r, uid)) return null;
   if (!r.recount && !viva(r)) return 'No se contó: no hay qué rectificar.';
-  if (sinFichaPorContar(r)) return 'No tiene ficha en Kepler: no hay contra qué rectificar.';
+  if (sinFichaPorContar(r, fichasLeidas)) return 'No tiene ficha en Kepler: no hay contra qué rectificar.';
   if (!r.recount) return 'Se rectifica cuando la sucursal lo recuente.';
   if (r.verdict === 'cuadra') return 'Cuadra con Kepler: no hay qué rectificar.';
   if (r.recount.kepler_at_recount == null || r.rectification == null) return 'No se leyó lo que Kepler tenía al recontar: no se puede medir.';

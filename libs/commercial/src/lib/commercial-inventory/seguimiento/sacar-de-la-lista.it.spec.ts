@@ -88,6 +88,11 @@ suite('[ICR.SEG.27] Sacar de la lista (servicio real, rol de la app, base desech
       (createRequire(__filename)(resolvePath(__dirname, '../../../../../../database/migrations-newdb', f)) as { up: (k: Knex) => Promise<void> }).up(trx));
     if (!(await hayApartados(base.knex))) await mig('20261228010000_icr_8e23_apartar_un_producto_dudoso.js');
     if (!(await hayFormaDelAjuste(base.knex))) await mig('20261228030000_icr_8e34_salida_de_todo_y_entradas.js');
+    // El ABC de Kepler no existe en la base del CI: la vista del seguimiento sólo lo lee, así que va vacío.
+    await base.knex.raw('CREATE TABLE analytics.v_abc_class (tenant_id uuid, warehouse_id uuid, product_id uuid, abc_class text)');
+    await base.knex.raw('GRANT SELECT ON analytics.v_abc_class TO app_runtime');
+    await mig('20261209172648_icr_seg_2_vista_del_seguimiento.js');
+    await mig('20261210092547_icr_seg_2_2_la_vista_lee_la_siembra.js');
     x = await correrEscenario(base.knex, { id: 'SEG27', semilla: 'seg27-sin-ficha', almacen: ALMACEN, contadores: 1, recontadores: 1, conducta: {} });
     folio = x.contexto.folio;
     edgar = x.contexto.usuario['edgar'];
@@ -162,6 +167,38 @@ suite('[ICR.SEG.27] Sacar de la lista (servicio real, rol de la app, base desech
     await regresar();
   });
 
+  it('si no se sabe cuánto tenía Kepler al corte, no se toma como cero: se rechaza', async () => {
+    const regresar = await sinFicha(TENIA);
+    // La base no deja un renglón sin su foto; se fuerza en la lectura para probar que, si algún día falta, no pasa por cero.
+    const s = seg() as unknown as { recuentoDelSeguimiento: (...a: unknown[]) => Promise<{ expected_qty: string | null }>; sacarDeLaLista: SeguimientoService['sacarDeLaLista'] };
+    const leer = s.recuentoDelSeguimiento.bind(s);
+    s.recuentoDelSeguimiento = async (...a) => ({ ...(await leer(...a)), expected_qty: null });
+    const antes = await estado();
+    expect(await codigo(s.sacarDeLaLista(folio, tarea[TENIA], { reason: MOTIVO }))).toBe('FOTO_SIN_DATO');
+    expect(await estado()).toBe(antes);
+    await regresar();
+  });
+
+  it('la lista dice si se leyeron fichas de la sucursal, para que la pantalla no culpe a los productos', async () => {
+    expect((await seg().lista(folio)).kepler_items_read).toBe(true);
+    await base.knex('kepler_ods.kdii').where({ sucursal: kc }).update({ sucursal: 'zz' });
+    try {
+      const l = await seg().lista(folio);
+      expect([l.kepler_items_read, l.rows.every((r) => r.unit_base === null)]).toEqual([false, true]);
+    } finally {
+      await base.knex('kepler_ods.kdii').where({ sucursal: 'zz' }).update({ sucursal: kc });
+    }
+  });
+
+  it('con la lista ya terminada no se saca nada', async () => {
+    const regresar = await sinFicha(SIN1);
+    const l = () => base.knex('commercial.inventory_count_followups').where({ count_id: folio });
+    await l().update({ status: 'terminada', close_reason: 'vencio_el_plazo', closed_at: base.knex.fn.now() });
+    expect(await codigo(sacar(SIN1))).toBe('LISTA_TERMINADA');
+    await l().update({ status: 'abierta', close_reason: null, closed_at: null });
+    await regresar();
+  });
+
   it('lo que ya se contó no se saca, ni entero ni a medias, aunque no tenga ficha', async () => {
     await recontar(CONTADO, 7);
     expect(await codigo(sacar(CONTADO))).toBe('YA_SE_CONTO');
@@ -200,6 +237,8 @@ suite('[ICR.SEG.27] Sacar de la lista (servicio real, rol de la app, base desech
     await ajuste().generar(folio);
     expect(await documentos()).toEqual([]);
     await sinFicha(SIN2);
+    // Como el 17178 de otra sucursal: Kepler lo tenía en negativo. No hay existencia que perder, así que se puede sacar.
+    await base.knex('commercial.inventory_count_items').where({ count_id: folio, product_id: x.contexto.productoDe[SIN2] }).update({ expected_qty: -2 });
     await base.knex(REC).where({ id: tarea[SIN2] }).update({ status: 'tomada', taken_by: x.contexto.usuario['cap'], taken_at: base.knex.fn.now() });
     expect(await sacar(SIN2)).toMatchObject({ repeated: false, list_closed: true });
     expect(await lista()).toEqual({ status: 'terminada', close_reason: 'se_conto_todo', closed_by: edgar });

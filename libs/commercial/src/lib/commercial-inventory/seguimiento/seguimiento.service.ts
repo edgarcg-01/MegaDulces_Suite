@@ -238,7 +238,12 @@ export interface FollowUpRemoval {
   list_closed: boolean;
 }
 
-export interface FollowUpList { list: FollowUpListSummary; rows: FollowUpRow[] }
+export interface FollowUpList {
+  list: FollowUpListSummary;
+  rows: FollowUpRow[];
+  /** `[ICR.SEG.27]` ¿Se leyeron fichas de Kepler de la sucursal? Si no, un `unit_base` nulo no dice que falte la ficha. */
+  kepler_items_read: boolean;
+}
 
 export interface FollowUpItem {
   row: FollowUpRow;
@@ -548,7 +553,7 @@ export class SeguimientoService {
   }
 
   /** Los renglones de la lista de un folio, con su recuento y su lectura, en orden de prioridad. */
-  private async renglones(trx: Knex.Transaction, countId: string, itemId: string | null): Promise<{ rows: FollowUpRow[]; notas: Map<string, string | null>; excluidos: Map<string, string[]>; contaron: Map<string, string[]> }> {
+  private async renglones(trx: Knex.Transaction, countId: string, itemId: string | null): Promise<{ rows: FollowUpRow[]; fichas: boolean; notas: Map<string, string | null>; excluidos: Map<string, string[]>; contaron: Map<string, string[]> }> {
     const { rows } = await trx.raw(
       `SELECT v.item_id::text AS item_id, v.product_id::text AS product_id, v.sku, v.product_name, v.abc_class, v.close_class,
               v.follow_up, v.follow_up_group, v.expected_qty::float8 AS expected_qty, v.counted_qty::float8 AS counted_qty,
@@ -636,6 +641,7 @@ export class SeguimientoService {
     salida.sort((a, b) => prioridad({ valor: a.variance_value, item_id: a.item_id }, { valor: b.variance_value, item_id: b.item_id }));
     return {
       rows: salida,
+      fichas: await this.hayFichas(trx, sucursal),
       notas: new Map(filas.map((f) => [String(f['item_id']), (f['note'] as string | null) ?? null])),
       excluidos: new Map(filas.map((f) => [String(f['item_id']), (f['excluded'] as string[] | null) ?? []])),
       contaron: new Map(filas.map((f) => [String(f['item_id']), (f['counted_by'] as string[] | null) ?? []])),
@@ -650,8 +656,8 @@ export class SeguimientoService {
       await this.terminarSiToca(trx, id, uid);
       const [list] = await this.resumenes(trx, id);
       if (!list) throw new NotFoundException('Ese folio no tiene lista de seguimiento.');
-      const { rows } = await this.renglones(trx, id, null);
-      return { list, rows };
+      const { rows, fichas } = await this.renglones(trx, id, null);
+      return { list, rows, kepler_items_read: fichas };
     });
   }
 
@@ -849,8 +855,11 @@ export class SeguimientoService {
         throw conflicto('FICHAS_SIN_LEER', 'No se pudieron leer los productos de Kepler de la sucursal: no se sabe si éste tiene ficha. Intenta más tarde.');
       if ((await this.unidadesDelODS(trx, [t.sku], sucursal)).get(String(t.sku ?? '').trim())?.base)
         throw conflicto('TIENE_FICHA_EN_KEPLER', 'Este producto sí está en Kepler: la sucursal lo tiene que contar.');
-      if ((num(t.expected_qty) ?? 0) > 0)
-        throw conflicto('KEPLER_LO_TENIA', 'Kepler tenía existencia de este producto al corte: si se saca, se pierde. Avisa a Sistemas.');
+      const foto = num(t.expected_qty);
+      if (foto === null)
+        throw conflicto('FOTO_SIN_DATO', 'No se sabe cuánto tenía Kepler de este producto al corte: no se puede sacar. Avisa a Sistemas.');
+      if (foto > 0)
+        throw conflicto('KEPLER_LO_TENIA', 'Kepler tenía existencia de este producto al corte: si se saca, se pierde. Pide que lo den de alta en Kepler para poder contarlo.');
       const quien = (await this.nombres(trx, [uid])).get(uid) ?? 'Sin nombre';
       await trx(RECUENTOS).where({ id: t.id }).update({
         status: 'cancelada', cancel_reason: motivo, updated_at: trx.raw('clock_timestamp()'), updated_by: uid,

@@ -8,6 +8,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { AlmacenSeguimientoComponent } from './almacen-seguimiento.component';
 import type { FollowUpInbox, FollowUpList, FollowUpListSummary, FollowUpRow } from '../seguimiento/seguimiento.api';
+import { textoDeEtapa } from '../../comercial/pages/ajuste-inicial.logic';
 import { porQueNoSeRectifica, resultado, sinFichaPorContar } from '../seguimiento/seguimiento.logic';
 
 /**
@@ -32,16 +33,25 @@ const LLAVES = [Permission.COMMERCIAL_PREVENTION_VER, Permission.COMMERCIAL_PREV
 
 describe('[ICR.SEG.27] la regla', () => {
   it('sólo lo que falta por contar y no tiene ficha', () => {
-    expect(sinFichaPorContar(SIN_FICHA('1'))).toBe(true);
-    expect(sinFichaPorContar(fila('1'))).toBe(false);
-    expect(sinFichaPorContar(SIN_FICHA('1', { status: 'cancelada' }))).toBe(false);
+    expect(sinFichaPorContar(SIN_FICHA('1'), true)).toBe(true);
+    expect(sinFichaPorContar(fila('1'), true)).toBe(false);
+    expect(sinFichaPorContar(SIN_FICHA('1', { status: 'cancelada' }), true)).toBe(false);
+  });
+  it('si no se leyó ninguna ficha de la sucursal, no se culpa al producto', () => {
+    expect(sinFichaPorContar(SIN_FICHA('1'), false)).toBe(false);
+    expect(resultado(SIN_FICHA('1'))).toMatchObject({ texto: 'Por contar', detalle: 'Persona Uno' });
+  });
+  it('el inventario terminado dice cuántos se sacaron, no «240 de 241»', () => {
+    const e = { etapa: 'finalizado' as const, abierta: false, total: 241, contados: 240, sin_rectificar: 0, vence: null };
+    expect(textoDeEtapa(e).detalle).toBe('Prevención revisó 240 productos y sacó 1 de la lista.');
+    expect(textoDeEtapa({ ...e, contados: 241 }).detalle).toBe('Prevención revisó 241 de 241 productos.');
   });
   it('la tabla dice por qué nadie lo cuenta y, ya fuera, el motivo', () => {
-    expect(resultado(SIN_FICHA('1'))).toMatchObject({ texto: 'Por contar', detalle: 'Sin ficha en Kepler' });
+    expect(resultado(SIN_FICHA('1'), true)).toMatchObject({ texto: 'Por contar', detalle: 'Sin ficha en Kepler' });
     expect(resultado(SIN_FICHA('1', { status: 'cancelada', cancel_reason: 'Es una muestra' }))).toMatchObject({ texto: 'Cancelado', detalle: 'Es una muestra' });
   });
   it('no promete que se rectifica «cuando la sucursal lo recuente» si no se puede contar', () => {
-    expect(porQueNoSeRectifica(SIN_FICHA('1'), 'u')).toBe('No tiene ficha en Kepler: no hay contra qué rectificar.');
+    expect(porQueNoSeRectifica(SIN_FICHA('1'), 'u', true)).toBe('No tiene ficha en Kepler: no hay contra qué rectificar.');
     expect(porQueNoSeRectifica(SIN_FICHA('1', { status: 'cancelada' }), 'u')).toBe('No se contó: no hay qué rectificar.');
   });
 });
@@ -51,7 +61,7 @@ describe('[ICR.SEG.27] Sacar de la lista en la pantalla de Prevención', () => {
   const texto = (el: Element | null): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const botones = (): HTMLButtonElement[] => [...document.querySelectorAll('button')].filter((b) => texto(b) === 'Sacar de la lista') as HTMLButtonElement[];
   const esLista = (r: { method: string; url: string }) => r.method === 'GET' && r.url.endsWith('/commercial/inventory/follow-ups/c1');
-  const montar = async (filas: FollowUpRow[], llaves: string[] = LLAVES) => {
+  const montar = async (filas: FollowUpRow[], llaves: string[] = LLAVES, leidas = true) => {
     await TestBed.configureTestingModule({
       imports: [AlmacenSeguimientoComponent],
       providers: [
@@ -64,7 +74,7 @@ describe('[ICR.SEG.27] Sacar de la lista en la pantalla de Prevención', () => {
     const f = TestBed.createComponent(AlmacenSeguimientoComponent);
     f.detectChanges();
     http.expectOne((r) => r.url.endsWith('/commercial/inventory/follow-ups')).flush(BANDEJA);
-    http.expectOne(esLista).flush({ list: RESUMEN, rows: filas } satisfies FollowUpList);
+    http.expectOne(esLista).flush({ list: RESUMEN, rows: filas, kepler_items_read: leidas } satisfies FollowUpList);
     f.detectChanges();
     const abrir = (i: number) => {
       const r = f.componentInstance.filas()[i];
@@ -86,6 +96,13 @@ describe('[ICR.SEG.27] Sacar de la lista en la pantalla de Prevención', () => {
     expect(botones().length).toBe(0);
     abrir(1);
     expect(botones().length).toBe(1);
+  });
+
+  it('si no se leyeron las fichas de la sucursal, no hay rótulo ni botón en ninguno', async () => {
+    const { f, abrir } = await montar([SIN_FICHA('1'), SIN_FICHA('2')], LLAVES, false);
+    expect(texto(f.nativeElement.querySelector('p-table'))).not.toContain('Sin ficha en Kepler');
+    abrir(0);
+    expect(botones().length).toBe(0);
   });
 
   it('sin la llave de gestionar se dice por qué no se cuenta, sin botón', async () => {

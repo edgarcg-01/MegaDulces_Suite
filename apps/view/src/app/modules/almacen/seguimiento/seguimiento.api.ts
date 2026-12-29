@@ -124,7 +124,12 @@ export interface FollowUpRemoval {
   list_closed: boolean;
 }
 
-export interface FollowUpList { list: FollowUpListSummary; rows: FollowUpRow[] }
+export interface FollowUpList {
+  list: FollowUpListSummary;
+  rows: FollowUpRow[];
+  /** `[ICR.SEG.27]` ¿Se leyeron fichas de Kepler de la sucursal? Sin eso, `unit_base` nulo no dice que falte la ficha. */
+  kepler_items_read?: boolean;
+}
 export interface FollowUpItem { row: FollowUpRow; counted_by: Persona[]; excluded: Persona[]; history: string[] }
 
 export interface FollowUpCandidate {

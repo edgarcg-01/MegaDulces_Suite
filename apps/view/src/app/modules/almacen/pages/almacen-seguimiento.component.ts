@@ -462,13 +462,14 @@ export class AlmacenSeguimientoComponent {
   readonly pesos = (n: number | null | undefined) => dinero(n);
   readonly pesos2 = (n: number | null | undefined) => dinero(n, true);
   readonly hora = diaYHora;
-  readonly res = resultado;
-  readonly sinFicha = sinFichaPorContar;
+  readonly fichasLeidas = computed(() => this.lista()?.kepler_items_read === true);
+  readonly res = (r: FollowUpRow) => resultado(r, this.fichasLeidas());
+  readonly sinFicha = (r: FollowUpRow) => sinFichaPorContar(r, this.fichasLeidas());
   readonly uxcDe = uxc;
   readonly linea = lineaDePersona;
   readonly rectificada = textoDeRectificada;
   readonly puedeRectificar = (r: FollowUpRow) => rectificable(r, this.uid());
-  readonly porQueNo = (r: FollowUpRow) => porQueNoSeRectifica(r, this.uid());
+  readonly porQueNo = (r: FollowUpRow) => porQueNoSeRectifica(r, this.uid(), this.fichasLeidas());
 
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => {

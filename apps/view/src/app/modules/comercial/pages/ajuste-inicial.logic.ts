@@ -38,10 +38,13 @@ const dia = (iso: string): string => new Date(iso).toLocaleDateString('es-MX', {
 /** En qué va un folio ya cerrado. `corto` va en el encabezado. */
 export function textoDeEtapa(e: EtapaDelCierre13): { corto: string; titulo: string; detalle: string } {
   const lleva = `${e.contados.toLocaleString('es-MX')} de ${productos(e.total)}`;
+  // `[ICR.SEG.27]` Terminada, lo que no se contó es lo que Prevención sacó de la lista: se dice, no se deja un «240 de 241» sin explicar.
+  const fuera = e.total - e.contados;
+  const reviso = fuera > 0 ? `${productos(e.contados)} y sacó ${fuera.toLocaleString('es-MX')} de la lista` : lleva;
   if (e.etapa === 'finalizado')
     return {
       corto: 'inventario finalizado', titulo: 'Inventario finalizado.',
-      detalle: e.sin_rectificar ? `Prevención terminó. Falta rectificar ${productos(e.sin_rectificar)}.` : e.total ? `Prevención revisó ${lleva}.` : 'No hubo nada que revisara Prevención.',
+      detalle: e.sin_rectificar ? `Prevención terminó. Falta rectificar ${productos(e.sin_rectificar)}.` : e.total ? `Prevención revisó ${reviso}.` : 'No hubo nada que revisara Prevención.',
     };
   if (e.etapa === 'vencido')
     return { corto: 'cierre parcial, Prevención atrasada', titulo: 'Cierre parcial.', detalle: `Venció el plazo de Prevención y lleva ${lleva}. Lo que falta sigue como Kepler.` };
