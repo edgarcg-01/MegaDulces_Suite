@@ -37,6 +37,9 @@
  * enseña los abonos de ese importe exacto en esa cuenta y una persona dice cuál es, con su motivo. Todo lo demás se niega
  * igual (Kepler, reenvío, contrato, presupuesto, partido), y el pago movido va sin la cuenta destino equivocada.
  *
+ * **R1.4 (Edgar, 2026-12-29): también el que se marcó pagado con su comprobante.** No tiene salida ligada, porque el banco la
+ * devolvió antes de que se ligara: se busca al preguntar (`salida-del-comprobante.ts`) y todo lo demás se pide igual.
+ *
  * Funciones puras: las consultas viven en `pago-rebotado.sql.ts` y la transición en `PaymentCalendarService.fail`.
  */
 
@@ -92,8 +95,10 @@ export type KeplerDelPago =
 /** Lo que se sabe del pago para decidir. */
 export interface PagoParaRebotar {
   status: string;
-  /** Lo probó una salida del banco (`paid_bank_movement_id`). */
+  /** Lo probó una salida del banco (`paid_bank_movement_id`) o, R1.4, se encontró la de su comprobante. */
   probado_por_el_banco: boolean;
+  /** R1.4: se marcó con su comprobante y no se sabe cuál fue su salida; por qué, en palabras de Tesorería. */
+  sin_salida_del_comprobante?: string | null;
   /** Salió en varias transferencias (`detail.banco.grupo` de su bitácora). */
   partido: boolean;
   /** Lo cobra el banco por un contrato de cargo (`financial_commitments.contract_line_id`). */
@@ -180,7 +185,7 @@ export function motivoParaNoRebotar(
 ): string | null {
   if (pago.status !== 'executed') return 'Sólo un pago ya pagado se marca aquí como devuelto por el banco.';
   if (!pago.probado_por_el_banco) {
-    return 'A este pago no lo probó una salida del banco (se pagó en Kepler o con su comprobante): la Suite no tiene contra qué buscar la devolución.';
+    return pago.sin_salida_del_comprobante ?? 'A este pago no lo probó una salida del banco ni un comprobante: la Suite no tiene contra qué buscar la devolución.';
   }
   if (pago.partido) return 'Este pago salió en varias transferencias y aquí sólo se marca el de una sola: pide a Sistemas que lo revise.';
   if (pago.de_contrato) return 'Es un cargo de contrato, que cobra el banco: su devolución todavía no se marca aquí. Pide a Sistemas que lo revise.';
