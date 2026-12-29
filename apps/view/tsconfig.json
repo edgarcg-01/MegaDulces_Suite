@@ -38,6 +38,7 @@
       "@megadulces/contracts/pos/autorizacion-caja": ["../../libs/contracts/src/pos/autorizacion-caja.ts"],
       "@megadulces/contracts/pos/protocolo-caja": ["../../libs/contracts/src/pos/protocolo-caja.ts"],
       "@megadulces/contracts/pos/panel-caja": ["../../libs/contracts/src/pos/panel-caja.ts"],
+      "@megadulces/contracts/pos/ruta-directa": ["../../libs/contracts/src/pos/ruta-directa.ts"],
       // [ICR.R1.1] SÓLO para los specs que leen código fuente: recorta con control del -1.
       // Usa `node:fs`, así que NUNCA puede entrar a un chunk del navegador — y no entra, porque
       // `tsconfig.app.json` deja fuera los `*.spec.ts`. Va acá y no sólo en la base por [ID.28].
@@ -71,6 +72,7 @@
       "@megadulces/contracts/http/budget-income-versions": ["../../libs/contracts/src/http/budget-income-versions.contract.ts"],
       "@shared-models": ["../../libs/shared-models/src/index.ts"],
       "@megadulces/shared-scoring": ["../../libs/shared-scoring/index.ts"],
+      "@megadulces/ui-web/caja": ["../../libs/ui-web/src/caja/index.ts"],
       "@megadulces/ui-web": ["../../libs/ui-web/src/index.ts"],
       "@spartan-ng/helm/*": ["src/app/shared/components/ui/*"]
     },

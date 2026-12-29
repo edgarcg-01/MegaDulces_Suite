@@ -7,11 +7,11 @@
  *
  * El contenido se guarda y se firma como TEXTO, no como objeto: `jsonb` reordena las llaves y la firma dejaría de cuadrar.
  */
-import { ACTOS_AUTORIZABLES, type ActoAutorizable } from './autorizacion-caja';
+import type { ActoAutorizable } from './autorizacion-caja';
 
-/** D1 — Todo menos el retiro: ahí alguien se lleva el efectivo y tiene que estar presente. */
-export type ActoADistancia = Exclude<ActoAutorizable, 'retiro'>;
-export const ACTOS_A_DISTANCIA = ACTOS_AUTORIZABLES.filter((a): a is ActoADistancia => a !== 'retiro');
+/** D1 — Todo menos el retiro, donde alguien se lleva el efectivo y tiene que estar presente. Lista CERRADA, igual a la de la base: tampoco lo que firma la caja de ruta (`carga`, `regreso`). */
+export const ACTOS_A_DISTANCIA = ['quitar', 'bajar', 'cancelar', 'devolver', 'apertura', 'corte'] as const satisfies readonly ActoAutorizable[];
+export type ActoADistancia = (typeof ACTOS_A_DISTANCIA)[number];
 export const seAutorizaADistancia = (a: string): a is ActoADistancia => (ACTOS_A_DISTANCIA as readonly string[]).includes(a);
 
 /** D3 — Lo que dura una solicitud sin respuesta. */

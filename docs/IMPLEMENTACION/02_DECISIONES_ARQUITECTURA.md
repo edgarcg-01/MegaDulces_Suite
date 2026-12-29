@@ -5508,3 +5508,37 @@ Medido del 9 al 24 de diciembre de 2026:
   sólo lo cuidan una regla y el barredor semanal de ramas; falta el script que los limpie.
 - ⚠️ Lo que hoy vive sin commit en el checkout compartido es de otras sesiones. No se toca hasta que cada una lo saque.
 - 🔄 Reversible: el texto anterior está íntegro en git, antes del commit de este ADR.
+
+---
+
+## ADR-139 — La caja de Ruta Directa es su propia app instalable, `apps/ruta`
+
+**Fecha:** 2026-12-29 · **Estado:** 🧪 construida y apagada; pedida por Edgar (*«es necesario generar una app para que pueda
+vivir independiente»*) · **Item:** `[RD.CAJA.9]` · **Cambia:** ADR-005, sólo para quien vende en Ruta Directa ·
+**Se apoya en:** ADR-135 (la caja es local primero)
+
+### Contexto
+
+- Quien vende en la camioneta usa un handheld con lector y pasa horas sin señal. Una página web depende de que el
+  navegador conserve sus datos.
+- La caja de mostrador ya resolvía el libro de eventos, los precios y el corte, pero vivía dentro de `apps/view`.
+- La versión Android de la app del vendedor se retiró del repo en octubre porque nadie la usaba.
+
+### Decisión
+
+- **D1.** App propia con Capacitor: `com.megadulces.ruta`. Lleva sus pantallas adentro, así que abre y vende sin señal.
+- **D2.** La lógica de la caja pasa a `@megadulces/ui-web/caja` y las piezas de campo a `@megadulces/ui-web/campo`. La
+  caja de tienda y la app del vendedor las reexportan: hay una sola copia de cada regla.
+- **D3.** Usa el mismo libro de eventos y el mismo permiso que la caja de tienda (`STORE_POS_LIBRO_SUBIR`). Sin ese permiso
+  la app no vende.
+- **D4.** Nace en práctica: no escribe en Kepler ni en Caja General, y WhatsApp e impresora se simulan.
+- **D5.** La arma el CI (`app-ruta.yml`) y no es parte del sello: si falla, no detiene a la Suite.
+
+### Consecuencias
+
+- ✅ La misma regla de precio, corte y respaldo en tienda y en ruta.
+- ⛔ El identificador de la app, `androidScheme: https` y la llave de firma no se cambian nunca: con otro valor, Android
+  obliga a desinstalar y se borran las ventas sin respaldar.
+- ⚠️ La llave de firma definitiva todavía no existe; hasta entonces sólo se arma la app de prueba.
+- ⚠️ Cada versión nueva se instala equipo por equipo.
+- 🔄 Reversible: sin repartir el permiso, nadie la usa.

@@ -964,7 +964,23 @@ export class SeguimientoService {
    */
   async miRecorrido(): Promise<MyFollowUpRoute> {
     const uid = this.userId();
-    return this.tk.run(async (trx) => this.conElSiguienteApartado(trx, uid, await this.recorridoDe(trx, uid)));
+    return this.tk.run(async (trx) => {
+      await this.deUnaEnUna(trx, uid);
+      return this.conElSiguienteApartado(trx, uid, await this.recorridoDe(trx, uid), true);
+    });
+  }
+
+  /**
+   * ⛔⛔ `[ICR.SEG.26]` **Lo que pide UNA persona se atiende de una en una.**
+   *
+   * Medido el 2026-12-29 en Padre Hidalgo: la pantalla mostró un producto y lo cambió por otro sola; la persona guardó en
+   * el segundo las 16 piezas del primero. El teléfono aparta lo que muestra y a la vez vuelve a pedir el recorrido (oye el
+   * aviso de su propio conteo). Apartar tenía la fila bloqueada, el `SKIP LOCKED` de abajo se la saltaba creyéndola de
+   * otra persona, y le daba el siguiente. Entre personas distintas nadie espera: el candado es por persona.
+   * ⛔ Va ANTES que cualquier otro candado de la transacción, o dos peticiones se esperarían una a la otra.
+   */
+  private async deUnaEnUna(trx: Knex.Transaction, uid: string): Promise<void> {
+    await trx.raw(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, [`icr-seguimiento-persona:${uid}`]);
   }
 
   /**
@@ -976,14 +992,19 @@ export class SeguimientoService {
    *
    * Primero lo que la persona ya trae en la mano (lo último que apartó y no ha contado); si no, el primero libre de su
    * recorrido. `SKIP LOCKED` hace que dos personas a la vez reciban dos productos, sin esperarse.
+   *
+   * `esRecarga` = la persona no acaba de contar: se queda en lo último que se le mostró, aunque ya tenga un lugar contado
+   * (`[ICR.SEG.26]`). Al guardar sí se avanza: lo que tiene un lugar contado espera su turno en el orden del pasillo (DS14).
    */
-  private async conElSiguienteApartado(trx: Knex.Transaction, uid: string, ruta: MyFollowUpRoute): Promise<MyFollowUpRoute> {
+  private async conElSiguienteApartado(trx: Knex.Transaction, uid: string, ruta: MyFollowUpRoute, esRecarga = false): Promise<MyFollowUpRoute> {
     const orden = ordenDeAtencion(ruta.steps);
     if (!orden.length) return ruta;
     const enMano = (await trx(`${RECUENTOS} as r`)
       .whereRaw('r.id = ANY(?::uuid[])', [orden])
       .where({ 'r.taken_by': uid, 'r.status': 'tomada' })
-      .whereNotExists(trx(`${RECUENTOS} as h`).select(trx.raw('1')).whereRaw('h.parent_id = r.id').where('h.list', LISTA_PARADA))
+      .modify((q) => {
+        if (!esRecarga) void q.whereNotExists(trx(`${RECUENTOS} as h`).select(trx.raw('1')).whereRaw('h.parent_id = r.id').where('h.list', LISTA_PARADA));
+      })
       .orderBy('r.taken_at', 'desc')
       .first('r.id')) as { id: string } | undefined;
     const candidatas = enMano ? [String(enMano.id), ...orden.filter((id) => id !== String(enMano.id))] : orden;
@@ -1089,6 +1110,7 @@ export class SeguimientoService {
     if (!delFolio) throw new NotFoundException('Esa tarea no existe.');
 
     return this.tk.run(async (trx) => {
+      await this.deUnaEnUna(trx, uid);
       const t = await this.tareaParaContar(trx, taskId);
       const { u, captura } = await this.capturaDeLaTarea(trx, t, leida.partes);
       const bin = codigo ? await this.ubicacionDelAlmacen(trx, t.warehouse_id, codigo) : null;
@@ -1339,6 +1361,7 @@ export class SeguimientoService {
     const uid = this.userId();
     if (!UUID.test(taskId ?? '')) throw new BadRequestException('task_id inválido');
     return this.tk.run(async (trx) => {
+      await this.deUnaEnUna(trx, uid);
       const t = await this.tareaParaContar(trx, taskId);
       const h = (await trx(SEG).where({ count_id: t.count_id }).forUpdate().first('status', 'close_reason')) as { status: string; close_reason: string | null } | undefined;
       if (!h || h.status !== 'abierta') throw conflicto('LISTA_TERMINADA', h?.close_reason === 'vencio_el_plazo' ? 'La lista venció: ya no se cuenta.' : 'La lista ya terminó.');

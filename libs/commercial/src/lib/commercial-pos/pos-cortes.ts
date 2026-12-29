@@ -20,7 +20,11 @@ const BASE = `
          coalesce((e.payload->>'practica')::boolean, false) AS practica,
          (e.payload->>'contado')::numeric AS contado,
          (e.payload->>'esperado')::numeric AS esperado,
-         round((e.payload->>'contado')::numeric - (e.payload->>'esperado')::numeric, 2) AS diferencia
+         round((e.payload->>'contado')::numeric - (e.payload->>'esperado')::numeric, 2) AS diferencia,
+         (e.payload->>'canal' = 'ruta') AS de_ruta, nullif(btrim(e.payload->>'ruta'), '') AS ruta,
+         e.authorized_by AS recibio, (e.payload->>'autorizacion' = 'pin_sin_validar') AS sin_comprobar,
+         (SELECT count(*) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.payload->'devoluciones') = 'array' THEN e.payload->'devoluciones' ELSE '[]'::jsonb END) d
+           WHERE d->>'recibida' = 'false')::int AS sin_mercancia
     FROM commercial.pos_events e
    WHERE e.tenant_id = ? AND e.kind = 'corte'
      AND (e.occurred_at AT TIME ZONE 'America/Mexico_City')::date BETWEEN ?::date AND ?::date`;
@@ -97,6 +101,10 @@ export async function cortesDeCaja(
     contado: r2(r['contado']),
     esperado: r['esperado'] == null ? null : r2(r['esperado']),
     diferencia: r['diferencia'] == null ? null : r2(r['diferencia']),
+    ...(r['de_ruta'] === true ? { ruta: {
+      nombre: (r['ruta'] as string | null) ?? null, recibio: (r['recibio'] as string | null) ?? null,
+      sin_comprobar: r['sin_comprobar'] === true, devueltos_sin_mercancia: Number(r['sin_mercancia'] ?? 0),
+    } } : {}),
   }));
   return { cortes, completos: rows.length <= tope };
 }

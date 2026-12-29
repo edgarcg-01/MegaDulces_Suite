@@ -61,6 +61,7 @@
       "@megadulces/contracts/pos/autorizacion-a-distancia": ["libs/contracts/src/pos/autorizacion-a-distancia.ts"],
       "@megadulces/contracts/pos/panel-caja": ["libs/contracts/src/pos/panel-caja.ts"],
       "@megadulces/contracts/pos/protocolo-caja": ["libs/contracts/src/pos/protocolo-caja.ts"],
+      "@megadulces/contracts/pos/ruta-directa": ["libs/contracts/src/pos/ruta-directa.ts"],
       "@megadulces/contracts/testing/recorte-de-fuente": ["libs/contracts/src/testing/recorte-de-fuente.ts"],
       "@megadulces/contracts/testing/suite-contra-base-real": ["libs/contracts/src/testing/suite-contra-base-real.ts"],
       // [BU.4] ¿Es un código de barras? La misma regla en el vendedor, en view y en la API.
@@ -101,6 +102,8 @@
       "@megadulces/hr": ["libs/hr/src/index.ts"],
       "@megadulces/shared-scoring": ["libs/shared-scoring/index.ts"],
       "@megadulces/trade": ["libs/trade/src/index.ts"],
+      "@megadulces/ui-web/caja": ["libs/ui-web/src/caja/index.ts"],
+      "@megadulces/ui-web/campo": ["libs/ui-web/src/campo/index.ts"],
       "@megadulces/ui-web": ["libs/ui-web/src/index.ts"],
       "@megadulces/whatsapp": ["libs/whatsapp/src/index.ts"]
     },

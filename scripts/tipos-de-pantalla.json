@@ -1,6 +1,9 @@
 {
   "$comentario": "El tipo de cada pantalla de operación (docs/TIPOS_DE_PANTALLA.md). Una pantalla nueva agrega aquí su renglón; npm run check:tipo-pantalla lo revisa. Ordenado por ruta.",
   "pantallas": {
+    "apps/ruta/src/app/caja/caja-ruta.component.ts": "piso",
+    "apps/ruta/src/app/sesion/cuenta.component.ts": "detalle",
+    "apps/ruta/src/app/sesion/entrar.component.ts": "captura",
     "apps/vendor/src/app/modules/vendor/pages/vendor-carga.component.ts": "piso",
     "apps/vendor/src/app/modules/vendor/pages/vendor-take-order.component.ts": "captura",
     "apps/view/src/app/modules/admin/pages/admin-puestos.component.ts": "catalogo",
@@ -19,6 +22,7 @@
     "apps/view/src/app/modules/auth/login/login.component.ts": "captura",
     "apps/view/src/app/modules/comercial/pages/comercial-inventory-recuento.component.ts": "piso",
     "apps/view/src/app/modules/comercial/pages/comercial-order-detail.component.ts": "detalle",
+    "apps/view/src/app/modules/comercial/pages/comercial-ruta-directa-cierres.component.ts": "lista",
     "apps/view/src/app/modules/comercial/pages/comercial-viajes-tlmk.component.ts": "lista",
     "apps/view/src/app/modules/comercial/pages/mkt-calendario.component.ts": "tablero",
     "apps/view/src/app/modules/comercial/pages/mkt-plan.component.ts": "detalle",
