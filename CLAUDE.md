@@ -30,28 +30,36 @@ se lee por el ODS (`kepler_ods.*`) y lo escribe la Suite (ley 7). La contabilida
 11. **Intervenir por fuera del sistema con gente operando**: ni datos, ni papeles, ni estados por la API o la base.
     Se usa una acción del sistema o se ensaya en una copia. *Cifra: cambiar por la API a tres contadores canceló 136 recuentos.*
 
-## El carril: una sesión, un worktree, un PR
+## El carril: una sesión, un worktree, y se entrega a `main`
+
+> **El PR dejó de ser obligatorio el 2026-12-29** (Edgar: «eso vuelve lento el desarrollo»), seis días después de
+> que ADR-138 lo impusiera. Lo que el PR compraba —una revisión— acá casi nadie la hacía: cada dev mergeaba el
+> suyo. Lo que costaba era un ciclo de CI entero por entrega, con ocho sesiones trabajando a la vez. **El worktree
+> por sesión se queda**, porque resuelve otra cosa: que no se pisen.
 
 ```bash
 git fetch origin && git worktree add --no-track -b <tema> .claude/worktrees/<tema> origin/main   # la sesión se abre ahí
 git commit -m "feat([A.0mt.1.1]): qué cambia" -- <rutas>                                         # siempre con pathspec
-git worktree remove .claude/worktrees/<tema> && git branch -D <tema>                             # en cuanto el PR entró
+git push origin HEAD:refs/heads/main                                                             # medido contra la punta viva
+git worktree remove .claude/worktrees/<tema> && git branch -D <tema>                             # en cuanto entró
 ```
 
 - ⛔ **Sin enlazar `node_modules`**: dentro de `.claude/worktrees/` se resuelve solo, y un enlace ya destruyó el del
   checkout principal. Tampoco se copia el `.env`. Nunca `git add -A`, `--amend`, `--no-verify` ni `git stash` a secas.
   *Cifra: un commit sin pathspec borró 4,887 archivos.*
-- **Todo entra por PR contra `main`, también lo de Edgar**: uno por sesión, no por commit, y nunca apilado sobre otra
-  rama, porque ahí no corre el CI. Lo urgente que pide Edgar puede ir directo a `main`. El auto-merge está apagado (`node scripts/auto-merge.js`).
-- **Cada dev mergea su PR** con todos los jobs en verde (menos Caja). Si toca un archivo de [`CODEOWNERS`](.github/CODEOWNERS)
-  (migraciones, Kepler, permisos, CI, `ops/`), espera la aprobación de Edgar. ⛔ Mergear es desplegar: en veda no se mergea.
-- **PR chico:** arriba de 400 líneas sin contar pruebas, se parte o el PR dice por qué no.
+- **Se entrega empujando a `main`.** Sin PR de por medio, **el push es el único momento en que se mide lo que entra**:
+  `git fetch` y `--numstat` contra la punta viva **antes** de empujar, y las 47 compuertas del pre-push son lo que
+  queda entre un defecto y producción. ⛔ **Empujar es desplegar: en veda no se empuja.**
+- **El PR sigue existiendo para lo que lo necesita**: un cambio grande que alguien tiene que mirar, o uno que toca
+  un archivo de [`CODEOWNERS`](.github/CODEOWNERS) (migraciones, Kepler, permisos, CI, `ops/`), que espera la
+  aprobación de Edgar. Deja de ser el camino por omisión. El auto-merge está apagado (`node scripts/auto-merge.js`).
 - **Con `main` en rojo no entra nada nuevo, sólo el arreglo.** *Cifra: `Lint & test` pasó 45 corridas seguidas en rojo.*
   Se lee por job, porque GitHub marca «success» con ése caído. `Caja General · base real` no cuenta (Edgar, 2026-12-24).
 - **Una fase, un dueño.** Antes de tocar la de otro se le avisa.
 - **Llegar a prod:** lo que sella el CI se despliega solo (ADR-133), y el testigo es `/api/health`. ⭐⭐ La skill
-  [`entrega`](.claude/skills/entrega/SKILL.md) se carga **antes** de cualquier PR, pull, push o migración; el protocolo
-  previo al PR es [`PROTOCOLO_DEL_PR.md`](docs/PROTOCOLO_DEL_PR.md) (lo que otros citan como «ONBOARDING §8.0b»).
+  [`entrega`](.claude/skills/entrega/SKILL.md) se carga **antes** de cualquier pull, push, PR o migración; lo que hay
+  que revisar antes de entregar está en [`PROTOCOLO_DEL_PR.md`](docs/PROTOCOLO_DEL_PR.md) y vale igual sin PR de por
+  medio, porque son controles sobre el cambio, no sobre la forma de mandarlo («ONBOARDING §8.0b» para quien lo cite así).
 - **Migraciones:** se generan (`node scripts/nueva-migracion.js <nombre>`; ⚠️ `npm run migrate:new` corre
   `migrate:latest`), idempotentes, y en prod **una por una**. *Cifra: 187 de 1,084 compartían marca de tiempo.*
 - ⛔ **El repo es PÚBLICO**: ni cifras del negocio ni credenciales en un `.md`, y ningún runner propio de Actions.
