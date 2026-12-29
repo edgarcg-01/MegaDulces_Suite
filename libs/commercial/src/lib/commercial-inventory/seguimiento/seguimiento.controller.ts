@@ -13,14 +13,16 @@ import {
   type FollowUpItem,
   type FollowUpList,
   type FollowUpRectification,
+  type FollowUpRemoval,
   type MyFollowUpRoute,
   type MyFollowUpTask,
+  type RemoveFollowUpTaskDto,
 } from './seguimiento.service';
 import type { Designacion, Siembra } from './seguimiento.db';
 
 /**
  * `[ICR.SEG.3]` La puerta de Prevención al seguimiento después del inventario (C2).
- * Ver = `COMMERCIAL_PREVENTION_VER` · sembrar, designar y rectificar (`[ICR.SEG.5]`) = `COMMERCIAL_PREVENTION_GESTIONAR`
+ * Ver = `COMMERCIAL_PREVENTION_VER` · sembrar, designar, rectificar (`[ICR.SEG.5]`) y sacar de la lista = `COMMERCIAL_PREVENTION_GESTIONAR`
  * (DS5: las 2 auxiliares de Prevención). Prevención no cuenta: la captura es de la sucursal (`FollowUpTasksController`).
  */
 @ApiTags('commercial-inventory')
@@ -84,6 +86,13 @@ export class SeguimientoController {
   @ApiOperation({ summary: 'Deshacer la rectificación mientras su lote no salga a Kepler — ICR.SEG.5' })
   undoRectification(@Param('countId') countId: string, @Param('taskId') taskId: string): Promise<FollowUpRectification> {
     return this.service.deshacerRectificacion(countId, taskId);
+  }
+
+  @Post(':countId/tasks/:taskId/removal')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_GESTIONAR)
+  @ApiOperation({ summary: 'Sacar de la lista, con su motivo, un producto sin ficha de Kepler: la sucursal no lo puede contar — ICR.SEG.27' })
+  remove(@Param('countId') countId: string, @Param('taskId') taskId: string, @Body() dto: RemoveFollowUpTaskDto): Promise<FollowUpRemoval> {
+    return this.service.sacarDeLaLista(countId, taskId, dto ?? {});
   }
 }
 

@@ -116,7 +116,20 @@ export interface FollowUpRectification {
   batch_deleted?: boolean;
 }
 
-export interface FollowUpList { list: FollowUpListSummary; rows: FollowUpRow[] }
+export interface FollowUpRemoval {
+  task_id: string;
+  status: 'cancelada';
+  repeated: boolean;
+  /** Era lo último que faltaba: la lista terminó. */
+  list_closed: boolean;
+}
+
+export interface FollowUpList {
+  list: FollowUpListSummary;
+  rows: FollowUpRow[];
+  /** `[ICR.SEG.27]` ¿Se leyeron fichas de Kepler de la sucursal? Sin eso, `unit_base` nulo no dice que falte la ficha. */
+  kepler_items_read?: boolean;
+}
 export interface FollowUpItem { row: FollowUpRow; counted_by: Persona[]; excluded: Persona[]; history: string[] }
 
 export interface FollowUpCandidate {
@@ -212,6 +225,10 @@ export class SeguimientoApi {
   /** Deshacer, mientras el lote no salga a Kepler; después se corrige con contraajuste. */
   deshacerRectificacion(countId: string, taskId: string): Observable<FollowUpRectification> {
     return this.http.delete<FollowUpRectification>(`${this.base}/${countId}/tasks/${taskId}/rectification`);
+  }
+  /** `[ICR.SEG.27]` Sacar de la lista un producto sin ficha de Kepler, con su motivo: la sucursal no lo puede contar. */
+  sacarDeLaLista(countId: string, taskId: string, reason: string): Observable<FollowUpRemoval> {
+    return this.http.post<FollowUpRemoval>(`${this.base}/${countId}/tasks/${taskId}/removal`, { reason });
   }
   misTareas(): Observable<MyFollowUpTask[]> {
     return this.http.get<MyFollowUpTask[]>(`${this.tareas}/mine`);
