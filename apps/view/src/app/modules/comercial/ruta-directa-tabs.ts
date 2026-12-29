@@ -46,6 +46,14 @@ export const RUTA_DIRECTA_TABS: PageTab[] = [
     permission: Permission.COMMERCIAL_ROUTE_SALES_VER,
   },
   {
+    // [RD.CAJA.8] Cómo cerró el día cada camioneta, del libro de la caja de ruta. La llave es la de los arqueos y no la
+    // de ventas: enseña la diferencia del corte, que quien vende cuenta a ciegas.
+    label: 'Cierre de ruta',
+    route: '/comercial/ruta-directa/cierres',
+    icon: 'pi pi-wallet',
+    permission: Permission.RECONCILIATION_VER,
+  },
+  {
     // RD.6 — la comision quincenal de Ruta Directa. Al lado de Ventas por ruta porque es la
     // misma venta, pero con permiso PROPIO: ver cuanto vendio una ruta y ver cuanto cobra su
     // chofer son cosas distintas, y lo segundo es nomina.

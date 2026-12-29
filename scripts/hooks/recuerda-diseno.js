@@ -25,7 +25,7 @@ const path = require('path');
 /** ¿El archivo es parte de una pantalla? Un `.spec.ts` no lo es: la expresión exige que TERMINE en `component.ts`. */
 function esPantalla(ruta) {
   const r = String(ruta || '').replace(/\\/g, '/');
-  if (/(^|\/)apps\/(view|vendor|portal)\/src\/.+\.(component\.ts|html|scss|css)$/.test(r)) return true;
+  if (/(^|\/)apps\/(view|vendor|portal|ruta)\/src\/.+\.(component\.ts|html|scss|css)$/.test(r)) return true;
   return /(^|\/)libs\/.+\.component\.ts$/.test(r);
 }
 

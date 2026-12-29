@@ -71,6 +71,7 @@ module.exports = [
             { sourceTag: 'scope:view', onlyDependOnLibsWithTags: ['scope:shared', 'scope:platform'] },
             { sourceTag: 'scope:portal', onlyDependOnLibsWithTags: ['scope:shared', 'scope:platform'] },
             { sourceTag: 'scope:vendor', onlyDependOnLibsWithTags: ['scope:shared', 'scope:platform'] },
+            { sourceTag: 'scope:ruta', onlyDependOnLibsWithTags: ['scope:shared', 'scope:platform'] },
             // ── servicios de ingesta (imágenes autocontenidas) ──
             //
             // `[NX.3]` `feeds-ingest` (Railway, Fase SYNC) y `trade-ingest-lanes` (ops/ingest,
@@ -118,6 +119,7 @@ module.exports = [
       'apps/api/**/*.service.ts',
       'apps/view/**/*.service.ts',
       'apps/vendor/**/*.service.ts',
+      'apps/ruta/**/*.service.ts',
       'apps/portal/**/*.service.ts',
     ],
     rules: {

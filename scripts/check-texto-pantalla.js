@@ -55,7 +55,7 @@ const path = require('path');
 const ts = require('typescript');
 
 const RAIZ_REPO = path.resolve(__dirname, '..');
-const AMBITOS = ['apps/view/src/app', 'apps/vendor/src/app', 'apps/portal/src/app'];
+const AMBITOS = ['apps/view/src/app', 'apps/vendor/src/app', 'apps/portal/src/app', 'apps/ruta/src/app'];
 const DEUDA_FILE = path.join(__dirname, 'check-texto-pantalla.deuda.json');
 /** Los traductores: ahí leer `.message` ES el trabajo. */
 const TRADUCTORES = new Set([

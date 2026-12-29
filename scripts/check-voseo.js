@@ -32,6 +32,7 @@ const AMBITOS = [
   'apps/view/src',
   'apps/portal/src',
   'apps/vendor/src',
+  'apps/ruta/src',
   'apps/api/src',
   'libs',
 ];

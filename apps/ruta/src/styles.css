@@ -1,0 +1,15 @@
+@import 'primeicons/primeicons.css';
+@import '../../../libs/design-tokens/tokens.css';
+@import '../../../libs/ui-web/src/number-input.css';
+@import '../../../libs/ui-web/src/forced-colors.css';
+@import './app/caja/caja-ruta.css';
+
+/* Android 15 en adelante dibuja la app debajo de sus barras; env() dice cuánto tapan y vale 0 donde no tapan. No se usa la
+   medida que inyecta Capacitor: en Android 13 dice 24 px aunque nada tape, y dejaba una franja vacía (visto en el N60). */
+:root {
+  --borde-arriba: env(safe-area-inset-top, 0px);
+  --borde-abajo: env(safe-area-inset-bottom, 0px);
+}
+
+html, body { margin: 0; height: 100%; background: var(--card-bg); color: var(--text-main); font-family: var(--font-body); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior: none; }
+a, button, [role='radio'] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }

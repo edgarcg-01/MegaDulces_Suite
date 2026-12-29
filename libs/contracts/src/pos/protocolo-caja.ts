@@ -59,6 +59,9 @@ export const TIPOS_EVENTO_CAJA = [
   // [PDV.ESP] El ticket queda en espera mientras se cobra otro, y cuando se retoma (`payload.minutos`).
   'ticket_en_espera',
   'ticket_retomado',
+  // [RD.CAJA.6] Lo que subió al camión contra su embarque, y la mercancía que bajó al regresar.
+  'carga_recibida',
+  'mercancia_regresada',
 ] as const;
 export type TipoEventoCaja = (typeof TIPOS_EVENTO_CAJA)[number];
 
@@ -466,6 +469,19 @@ export interface CorteCaja {
   esperado: number | null;
   /** contado − esperado; negativa, faltó dinero. `null` si el corte no trae lo esperado. */
   diferencia: number | null;
+  /** `[RD.CAJA.5]` Sólo en el corte de una ruta. Ausente = es de la caja de tienda. */
+  ruta?: CorteDeRuta;
+}
+
+/** `[RD.CAJA.5]` Lo que el corte de una ruta dice de más: quién lo recibió y si apareció la mercancía devuelta. */
+export interface CorteDeRuta {
+  /** «Ruta 21». `null` si el equipo no pudo leerla. */
+  nombre: string | null;
+  /** El usuario de quien supervisa y recibió. `null` = nadie, o un PIN que no se comprobó (`sin_comprobar`). */
+  recibio: string | null;
+  sin_comprobar: boolean;
+  /** Tickets devueltos cuya mercancía no vio quien recibió. */
+  devueltos_sin_mercancia: number;
 }
 
 /** Tope de cortes de detalle por respuesta; si hay más, `cortes_completos` es `false` y la pantalla lo dice. */

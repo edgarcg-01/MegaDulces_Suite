@@ -41,7 +41,7 @@ const os = require('os');
 const { spawnSync } = require('child_process');
 
 const TIPOS = ['bandeja', 'lista', 'detalle', 'captura', 'catalogo', 'tablero', 'piso'];
-const APPS = ['view', 'vendor'];
+const APPS = ['view', 'vendor', 'ruta'];
 const DECLARADAS = 'scripts/tipos-de-pantalla.json';
 const DEUDA = 'scripts/check-tipo-pantalla.deuda.json';
 const DOC = 'docs/TIPOS_DE_PANTALLA.md';
