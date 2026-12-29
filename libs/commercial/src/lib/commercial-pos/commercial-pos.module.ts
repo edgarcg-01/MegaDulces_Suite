@@ -9,6 +9,7 @@ import { PosExcepcionesController, PosExcepcionesService } from './pos-excepcion
 import { PosFacturaPedidosController, PosFacturaPedidosService } from './pos-factura-pedidos.controller';
 import { PosFacturaPublicaController, PosFacturaPublicaService } from './pos-factura-publica.controller';
 import { PosLimitesController, PosLimitesService } from './pos-limites.controller';
+import { PosRutaController, PosRutaService } from './pos-ruta.controller';
 
 /**
  * `[PDV.R0b]` — Las cajas de mostrador de la Suite y su libro de eventos (ADR-135).
@@ -19,7 +20,7 @@ import { PosLimitesController, PosLimitesService } from './pos-limites.controlle
  */
 @Module({
   imports: [AbilityModule],
-  controllers: [PosCajaController, PosClientesController, PosExcepcionesController, PosCortesController, PosLimitesController, PosFacturaPublicaController, PosFacturaPedidosController, PosAutorizacionesController],
-  providers: [PosCajaService, PosClientesService, PosExcepcionesService, PosCortesService, PosLimitesService, PosFacturaPublicaService, PosFacturaPedidosService, PosAutorizacionesService],
+  controllers: [PosCajaController, PosClientesController, PosExcepcionesController, PosCortesController, PosLimitesController, PosFacturaPublicaController, PosFacturaPedidosController, PosAutorizacionesController, PosRutaController],
+  providers: [PosCajaService, PosClientesService, PosExcepcionesService, PosCortesService, PosLimitesService, PosFacturaPublicaService, PosFacturaPedidosService, PosAutorizacionesService, PosRutaService],
 })
 export class CommercialPosModule {}

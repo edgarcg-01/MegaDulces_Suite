@@ -27,7 +27,7 @@ const fs = require('fs');
 const path = require('path');
 
 const RAIZ = path.resolve(__dirname, '..');
-const APPS = ['apps/view/src', 'apps/vendor/src', 'apps/portal/src'];
+const APPS = ['apps/view/src', 'apps/vendor/src', 'apps/portal/src', 'apps/ruta/src'];
 
 /**
  * DEUDA DECLARADA — las que ya estaban cuando se escribió la compuerta (2026-10-01).

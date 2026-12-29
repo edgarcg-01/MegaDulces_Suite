@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
 import type {
-  CorteCaja, CortesCajaRespuesta, CortesCajera, ExcepcionCaja, ExcepcionesCajaRespuesta, ExcepcionesCajera,
+  CorteCaja, CorteDeRuta, CortesCajaRespuesta, CortesCajera, ExcepcionCaja, ExcepcionesCajaRespuesta, ExcepcionesCajera,
 } from '@megadulces/contracts/pos/protocolo-caja';
 import { environment } from '../../../../environments/environment';
 
@@ -65,9 +65,16 @@ export function textoCorteCajera(x: CortesCajera): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
+/** `[RD.CAJA.5]` De una ruta: cuál, quién recibió el dinero y si faltó mercancía devuelta. */
+function textoDeLaRuta(r: CorteDeRuta): string {
+  const recibio = r.recibio ? 'recibió ' + r.recibio : r.sin_comprobar ? 'recibió supervisor, sin comprobar' : 'nadie lo recibió';
+  const n = r.devueltos_sin_mercancia;
+  return ' · ' + (r.nombre ?? 'ruta sin identificar') + ' · ' + recibio + (n ? ' · ' + (n === 1 ? '1 ticket devuelto' : n + ' tickets devueltos') + ' sin la mercancía' : '');
+}
+
 /** Un corte, en una línea: lo contado contra lo esperado, y quién contó si no fue la cajera. */
 export function textoDelCorte(x: CorteCaja): string {
-  const quien = x.contado_por !== x.actor ? ' · contó ' + x.contado_por : '';
+  const quien = (x.contado_por !== x.actor ? ' · contó ' + x.contado_por : '') + (x.ruta ? textoDeLaRuta(x.ruta) : '');
   if (x.esperado === null) return 'Corte: contó ' + pesosMx(x.contado) + ', sin lo esperado en el libro' + quien;
   return 'Corte: contó ' + pesosMx(x.contado) + ' de ' + pesosMx(x.esperado) + ' esperados' + quien;
 }

@@ -53,7 +53,7 @@ const fs = require('fs');
 const path = require('path');
 
 const RAIZ = path.resolve(__dirname, '..');
-const APPS = ['apps/view/src', 'apps/vendor/src', 'apps/portal/src'];
+const APPS = ['apps/view/src', 'apps/vendor/src', 'apps/portal/src', 'apps/ruta/src'];
 
 function declaradosGlobales() {
   const out = new Set();
@@ -61,6 +61,7 @@ function declaradosGlobales() {
     'libs/design-tokens/tokens.css',
     'apps/view/src/styles.css',
     'apps/vendor/src/styles.css',
+    'apps/ruta/src/styles.css',
     'apps/portal/src/styles.css',
   ];
   for (const rel of archivos) {

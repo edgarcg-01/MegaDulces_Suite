@@ -17,6 +17,11 @@
 - Si una parte no carga, las demás se quedan a la vista y esa se puede volver a pedir.
 - Sigue por encima de medio segundo: Pólizas, los días de hace más de un mes y la primera entrada desde un enlace directo.
 - Internal: ruta nueva `GET …/tickets-sin-factura/dias?bloque=` con la misma llave de Cortes; la barra de pestañas puede adelantar el código de una pestaña hermana (`preload` en `PageTab`). Sin migración.
+### Added — Caja de Ruta Directa, en práctica y apagada (RD.CAJA · 2026-12-29)
+- App propia para el handheld, «Ruta Directa»: vende, cobra, devuelve, recibe la carga y entrega el corte sin señal, y respalda sola al volver la red. Nadie la puede usar hasta que se le dé el permiso; no escribe en Kepler ni en Caja General.
+- Comercial › Ruta Directa › Cierre de ruta: qué revisar de cada ruta en el día. Sale vacía mientras la caja esté apagada.
+- **Changed:** el conteo del camión ya no enseña «Debe haber» antes de contar; la diferencia se ve al registrar el conteo, y queda a nombre de quien inició sesión.
+- Internal: la lógica de la caja vive en `@megadulces/ui-web/caja`; migración `20261228004650`, antes del código.
 
 ### Internal — Cómo trabajamos: una sesión, un worktree, un PR (ADR-138 · 2026-12-24)
 - `CLAUDE.md` queda en menos de 150 líneas; las leyes por capa se cargan desde `.claude/rules/` al tocar ese código, con el mismo número.

@@ -18099,6 +18099,9 @@ DA–DE firmadas por Edgar el 2026-12-12. DF (usuarios en la sucursal) por firma
 - [ ] ⬜ **[PDV.R3]** Catálogo versionado y usuarios (DF firmada: vencen a las 72 h sin central) por el nodo. Espera R2.
 - [ ] ⬜ **[PDV.R4]** Traductor a Kepler y conciliador. Espera DB.
 - [ ] ⬜ **[PDV.R5]** Piloto en Yurécuaro. Espera D0.
+- [ ] 🧪 **[RD.CAJA]** (2026-12-29) Caja de Ruta Directa, app propia `apps/ruta` (ADR-139), **en práctica y apagada**: vende, cobra, quita con motivo, devuelve, recibe la carga, regresa mercancía y entrega el corte, sin señal; respalda sola al volver la red. En la oficina: conteo del camión a ciegas y «Cierre de ruta». Migración `20261228004650` (amplía dos listas cerradas). Miré: jornada completa dos veces en un N60, con datos de ejemplo. ⛔ No miré: contra la central real ni con una persona vendiendo.
+- [ ] ⬜ **[RD.CAJA.10]** Prueba en la ruta 21 con usuario, precios y embarque reales, en práctica. Espera a quién se le reparte el permiso.
+- [ ] ⬜ **[RD.CAJA.11]** Cobrar en real: venta en Kepler, comisiones, corte en Caja General, WhatsApp e impresora. Espera decisiones de Edgar y la llave de firma.
 
 ## Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_NCC_NOTAS_CREDITO_CLIENTES.md)
 

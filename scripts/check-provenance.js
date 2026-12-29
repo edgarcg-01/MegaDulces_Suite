@@ -54,7 +54,7 @@ const RAIZ = path.join(__dirname, '..');
  * BASELINE ni el criterio, sólo cambia dónde mira, y CI nunca lo pasa.
  */
 const raizArg = (process.argv.find((a) => a.startsWith('--raiz=')) || '').split('=')[1];
-const RAICES = raizArg ? [raizArg] : ['libs', path.join('apps', 'view', 'src'), path.join('apps', 'portal', 'src'), path.join('apps', 'vendor', 'src')];
+const RAICES = raizArg ? [raizArg] : ['libs', path.join('apps', 'view', 'src'), path.join('apps', 'portal', 'src'), path.join('apps', 'vendor', 'src'), path.join('apps', 'ruta', 'src')];
 
 /** `generated_at` = "esto es la respuesta de un reporte y estoy hablando del tiempo". */
 const AFIRMA_TIEMPO = /\bgenerated_at\s*[?:]/;

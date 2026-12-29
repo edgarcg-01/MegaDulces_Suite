@@ -468,6 +468,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.COMMERCIAL_ROUTE_PROFIT_VER)]
       },
       {
+        // [RD.CAJA.8] El día de cada ruta: carga, venta, regreso, corte y quién recibió.
+        path: 'ruta-directa/cierres',
+        loadComponent: () => import('./modules/comercial/pages/comercial-ruta-directa-cierres.component').then(m => m.ComercialRutaDirectaCierresComponent),
+        canActivate: [permissionGuard(Permission.RECONCILIATION_VER)]
+      },
+      {
         // [RD.60] La ficha de cada camioneta, con lo que falta capturar DECLARADO.
         path: 'ruta-directa/flota',
         loadComponent: () => import('./modules/comercial/pages/comercial-ruta-directa-flota.component').then(m => m.ComercialRutaDirectaFlotaComponent),

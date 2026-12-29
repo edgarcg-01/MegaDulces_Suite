@@ -65,7 +65,7 @@ const TECHO_MS = 350;
 const DEUDA_LAYOUT_BASE = 49;
 
 /** Raíces que viven bajo el techo de Operations. `apps/portal` queda fuera a propósito (ver cabecera). */
-const AMBITO = ['apps/view', 'apps/vendor', 'libs'];
+const AMBITO = ['apps/view', 'apps/vendor', 'apps/ruta', 'libs'];
 const EXT = new Set(['.ts', '.css', '.html']);
 
 const PROPS_LAYOUT = /\b(width|height|margin|padding|flex|flex-basis|top|left|right|bottom|inset)\b/;

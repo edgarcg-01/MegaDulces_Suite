@@ -10442,8 +10442,9 @@ export class CommercialAnalyticsService {
           source: input.source ?? 'excel',
           declared_total: input.declared_total ?? null,
           note: input.note ?? null,
-          counted_by: input.counted_by ?? null,
-          counted_by_username: input.counted_by_username ?? null,
+          // [RD.CAJA.7] Quién contó lo dice la sesión, no el cuerpo: la pantalla nunca lo mandaba y quedaba vacío.
+          counted_by: this.tenantCtx.get()?.userId ?? input.counted_by ?? null,
+          counted_by_username: (this.tenantCtx.get()?.username ?? input.counted_by_username ?? null)?.slice(0, 80) ?? null,
         })
         .returning(['id'])) as Array<{ id: string }>;
 
