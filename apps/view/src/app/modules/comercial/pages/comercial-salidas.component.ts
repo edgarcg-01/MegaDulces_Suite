@@ -25,6 +25,7 @@ import { SegmentedComponent } from '../../../shared/components/segmented/segment
 import { ProductSearchComponent, ProductHit } from '../components/product-search.component';
 import { REPORTES_GENERALES_TABS } from '../reports-tabs';
 import { revisaRangoDeSalidas } from '@megadulces/contracts';
+import { motivoHttp, type ErrorHttpLike } from '../../almacen/shared/http-motivo';
 
 type PeriodMode = 'year' | 'd7' | 'd15' | 'd21' | 'range';
 
@@ -390,7 +391,7 @@ export class ComercialSalidasComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => { this.report.set(r); this.loading.set(false); },
-        error: (e) => { this.loading.set(false); this.toast.add({ severity: 'error', summary: 'Error al consultar', detail: e?.error?.message }); },
+        error: (e) => { this.loading.set(false); this.toast.add({ severity: 'error', summary: 'No se pudieron traer las salidas', detail: motivoHttp(e as ErrorHttpLike, 'consultar las salidas') }); },
       });
   }
 
@@ -414,7 +415,7 @@ export class ComercialSalidasComponent {
           const a = document.createElement('a'); a.href = url; a.download = name; a.click();
           URL.revokeObjectURL(url);
         },
-        error: (e) => { this.dl.set(false); this.toast.add({ severity: 'error', summary: 'Error al descargar XLSX', detail: e?.error?.message }); },
+        error: (e) => { this.dl.set(false); this.toast.add({ severity: 'error', summary: 'No se pudo bajar el Excel', detail: motivoHttp(e as ErrorHttpLike, 'bajar el Excel de salidas') }); },
       });
   }
 
