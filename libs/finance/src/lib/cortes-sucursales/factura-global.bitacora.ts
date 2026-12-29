@@ -1,5 +1,7 @@
 import type { Knex } from 'knex';
 
+import type { Periodicidad, PeriodoGlobal } from './factura-global-docnew.armador';
+
 import type { ConfiguracionGlobal, CamposPedidoGlobal, EstadoPedidoGlobal, FilaPedidoGlobal, TicketsDelPedido } from './factura-global.pedido';
 import { configuracionGlobal, OCUPAN_EL_DIA, TIPO_INTERRUPTOR_GLOBAL } from './factura-global.pedido';
 
@@ -9,6 +11,13 @@ import { configuracionGlobal, OCUPAN_EL_DIA, TIPO_INTERRUPTOR_GLOBAL } from './f
  * de un día. Toda función recibe la transacción de quien la llama.
  */
 export const TABLA_GLOBALES = 'finance.global_invoice_kepler_writes';
+/** `[CSU.GL.6.2]` La periodicidad de cada sucursal, con vigencia (ley 5). */
+export const TABLA_PERIODICIDAD = 'finance.global_invoice_periodicity';
+/**
+ * `[CSU.GL.6.2]` El rango de un pedido, como lo lee la restricción de la base (`_periodo_sin_traslape`): el de antes, sin
+ * `period_start`, es su día.
+ */
+const DESDE = 'coalesce(period_start, sale_date)';
 const TABLA_CONVERSION = 'finance.ticket_invoice_kepler_writes';
 /** Un ticket en cualquiera de éstos todavía puede convertirse. */
 const CONVERSION_EN_CURSO = ['pendiente', 'escribiendo', 'en_duda', 'apagado'];
@@ -27,32 +36,69 @@ export async function candadoDelDia(trx: Trx, tenantId: string, sucursal: string
   await trx.raw('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`contado|${tenantId}|${sucursal}|${dia}`]);
 }
 
+/** Los días de un periodo, del primero al último. */
+export function diasDelPeriodo(p: Pick<PeriodoGlobal, 'desde' | 'hasta'>): string[] {
+  const dias: string[] = [];
+  for (let ms = Date.parse(`${p.desde}T12:00:00Z`); ms <= Date.parse(`${p.hasta}T12:00:00Z`); ms += 86_400_000) dias.push(new Date(ms).toISOString().slice(0, 10));
+  return dias;
+}
+
+/**
+ * `[CSU.GL.6.2]` El candado de cada día del periodo, del primero al último: una conversión de cualquiera de sus días espera, o
+ * la semana espera a la conversión. Siempre en el mismo orden, para que dos pedidos que comparten días no se esperen en cruz.
+ */
+export async function candadosDelPeriodo(trx: Trx, tenantId: string, sucursal: string, p: Pick<PeriodoGlobal, 'desde' | 'hasta'>): Promise<void> {
+  for (const dia of diasDelPeriodo(p)) await candadoDelDia(trx, tenantId, sucursal, dia);
+}
+
 /** `false` = falta la migración: lo que lee la pantalla y la conversión de tickets siguen igual. */
 export async function hayTablaDeGlobales(trx: Trx): Promise<boolean> {
   return !!(await trx.raw('SELECT to_regclass(?) AS r', [TABLA_GLOBALES])).rows[0]?.r;
 }
 
-/** ¿Hay una global de ese día pedida y sin terminar? Sin la tabla, no. */
+/**
+ * ¿Hay una global de ese día pedida y sin terminar? Sin la tabla, no. `[CSU.GL.6.2]` La de una semana cubre cada uno de sus
+ * días: un ticket del lunes no se convierte mientras se pide la semana que lo lleva.
+ */
 export async function globalEnCurso(trx: Trx, tenantId: string, sucursal: string, dia: string): Promise<boolean> {
   if (!(await hayTablaDeGlobales(trx))) return false;
-  return !!(await trx(TABLA_GLOBALES).where({ tenant_id: tenantId, sucursal, sale_date: dia }).whereIn('status', GLOBAL_EN_CURSO).first('id'));
+  return !!(await trx(TABLA_GLOBALES).where({ tenant_id: tenantId, sucursal }).whereIn('status', GLOBAL_EN_CURSO)
+    .andWhereRaw(`${DESDE} <= ?::date AND sale_date >= ?::date`, [dia, dia]).first('id'));
 }
 
-/** Cuántos tickets de CONTADO de ese día están en la cola de conversión a factura no fiscal (los de un cliente con nombre no entran a la global). */
-export async function ticketsEnConversion(trx: Trx, tenantId: string, sucursal: string, dia: string): Promise<number> {
-  const r = await trx(TABLA_CONVERSION).where({ tenant_id: tenantId, sucursal, ticket_date: dia }).whereNull('customer_code').whereIn('status', CONVERSION_EN_CURSO)
+/**
+ * Cuántos tickets de CONTADO de ese día están en la cola de conversión a factura no fiscal (los de un cliente con nombre no entran
+ * a la global). `[CSU.GL.6.2]` Con `hasta`, los del periodo.
+ */
+export async function ticketsEnConversion(trx: Trx, tenantId: string, sucursal: string, dia: string, hasta = dia): Promise<number> {
+  const r = await trx(TABLA_CONVERSION).where({ tenant_id: tenantId, sucursal }).whereBetween('ticket_date', [dia, hasta]).whereNull('customer_code').whereIn('status', CONVERSION_EN_CURSO)
     .count<{ n: string }[]>('* as n');
   return Number(r[0]?.n ?? 0);
+}
+
+/**
+ * `[CSU.GL.6.2]` La periodicidad de la sucursal en la semana de ese día: la del último cambio cuyo lunes no la pasa (ley 5). Sin
+ * cambios, o sin la tabla, diaria. Se lee del lunes porque un cambio vale siempre desde una semana completa.
+ */
+export async function periodicidadDelDia(trx: Trx, tenantId: string, sucursal: string, dia: string): Promise<Periodicidad> {
+  if (!(await trx.raw('SELECT to_regclass(?) AS r', [TABLA_PERIODICIDAD])).rows[0]?.r) return 'diaria';
+  const r = await trx(TABLA_PERIODICIDAD).where({ tenant_id: tenantId, sucursal })
+    .andWhereRaw(`valid_from <= date_trunc('week', ?::date::timestamp)::date`, [dia]).orderBy('valid_from', 'desc').first('periodicity');
+  return r?.periodicity === 'semanal' ? 'semanal' : 'diaria';
 }
 
 /** `sinTickets`: la lista de la pantalla se lee cada pocos segundos y un día grande guarda cientos. */
 export async function leerPedidos(trx: Trx, tenantId: string, f: {
   id?: string; sucursales?: readonly string[]; desde?: string; hasta?: string; estados?: readonly EstadoPedidoGlobal[]; sinTickets?: boolean;
+  /** `[CSU.GL.6.2]` Los que tocan algún día de ese periodo (`desde`/`hasta` filtran por su último día). */
+  traslapa?: Pick<PeriodoGlobal, 'desde' | 'hasta'>;
 }): Promise<FilaPedidoGlobal[]> {
   const q = trx(TABLA_GLOBALES).where({ tenant_id: tenantId }).select(
     'id', 'sucursal', 'status', 'tickets', 'amount', f.sinTickets ? trx.raw(`'[]'::jsonb AS request`) : 'request', 'attempts', 'kepler_folio', 'kepler_uuid', 'kepler_policy', 'kepler_total', 'note', 'requested_by_name',
-    trx.raw(`to_char(sale_date, 'YYYY-MM-DD') AS sale_date`), trx.raw(ISO('requested_at')), trx.raw(ISO('updated_at')), trx.raw(ISO('written_at')),
+    trx.raw(`to_char(sale_date, 'YYYY-MM-DD') AS sale_date`), trx.raw(`to_char(${DESDE}, 'YYYY-MM-DD') AS period_start`), 'periodicity',
+    trx.raw(ISO('requested_at')), trx.raw(ISO('updated_at')), trx.raw(ISO('written_at')),
   ).orderBy([{ column: 'requested_at' }, { column: 'id' }]);
+  if (f.traslapa) q.andWhereRaw(`${DESDE} <= ?::date AND sale_date >= ?::date`, [f.traslapa.hasta, f.traslapa.desde]);
   if (f.id) q.andWhere('id', f.id);
   if (f.sucursales) q.whereIn('sucursal', [...f.sucursales]);
   if (f.desde) q.andWhere('sale_date', '>=', f.desde);
@@ -70,17 +116,22 @@ export async function sucursalesEncendidas(trx: Trx, tenantId: string, sucursale
     .orderBy('sucursal').pluck('sucursal');
 }
 
-/** Guarda el pedido. `null` = el día ya tiene uno vivo (el índice único decide, no una pregunta antes). */
+/**
+ * Guarda el pedido. `null` = el periodo ya tiene uno vivo que se le traslapa: lo decide la base, no una pregunta antes.
+ * `[CSU.GL.6.2]` `ON CONFLICT DO NOTHING` sin nombrar la restricción: cubre la de rango (`_periodo_sin_traslape`) y el índice único
+ * por día que se queda mientras haya código que lo nombre. La de rango no se puede nombrar en un `ON CONFLICT (columnas)`.
+ */
 export async function insertarPedido(
-  trx: Trx, tenantId: string, p: { sucursal: string; dia: string; tickets: number; amount: number; request: TicketsDelPedido }, quien: Quien,
+  trx: Trx, tenantId: string, p: { sucursal: string; periodo: PeriodoGlobal; tickets: number; amount: number; request: TicketsDelPedido }, quien: Quien,
 ): Promise<string | null> {
+  const { periodo } = p;
   const note = `La pidió ${quien.nombre}`;
   const r = await trx.raw(
-    `INSERT INTO ${TABLA_GLOBALES} (tenant_id, sucursal, sale_date, status, tickets, amount, request, requested_by, requested_by_name, note, history, created_by, updated_by)
-     VALUES (?, ?, ?::date, 'pendiente', ?, ?, ?::jsonb, ?, ?, ?, jsonb_build_array(jsonb_build_object('at', now(), 'status', 'pendiente', 'note', ?::text, 'by', ?::text)), ?, ?)
-     ON CONFLICT (tenant_id, sucursal, sale_date) WHERE status IN (${OCUPAN_EL_DIA.map((e) => `'${e}'`).join(',')}) DO NOTHING
+    `INSERT INTO ${TABLA_GLOBALES} (tenant_id, sucursal, sale_date, period_start, periodicity, status, tickets, amount, request, requested_by, requested_by_name, note, history, created_by, updated_by)
+     VALUES (?, ?, ?::date, ?::date, ?, 'pendiente', ?, ?, ?::jsonb, ?, ?, ?, jsonb_build_array(jsonb_build_object('at', now(), 'status', 'pendiente', 'note', ?::text, 'by', ?::text)), ?, ?)
+     ON CONFLICT DO NOTHING
      RETURNING id::text AS id`,
-    [tenantId, p.sucursal, p.dia, p.tickets, p.amount, JSON.stringify(p.request), quien.id, quien.nombre, note, note, quien.nombre, quien.id, quien.id] as never,
+    [tenantId, p.sucursal, periodo.hasta, periodo.desde, periodo.periodicidad, p.tickets, p.amount, JSON.stringify(p.request), quien.id, quien.nombre, note, note, quien.nombre, quien.id, quien.id] as never,
   );
   return (r.rows[0]?.id as string | undefined) ?? null;
 }

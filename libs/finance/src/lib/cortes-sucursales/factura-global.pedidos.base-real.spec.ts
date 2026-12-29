@@ -88,7 +88,7 @@ describe.skipIf(!BASE_REAL.medir || OTRO_MES)('[CSU.GL.3.2] pedir la global cont
     for (const m of [
       ...((await admin.schema.withSchema('finance').hasTable('ticket_invoice_kepler_writes')) ? [] : ['20261201195541_csu41_bitacora_factura_no_fiscal.js']),
       '20261205235340_csu44_corte_confirmado_ticket_no_fiscal.js', '20261211021924_csu46_tickets_con_nombre_cola_e_interruptor.js',
-      '20261215194457_csugl32_bitacora_e_interruptor_factura_global.js', '20261215194457_csugl32_bitacora_e_interruptor_factura_global.js',
+      '20261215194457_csugl32_bitacora_e_interruptor_factura_global.js', '20261215194457_csugl32_bitacora_e_interruptor_factura_global.js', '20261229155824_csugl62_pedido_por_periodo.js',
     ]) await admin.transaction((trx) => migracion(m).up(trx));
     await admin.raw('GRANT USAGE ON SCHEMA commercial, finance TO app_runtime');
     await admin.raw('GRANT SELECT ON commercial.kepler_push_switch TO app_runtime');
@@ -167,7 +167,7 @@ describe.skipIf(!BASE_REAL.medir || OTRO_MES)('[CSU.GL.3.2] pedir la global cont
     await servicio().pasada();
     expect(mandadas).toHaveLength(1);
     await expect(servicio().pedir(VIO, ANA)).resolves.toMatchObject({ ok: false, motivo: expect.stringMatching(/hay que buscarla/) });
-    enKepler = [{ folio: '0000313', total: '10.30', tickets: 2 }];
+    enKepler = [{ folio: '0000313', total: '10.30', tickets: 2, llaves: ['1|0000001', '3|0000002'] }];
     await servicio().pasada();
     expect(await filas()).toMatchObject([{ status: 'escrito', kepler_folio: '0000313', pasos: ['pendiente', 'escribiendo', 'en_duda', 'escrito'] }]);
     expect(mandadas).toHaveLength(1);
@@ -204,10 +204,10 @@ describe.skipIf(!BASE_REAL.medir || OTRO_MES)('[CSU.GL.3.2] pedir la global cont
     await expect(servicio().buscar(id, ANA)).resolves.toMatchObject({ encontrada: false, descartable: false, motivo: expect.stringMatching(/Vuelve a buscarla a las \d\d:\d\d/) });
     await pasan(16);
     await expect(servicio().buscar(id, ANA)).resolves.toEqual({ encontrada: false, descartable: true, motivo: 'Kepler no tiene ninguna global de ese día' });
-    enKepler = [{ folio: '0000400', total: '9', tickets: 7 }];
+    enKepler = [{ folio: '0000400', total: '9', tickets: 7, llaves: [1, 2, 3, 4, 5, 6, 7].map((n) => `9|${String(n).padStart(7, '0')}`) }];
     await expect(servicio().buscar(id, ANA)).resolves.toMatchObject({ encontrada: false, descartable: true, motivo: expect.stringMatching(/0000400.*con otros tickets/) });
     expect(await filas()).toMatchObject([{ status: 'en_duda' }]);
-    enKepler = [{ folio: '0000313', total: '10.30', tickets: 2 }];
+    enKepler = [{ folio: '0000313', total: '10.30', tickets: 2, llaves: ['1|0000001', '3|0000002'] }];
     await expect(servicio({ alcance: ['08'] }).buscar(id, ANA)).rejects.toThrow(/alcance/);
     await expect(servicio().buscar(id, ANA)).resolves.toMatchObject({ encontrada: true, descartable: false });
     expect(await filas()).toMatchObject([{ status: 'escrito', kepler_folio: '0000313' }]);
@@ -219,7 +219,7 @@ describe.skipIf(!BASE_REAL.medir || OTRO_MES)('[CSU.GL.3.2] pedir la global cont
     const r = await servicio().pedir(VIO, ANA);
     await servicio().pasada();
     await pasan(16);
-    enKepler = [{ folio: '0000400', total: '9', tickets: 7 }];
+    enKepler = [{ folio: '0000400', total: '9', tickets: 7, llaves: [1, 2, 3, 4, 5, 6, 7].map((n) => `9|${String(n).padStart(7, '0')}`) }];
     await expect(servicio().descartar(r.ok ? r.id : '', 'la hicieron allá', ANA)).resolves.toEqual({ ok: true });
     const [f] = await admin(TABLA).where({ tenant_id: TENANT }).select('note', 'history');
     expect(f.note).toBe('la hicieron allá (Kepler tenía la global 0000400, con otros tickets)');
@@ -262,7 +262,7 @@ describe.skipIf(!BASE_REAL.medir || OTRO_MES)('[CSU.GL.3.2] pedir la global cont
     await encender(true, 5);
     await servicio().pedir(VIO, ANA);
     await servicio().pasada();
-    enKepler = [{ folio: '0000313', total: '10.30', tickets: 2 }];
+    enKepler = [{ folio: '0000313', total: '10.30', tickets: 2, llaves: ['1|0000001', '3|0000002'] }];
     await expect(servicio().pedir(VIO, ANA)).resolves.toMatchObject({ ok: false, motivo: expect.stringMatching(/Ya está hecha en Kepler con el folio 0000313/) });
     enKepler = null;
     await expect(servicio().pedir(VIO, ANA)).resolves.toMatchObject({ ok: false, motivo: expect.stringMatching(/no contesta/) });

@@ -4,7 +4,7 @@ import { cfdiDePrueba, escribirXml, type NodoXml } from '@megadulces/platform-co
 
 import { leerResultadoDocNew } from '../customer-ledger/cobro-docnew.escritor';
 import { CAMINO_DEL_COMPROBANTE, comprobanteDeLaRespuesta, revisarComprobante, type GlobalConfirmada } from './factura-global.comprobante';
-import { concluirFacturaGlobal, type GlobalEnKepler, type RespuestaFacturaGlobal } from './factura-global.escritor';
+import { concluirFacturaGlobal, llaveDeTicket, type GlobalEnKepler, type RespuestaFacturaGlobal } from './factura-global.escritor';
 import { camposDeLaConclusion, guardarConclusion, type CamposPedidoGlobal } from './factura-global.pedido';
 
 /**
@@ -181,7 +181,7 @@ describe('[CSU.GL.5.2] antes de guardarlo: que sea el de la global que Kepler co
 describe('[CSU.GL.5.2] concluir: el XML va con la global escrita, o se dice por qué no', () => {
   const c = cfdiDePrueba();
   const a = { peticion: { sucursal: '04', dia: '2026-12-16', fuera: [], tickets: [1, 2, 3].map((n) => ({ caja: '1', folio: String(n).padStart(7, '0'), importe: 1 })) }, totales: { subtotal: 0, descuento: 0, neto: 0, ieps: 0, iva: 0, total: Number(c.total) } };
-  const enKepler: GlobalEnKepler[] = [{ folio: '0000314', total: c.total, tickets: 3 }];
+  const enKepler: GlobalEnKepler[] = [{ folio: '0000314', total: c.total, tickets: 3, llaves: a.peticion.tickets.map(llaveDeTicket) }];
   const alta = (comprobante = comprobanteDeLaRespuesta(respuesta(aKepler(c.arbol)))): Extract<RespuestaFacturaGlobal, { estado: 'alta' }> => ({ estado: 'alta', folio: '0000314', uuid: UUID, poliza: '197', comprobante });
   const ahora = '2026-12-17T07:06:00.000Z';
 
