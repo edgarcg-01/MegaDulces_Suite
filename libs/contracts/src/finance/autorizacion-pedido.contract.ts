@@ -18,6 +18,7 @@
  * desconocidos mandan el pedido a la bandeja con «no pude verificar…», nunca lo autorizan.
  */
 
+import type { VeredictoVigente } from './autorizacion-vigente.contract';
 import { RESTO_TOLERADO_CLIENTE, SALDO_CERO, esRestoDeFactura } from './resto-tolerado.contract';
 import { diasEntre } from './pago-vencido.contract';
 import type { Freshness } from '../http/provenance.contract';
@@ -385,6 +386,11 @@ export interface PedidoPorAutorizar {
    * cada día como si nadie lo hubiera visto.
    */
   decision: DecisionVigente | null;
+  /**
+   * `[CAU.8.10]` Si este pedido pasaría solo por quedar dentro de lo que una persona ya le aprobó al cliente (R1:
+   * en sombra, no autoriza nada). `null` en contado; ausente si la bandeja no leyó las autorizaciones previas.
+   */
+  vigente?: VeredictoVigente | null;
 }
 
 /** `[GP.A.4b]` Lo que la Suite ya decidió sobre un pedido, para que la bandeja no lo vuelva a pedir. */

@@ -46,15 +46,16 @@ describe('[CSU.41] el módulo arranca con el controlador, el escritor, el servic
 });
 
 describe('[CSU.41] las rutas y sus llaves', () => {
-  it('cinco rutas bajo finance/cortes-sucursales/tickets-sin-factura ([CSU.43] validar)', () => {
+  it('seis rutas bajo finance/cortes-sucursales/tickets-sin-factura ([CSU.43] validar, [CSU.35b] dias)', () => {
     expect(Reflect.getMetadata(PATH_METADATA, TicketsSinFacturaController)).toBe('finance/cortes-sucursales/tickets-sin-factura');
-    expect(metodos.sort()).toEqual(['confirmar', 'dia', 'estado', 'polizas', 'validar']);
+    expect(metodos.sort()).toEqual(['confirmar', 'dia', 'dias', 'estado', 'polizas', 'validar']);
     expect(Reflect.getMetadata(PATH_METADATA, proto.estado)).toBe('/');
     expect(Reflect.getMetadata(PATH_METADATA, proto.dia)).toBe('dia');
+    expect(Reflect.getMetadata(PATH_METADATA, proto.dias)).toBe('dias');
     expect(Reflect.getMetadata(PATH_METADATA, proto.polizas)).toBe('polizas');
     expect(Reflect.getMetadata(PATH_METADATA, proto.confirmar)).toBe('confirmar');
     expect(Reflect.getMetadata(PATH_METADATA, proto.validar)).toBe('validar');
-    for (const m of ['estado', 'dia', 'polizas']) expect(Reflect.getMetadata(METHOD_METADATA, proto[m])).toBe(RequestMethod.GET);
+    for (const m of ['estado', 'dia', 'dias', 'polizas']) expect(Reflect.getMetadata(METHOD_METADATA, proto[m])).toBe(RequestMethod.GET);
     expect(Reflect.getMetadata(METHOD_METADATA, proto.confirmar)).toBe(RequestMethod.POST);
     expect(Reflect.getMetadata(METHOD_METADATA, proto.validar)).toBe(RequestMethod.POST);
   });
@@ -66,7 +67,7 @@ describe('[CSU.41] las rutas y sus llaves', () => {
   it('❌ sin la llave nueva no se confirma, aunque se vea (lo que hace RolesGuard: todas las llaves de la ruta)', () => {
     const entra = (m: string, tiene: string[]) => llaves(m).every((k) => tiene.includes(k));
     expect(metodos.filter((m) => entra(m, [])).sort()).toEqual([]);
-    expect(metodos.filter((m) => entra(m, [Permission.FINANCE_CORTES_VER])).sort()).toEqual(['dia', 'estado', 'polizas']);
+    expect(metodos.filter((m) => entra(m, [Permission.FINANCE_CORTES_VER])).sort()).toEqual(['dia', 'dias', 'estado', 'polizas']);
     expect(entra('confirmar', [Permission.FINANCE_CORTES_VER, Permission.FINANCE_CORTES_CONVERTIR])).toBe(true);
     expect(entra('validar', [Permission.FINANCE_CORTES_VER, Permission.FINANCE_CORTES_CONVERTIR])).toBe(true);
   });
