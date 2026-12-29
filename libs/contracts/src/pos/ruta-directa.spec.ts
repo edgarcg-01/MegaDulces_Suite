@@ -37,7 +37,7 @@ describe('[RD.CAJA.8] el día de la ruta', () => {
     ]);
     expect(d).toMatchObject({ ruta: '21', vendedor: 'VENDE21', practica: true, tickets: 2, vendido_con_impuestos: 150.3, devueltos: 1, devuelto_con_impuestos: 50.2, devueltos_sin_mercancia: 0 });
     expect(d.regresos[0]).toMatchObject({ danado: 1, quien: 'SUPER1' });
-    expect(d.por_revisar).toEqual(['1 producto no coincide con el embarque 482']);
+    expect(d.por_revisar).toEqual(['1 producto no coincide con el traspaso 482']);
   });
 
   it('dice lo que nadie firmó, lo que no se comprobó, el faltante y lo que se recibió dos veces', () => {
@@ -49,7 +49,7 @@ describe('[RD.CAJA.8] el día de la ruta', () => {
     ], 'Ruta 21');
     expect(d.por_revisar).toEqual([
       'Faltan $20.00 en el corte', 'Nadie recibió el corte', 'Nadie firmó la carga 9', 'El PIN de quien firmó la carga 9 no se comprobó',
-      'El embarque 9 se recibió más de una vez', '1 ticket devuelto sin la mercancía a la vista',
+      'El traspaso 9 se recibió más de una vez', '1 ticket devuelto sin la mercancía a la vista',
     ]);
   });
 

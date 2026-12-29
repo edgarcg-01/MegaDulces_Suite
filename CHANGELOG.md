@@ -10,6 +10,16 @@
 
 ## [Unreleased]
 
+### Changed — Caja de Ruta Directa: el traspaso de la sucursal y la revisión de la interfaz (RD.CAJA.12 · 2026-12-29)
+- La carga del camión se llama «Traspaso», como en la operación, y se puede contar con el día cerrado: en Padre Hidalgo se carga la tarde anterior.
+- Un traspaso que sólo ajusta el inventario de la ruta ya no se ofrece como carga. Queda aparte, con su nota y con «Sí subió» por si la mercancía de verdad subió.
+- «Cierre de ruta» toma en cuenta la carga contada un día antes, y distingue «Vendió sin recibir carga» de «Vendió antes de recibir carga».
+- Cerrar el día, o salir con la carga, sin la firma de quien supervisa pide confirmación.
+- Los avisos ya no empujan los botones, y dicen la causa real en lugar de culpar a la señal.
+- «Vender» dice cuántos productos lleva el ticket. Un ticket cobrado se puede volver a ver y entregar; la copia impresa dice «COPIA».
+- «Cobrar» se enciende hasta que está el monto o la clave. Cancelar y devolver ya no usan el color de cobrar.
+- Internal: la nota sale del encabezado del traspaso en el ODS. Sin migración.
+
 ### Fixed — La API se caía al abrir «Pólizas» de Tickets sin factura (OPS.MEM.5 · 2026-12-29)
 - Sacar el mes de cada póliza creaba un formateador de fechas por renglón y llenaba la memoria del servidor. Ahora se usa uno solo; lo que muestra la pantalla no cambia. Detalle en `docs/GOTCHAS.md` §107.
 

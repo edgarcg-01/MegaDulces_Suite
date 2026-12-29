@@ -22,7 +22,7 @@ import { RutaMotivosComponent } from './ruta-motivos.component';
         <p class="cr-mini">Se devuelve el ticket completo. Lo que el cliente se quede, cóbralo en un ticket nuevo.</p>
         <app-ruta-motivos pregunta="¿Por qué se devuelve?" [motivos]="motivos" [(elegido)]="motivo" />
       </div>
-      <div class="cr-pie"><button type="button" class="cr-cta" [disabled]="!motivo() || v.guardando()" (click)="v.devolver(motivo())">Devolver ticket</button></div>
+      <div class="cr-pie"><button type="button" class="cr-cta cr-peligro" [disabled]="!motivo() || v.guardando()" (click)="v.devolver(motivo())">Devolver ticket</button></div>
     }`,
 })
 export class RutaDevolverComponent {

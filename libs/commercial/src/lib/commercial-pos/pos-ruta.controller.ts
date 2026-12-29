@@ -38,9 +38,9 @@ export class PosRutaService {
 }
 
 /**
- * `[RD.CAJA.6]` `[RD.CAJA.8]` La caja de ruta: sus rutas, los embarques por recibir y cómo cerró el día. Sólo lectura.
+ * `[RD.CAJA.6]` `[RD.CAJA.8]` La caja de ruta: sus rutas, los traspasos por recibir y cómo cerró el día. Sólo lectura.
  *  · las rutas de una sucursal, quien registra equipos;
- *  · los embarques, quien sube el libro de ESE equipo;
+ *  · los traspasos, quien sube el libro de ESE equipo;
  *  · el día de las rutas, quien supervisa los arqueos (`RECONCILIATION_VER`): lleva la diferencia del corte, que es a ciegas.
  */
 @ApiTags('commercial-pos')
@@ -59,7 +59,7 @@ export class PosRutaController {
 
   @Get('loads')
   @RequirePermissions(Permission.STORE_POS_LIBRO_SUBIR)
-  @ApiOperation({ summary: 'Los embarques recientes que la ruta de este equipo no ha recibido', description: 'Sin costos. La ruta sale del equipo registrado, no de quien pregunta.' })
+  @ApiOperation({ summary: 'Los traspasos recientes que la ruta de este equipo no ha recibido', description: 'Sin costos. Con la nota de Kepler y si es un ajuste de inventario. La ruta sale del equipo registrado, no de quien pregunta.' })
   embarques(@Query('device_id') deviceId: string): Promise<EmbarquesDeRuta> {
     return this.service.embarques(deviceId);
   }

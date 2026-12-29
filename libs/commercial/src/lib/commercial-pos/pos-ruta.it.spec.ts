@@ -59,7 +59,7 @@ suite('[RD.CAJA] caja de ruta contra Postgres real (transacción revertida)', ()
     const dias = await diasDeRuta(trx, M, '2026-12-15', [SUC]);
     expect(dias.map((d) => d.ruta)).toEqual(['9921']);
     expect(dias[0].productos).toEqual([{ sku: 'A', producto: 'P', unidad: 'CJA', embarque: 7, subio: 5, vendio: 0, regreso: 2, cambio: 3 }]);
-    expect(dias[0].por_revisar).toEqual(['1 producto no coincide con el embarque F1', 'Nadie recibió la mercancía que regresó']);
+    expect(dias[0].por_revisar).toEqual(['1 producto no coincide con el traspaso F1', 'Nadie recibió la mercancía que regresó']);
     expect(await diasDeRuta(trx, M, '2026-12-15', [])).toEqual([]);
     expect(await diasDeRuta(trx, M, '2026-12-15', ['no'])).toEqual([]);
   });
