@@ -220,7 +220,7 @@ describe('LogisticaPagosPersonasComponent', () => {
     pagosReq(http).flush({ message: 'sin Kepler' }, { status: 500, statusText: 'x' });
     f.detectChanges();
     expect(el.textContent).toContain('CHOFER PRUEBA');
-    expect(el.textContent).toContain('No se pudo leer el estado del pago: sin Kepler');
+    expect(el.textContent).toContain('El servidor falló al leer el estado del pago — error 500 (sin Kepler)');
     expect(el.textContent).toContain('no medido');
   });
 

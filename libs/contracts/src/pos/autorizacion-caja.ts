@@ -136,7 +136,8 @@ export type RespuestaAutorizacion =
 
 /** La llave pública de quien puede autorizar en la sucursal, para comprobar sin red. */
 export interface LlaveDeAutorizacion { key_code: string; public_key: string; username: string; nombre: string | null }
-export interface LlavesDeAutorizacion { warehouse_code: string; llaves: LlaveDeAutorizacion[]; hay_pin: boolean; generated_at: string }
+/** `data_as_of`: de cuándo son las llaves. La caja las guarda para comprobar sin red, así que la copia conserva su edad. */
+export interface LlavesDeAutorizacion { warehouse_code: string; llaves: LlaveDeAutorizacion[]; hay_pin: boolean; generated_at: string; data_as_of: string }
 
 /** Lo mío: mi teléfono registrado y si tengo PIN de respaldo. */
 export interface MiAutorizacion {
@@ -145,6 +146,8 @@ export interface MiAutorizacion {
   telefono: { key_code: string; label: string; registrado_at: string } | null;
   pin_desde: string | null;
   generated_at: string;
+  /** De cuándo es el dato: se lee de la tabla de la Suite en la misma consulta. */
+  data_as_of: string;
 }
 export interface RegistrarTelefono { public_key: string; label: string }
 

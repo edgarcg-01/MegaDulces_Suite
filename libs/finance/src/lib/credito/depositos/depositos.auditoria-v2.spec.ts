@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import type { EvidenciaCruda } from '../../cortes-sucursales/llegada-al-banco';
 import { armarDepositos, clasificarCobros, rangoDe, type CobroCrudo, type Rango } from './depositos.armado';
 

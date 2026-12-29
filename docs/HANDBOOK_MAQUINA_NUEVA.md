@@ -23,7 +23,7 @@ Si sólo vas a leer una cosa antes de escribir código, que sea esto:
 3. **Nunca borres ni edites una migración ya aplicada.** Borrar una = crash loop en prod.
    Agregarle columnas después = esas columnas **nunca llegan** a donde ya corrió.
 4. **Agregar un permiso son 5 cables** (6 si es un proyecto nuevo). Si falta uno: 403, o casilla invisible.
-5. **`main` está protegida.** Rama por feature → PR → review. **Nunca `git add -A`**.
+5. **Una sesión, un worktree, un PR** contra `main` ([`ONBOARDING.md` §8](../ONBOARDING.md)). **Nunca `git add -A`**.
 6. **Lo que no se pudo medir se DECLARA, no se dibuja como cero ni como verde** (ADR-056).
 
 ---
@@ -281,42 +281,8 @@ Además:
 
 ## 8. Flujo de Git (equipo)
 
-```
-1. git checkout main && git pull       # partir de main fresco
-2. npm run migrate:new                 # aplicar migraciones nuevas de otros
-3. git switch -c feat/<algo>           # rama por feature, en TU dominio
-4. ...trabajar...
-5. nx affected -t lint && nx affected -t test
-   npx nx run-many -t build -p api view portal vendor --configuration=production
-   npm run check:templates                   # gates locales — el CI NO corre (ver abajo)
-   node scripts/check-provenance.js
-   node scripts/lint-boundary-gate.js
-6. git add <paths explícitos>  &&  git commit -m "feat([CÓDIGO]): ..."
-7. git push -u origin feat/<algo>:refs/heads/feat/<algo>
-8. PR contra main → 1 review (CODEOWNERS) → merge
-9. actualizar el tracker
-```
-
-**Trampas de git ya vividas:**
-
-- ⛔ **`git checkout -b mi-rama origin/main` + `git push` apunta a `main`.** El repo tiene
-  `push.default = upstream`; crear la rama así le deja `origin/main` de upstream y el push resuelve ahí.
-  **Evitalo** creando la rama con `git switch -c mi-rama` (sin upstream) o pusheando con refspec explícito
-  `origin mi-rama:refs/heads/mi-rama`. Lo único que frenó el accidente fue la protección de `main`.
-- ⛔ **`git add -A` nunca.** Pasó cuatro veces en una sola sesión: se llevó trabajo ajeno al commit.
-  Verificá con `git diff <archivo>` antes de agregarlo.
-- **Commiteá verde de inmediato**, aunque sea a mitad de tarea: lo no commiteado es lo único que se pierde.
-- **Antes de crear una migración**, mirá `public.knex_migrations` **en prod**, no sólo el filesystem: con
-  varias personas los timestamps chocan, y una migración puede estar aplicada sin que el archivo exista en tu clon.
-- ⛔ **No esperes el CI: hoy no existe.** Medido el 2026-09-15 — el workflow está `disabled_manually`
-  (última corrida **2026-08-25**), y las 25 corridas previas murieron en 2-4 s con `steps: 0` **sin runner
-  asignado** (infraestructura de GitHub, no código). Además `main` exige review pero **no tiene ningún
-  required status check**, así que ni encendido bloquearía un merge. **Los gates se corren en LOCAL**
-  (`npm run check:templates`, `node scripts/check-provenance.js`, `node scripts/lint-boundary-gate.js`)
-  y la verificación es responsabilidad del autor y del reviewer, no del servidor.
-  Detalle en la cabecera de [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
-- **Varias sesiones de Claude en una PC:** 1 agente = 1 worktree = 1 rama = 1 carpeta.
-  `.\scripts\nuevo-agente.ps1 <nombre>` lo arma; nunca dos agentes en la misma carpeta.
+Está en [`ONBOARDING.md` §8](../ONBOARDING.md), y sólo ahí. Lo que decía esta sección (el CI apagado, las compuertas sólo en
+local, una rama por dominio) dejó de ser cierto; se lee en la historia de git, antes de ADR-138.
 
 ---
 
@@ -324,7 +290,7 @@ Además:
 
 - **`CLAUDE.md` es la memoria compartida** — se auto-carga en cada sesión. Lo no obvio del dominio va ahí
   o en `docs/`, no en tu cabeza.
-- **La primera vez, orientá a tu Claude:** *"Leé `docs/CLAUDE_ONBOARDING.md` y seguí el protocolo."*
+- **La primera vez, orientá a tu Claude:** *"Leé `ONBOARDING.md` §7 y seguilo."*
   Eso lo guía a leer los docs correctos en orden antes de tocar código.
 - **La memoria personal de Claude (`~/.claude/memory/`) es local a tu máquina** y **no se comparte** entre
   devs ni entre máquinas. Lo que debe ver el equipo va a `docs/` o `CLAUDE.md`.
@@ -348,7 +314,7 @@ Estados: ⬜ TODO · 🔨 EN CÓDIGO · 🧪 PROBADO · 🚀 STAGING · ✅ PROD
 ## 10. Ownership — quedate en tu carril
 
 Cada dev es dueño de un **dominio vertical** (su frontend + su backend + sus tablas). El reparto vivo está en
-[`TEAM_WORKING_MODEL.md`](TEAM_WORKING_MODEL.md) §1-2. Reglas:
+[`ONBOARDING.md` §8.2](../ONBOARDING.md). Reglas:
 
 - Trabajá **dentro de tu dominio**.
 - Para tocar un dominio ajeno o una **zona compartida**, avisá al dueño primero. Las zonas compartidas son
@@ -422,7 +388,7 @@ zinc/espresso (mata el `#000` puro) y la escala de radios. Tokens en `libs/desig
 |---|---|
 | [`ONBOARDING.md`](../ONBOARDING.md) | Setup canónico de máquina — **la fuente viva de §2-4 de este handbook**. |
 | [`CLAUDE.md`](../CLAUDE.md) | Contexto del proyecto, fases, reglas críticas. Se auto-carga en cada sesión. |
-| [`docs/CLAUDE_ONBOARDING.md`](CLAUDE_ONBOARDING.md) | Protocolo de orientación para tu Claude, paso a paso. |
+| [`docs/PROTOCOLO_DEL_PR.md`](PROTOCOLO_DEL_PR.md) | Lo que se revisa antes de abrir un PR, punto por punto. |
 | [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) | Mapa de código: apps, dominios, módulos, DBs, feeds, servicios externos. |
 | [`docs/ARQUITECTURA_DATOS.md`](ARQUITECTURA_DATOS.md) | Arquitectura de datos (schemas, tablas, FKs, flujo origen→pantalla). |
 | [`docs/GLOSSARY.md`](GLOSSARY.md) | Términos de dominio y nombres internos (Thot/Horus/Maat, Kepler, CEDIS, folio...). |
@@ -431,7 +397,6 @@ zinc/espresso (mata el `#000` puro) y la escala de radios. Tokens en `libs/desig
 | [`docs/VERDAD_ABSOLUTA.md`](VERDAD_ABSOLUTA.md) | ⭐⭐ Qué **arbitra** cada número y qué se **declara**. Antes de publicar una cifra. |
 | [`docs/UNIDADES_DE_MEDIDA.md`](UNIDADES_DE_MEDIDA.md) | Unidades y factores de caja. **Antes de multiplicar dos columnas.** |
 | [`DESIGN.md`](../DESIGN.md) | Sistema de diseño. **Obligatorio antes de tocar UI.** |
-| [`docs/TEAM_WORKING_MODEL.md`](TEAM_WORKING_MODEL.md) | Ownership por dominio + zonas compartidas + worktrees. |
 | [`docs/IMPLEMENTACION/INDEX.md`](IMPLEMENTACION/INDEX.md) | Mapa de toda la documentación. |
 | [`docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`](IMPLEMENTACION/01_TRACKER_PROGRESO.md) | Qué está hecho y qué falta. |
 | [`docs/IMPLEMENTACION/02_DECISIONES_ARQUITECTURA.md`](IMPLEMENTACION/02_DECISIONES_ARQUITECTURA.md) | Los ADRs. |

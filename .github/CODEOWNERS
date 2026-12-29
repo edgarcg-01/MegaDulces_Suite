@@ -1,16 +1,44 @@
-# CODEOWNERS — enruta reviews automáticamente cuando se abre un PR.
-# Sintaxis: <patrón>  <@usuario-o-equipo>
-# Equipo (4): @edgarcg-01 (lead) · @dev-david24 (David — almacén) · @0SistemasMD ·
-#             @franciscolopez-hash (Francisco, francisco.lopez@megadulces.com.mx — alta 2026-09-10)
-# Nota: @IngeDavid2209 es la 2ª cuenta de David; se usa @dev-david24 como principal.
+# CODEOWNERS — qué archivos esperan la aprobación de Edgar antes de mergear (ADR-138, D6).
+# Sintaxis: <patrón>  <usuario-o-equipo>. Si varios patrones coinciden, gana el último.
+#
+# Lo que NO aparece aquí lo mergea su autor con el CI en verde. Por eso no hay dueño por omisión (`*`):
+# con él, exigir la aprobación de los dueños la pediría en todos los PR.
+# GitHub sólo pide la revisión; exigirla se enciende en la protección de `main`, y hoy está apagado.
 
-# Default: cualquier archivo requiere review de alguno del equipo.
-*                       @edgarcg-01 @dev-david24 @0SistemasMD @franciscolopez-hash
+# Base de datos
+/database/migrations*/                    @edgarcg-01
+/database/seeds*/                         @edgarcg-01
 
-# Áreas sensibles: pedir review del lead explícitamente.
-/database/migrations*/  @edgarcg-01
-/database/seeds*/       @edgarcg-01
-/.github/               @edgarcg-01
-/CLAUDE.md              @edgarcg-01
-/DESIGN.md              @edgarcg-01
-/.env.example           @edgarcg-01
+# Escritura en Kepler. Se reconoce por el nombre: un escritor nuevo lleva `kepler-` al inicio, `.kepler.ts`
+# o `-kepler.` en el nombre, o vive en una carpeta `*-kepler/` o `kepler-*/`. ⚠️ No cubre los servicios que sólo
+# llaman al escritor: si tu cambio decide qué se escribe en Kepler, pide la aprobación aunque GitHub no la marque.
+/libs/**/kepler-*.ts                      @edgarcg-01
+/libs/**/*.kepler.ts                      @edgarcg-01
+/libs/**/*-kepler.*.ts                    @edgarcg-01
+/libs/**/*.escritor*.ts                   @edgarcg-01
+/libs/**/*-kepler/                        @edgarcg-01
+/libs/**/kepler-*/                        @edgarcg-01
+/libs/platform-core/src/lib/kepler/       @edgarcg-01
+/database/scripts/kepler-push-ops.js      @edgarcg-01
+
+# Permisos
+/libs/contracts/src/authz/                @edgarcg-01
+/libs/platform-core/src/lib/ability/      @edgarcg-01
+/libs/platform-core/src/lib/constants/permissions.ts  @edgarcg-01
+/apps/*/src/app/core/constants/permissions.ts         @edgarcg-01
+/apps/view/src/app/core/constants/authz-tree.ts       @edgarcg-01
+/apps/view/src/app/core/constants/permission-meta.ts  @edgarcg-01
+
+# CI, despliegue y candados
+/.github/                                 @edgarcg-01
+/ops/                                     @edgarcg-01
+/Dockerfile*                              @edgarcg-01
+/scripts/hooks/                           @edgarcg-01
+/scripts/auto-merge.js                    @edgarcg-01
+/.claude/settings.json                    @edgarcg-01
+
+# Reglas y diseño
+/CLAUDE.md                                @edgarcg-01
+/.claude/rules/                           @edgarcg-01
+/DESIGN.md                                @edgarcg-01
+/.env.example                             @edgarcg-01

@@ -10,6 +10,11 @@
 
 ## [Unreleased]
 
+### Internal — Cómo trabajamos: una sesión, un worktree, un PR (ADR-138 · 2026-12-24)
+- `CLAUDE.md` queda en menos de 150 líneas; las leyes por capa se cargan desde `.claude/rules/` al tocar ese código, con el mismo número.
+- `ONBOARDING.md` es el único documento de llegada; el protocolo previo al PR vive en `docs/PROTOCOLO_DEL_PR.md`.
+- Ley 7: lo que se hace en la Suite, la Suite lo escribe en Kepler, y se enciende por escalera.
+- Tres respuestas de autorización en caja y de clientes de caja dicen a qué hora se leyó el dato (`data_as_of`), y Pagos a personas muestra el motivo del servidor cuando falla.
 ### Added — Comercial › Mercadotecnia › Acuerdos: cada acuerdo, a cuenta del plan de su proveedor (PAM.1.7 R1.3 C3b · 2026-12-28)
 - Al dar de alta o clasificar un acuerdo que nace del plan del proveedor, se elige el renglón de su plan al que va. El año sale de la fecha de inicio (de febrero a enero) y la pantalla avisa si el renglón es de otro mes.
 - «Nuevo acuerdo» desde un renglón de un plan comprometido: la alta llega con el proveedor, el origen y el renglón puestos.

@@ -10,7 +10,7 @@ import { TiendaAutorizarComponent } from './tienda-autorizar.component';
 const LOCAL = { username: 'ANA', nombre: 'Ana Ruiz', key_code: 'AAAAAAAAAA', privada: {} as CryptoKey, desfase_ms: 0 } satisfies LlaveLocal;
 const mia = (o: Partial<MiAutorizacion> = {}): MiAutorizacion => ({
   username: 'ANA', nombre: 'Ana Ruiz', telefono: { key_code: 'AAAAAAAAAA', label: 'iPhone', registrado_at: '2026-12-23T18:00:00.000Z' },
-  pin_desde: null, generated_at: new Date().toISOString(), ...o,
+  pin_desde: null, generated_at: new Date().toISOString(), data_as_of: new Date().toISOString(), ...o,
 });
 let fx: ComponentFixture<TiendaAutorizarComponent>;
 const texto = () => (document.body.textContent ?? '').replace(/\s+/g, ' ');

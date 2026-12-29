@@ -66,12 +66,13 @@ export async function miAutorizacion(trx: Knex.Transaction, q: Quien): Promise<M
   const mias = await vivas(trx, q.tenantId, 'AND c.user_id = ?', [q.userId]);
   const tel = mias.find((c) => c.kind === 'phone'), pin = mias.find((c) => c.kind === 'pin');
   const iso = (v: Date | string) => new Date(v).toISOString();
+  const leido = new Date().toISOString();
   const yo = mias[0] ?? (await trx('identity.users').where({ tenant_id: q.tenantId, id: q.userId }).first('nombre'));
   return {
     username: q.username, nombre: yo?.nombre?.trim() || null,
     telefono: tel ? { key_code: tel.key_code as string, label: tel.label, registrado_at: iso(tel.created_at) } : null,
     pin_desde: pin ? iso(pin.created_at) : null,
-    generated_at: new Date().toISOString(),
+    generated_at: leido, data_as_of: leido,
   };
 }
 

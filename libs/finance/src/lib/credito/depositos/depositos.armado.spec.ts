@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import type { CobroLlegada, DepositoPosible } from '@megadulces/contracts';
 import { clasificarLlegada, type EvidenciaCruda } from '../../cortes-sucursales/llegada-al-banco';
 import {

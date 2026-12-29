@@ -71,8 +71,8 @@ equipo), publícalo en vez de dejarlo en la terminal.
 
 ## Escribir en el repo
 
-`Edit`/`Write`; commit sólo al cerrar un item o si te lo piden, **con pathspec** sobre `main`
-(`git commit -- <rutas>`), sin `--amend`, sin ramas. Formato `docs([XX.N]): <resultado>`.
+`Edit`/`Write`; commit sólo al cerrar un item o si te lo piden, **con pathspec**
+(`git commit -- <rutas>`), sin `--amend`, en el worktree de la sesión y por PR (`CLAUDE.md`, «El carril»). Formato `docs([XX.N]): <resultado>`.
 
 ## Skills que acompañan
 
