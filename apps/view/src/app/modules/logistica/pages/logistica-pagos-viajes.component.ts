@@ -71,9 +71,13 @@ export function cumpleEstado(o: OperacionDelReporte, e: EstadoFiltro): boolean {
   return o.faltan.includes(e);
 }
 
-/** Todos los que tocan la operación: cobran algo, la manejan, ayudan o cargan. */
+/**
+ * Todos los que tocan la operación: cobran algo, la manejan, ayudan o cargan. `[EMB.SIN-TRIPULACION]` El
+ * chofer de Kepler sólo cuenta mientras la guía no tenga chofer: si Logística eligió a otro, el viaje es
+ * de ése (lo mismo que dice «Quién fue»).
+ */
 function personasDe(o: OperacionDelReporte): string[] {
-  return [...o.renglones.map((r) => r.persona_id), o.driver_id, o.chofer_kepler_id, o.helper1_id, o.helper2_id, ...o.cargador_ids]
+  return [...o.renglones.map((r) => r.persona_id), o.driver_id, o.driver_id ? null : o.chofer_kepler_id, o.helper1_id, o.helper2_id, ...o.cargador_ids]
     .filter((x): x is string => !!x);
 }
 
@@ -344,7 +348,7 @@ const mensaje = (e: unknown, def: string): string => {
                 <div class="pv-form">
                   <label for="pv-chofer">Chofer</label>
                   <!-- [EMB.SIN-TRIPULACION] El chofer se elige del padrón; el de la guía viene elegido y se puede cambiar. -->
-                  <p-select inputId="pv-chofer" [options]="opciones()" optionLabel="full_name" optionValue="id" [filter]="true"
+                  <p-select inputId="pv-chofer" [options]="opcionesChofer()" optionLabel="full_name" optionValue="id" [filter]="true"
                             [ngModel]="chofer()" (ngModelChange)="elegirChofer($event)"
                             placeholder="Elige al chofer" appendTo="body" />
                   <label for="pv-ay1">Ayudante 1 <span class="pv-sub pv-inline">(opcional)</span></label>
@@ -718,6 +722,15 @@ export class LogisticaPagosViajesComponent {
     const nuevas = this.altas().filter((a) => !base.some((p) => p.id === a.id));
     return [...base, ...nuevas].sort((a, b) => a.full_name.localeCompare(b.full_name, 'es'));
   });
+  /**
+   * `[EMB.SIN-TRIPULACION]` Sólo choferes, como en Guías › Completar: quien quede de chofer cobra la
+   * comisión de chofer. Si la guía ya trae a alguien sin ese papel, también sale: el selector muestra a
+   * quien de verdad está en la guía.
+   */
+  readonly opcionesChofer = computed<PersonaDelPadron[]>(() => {
+    const actual = this.op()?.driver_id ?? null;
+    return this.opciones().filter((p) => p.roles.includes('chofer') || p.id === actual);
+  });
   private readonly nombres = computed(() => {
     const m = new Map(this.opciones().map((p) => [p.id, p.full_name]));
     for (const o of this.data()?.operaciones ?? []) for (const r of o.renglones) if (!m.has(r.persona_id)) m.set(r.persona_id, r.persona);
@@ -750,8 +763,9 @@ export class LogisticaPagosViajesComponent {
       && (!estado || cumpleEstado(o, estado))
       && (!persona || personasDe(o).includes(persona))
       && (!dia || o.fecha === dia)
-      && coincideBusqueda(q, o.guia, o.destinos, o.chofer_kepler, this.sucursalPipe.transform(o.sucursal),
-        ...o.renglones.map((r) => r.persona)));
+      // [EMB.SIN-TRIPULACION] Se busca por quien manejó: el chofer de la guía o, si no tiene, el de Kepler.
+      && coincideBusqueda(q, o.guia, o.destinos, o.driver_id ? this.nombres().get(o.driver_id) : o.chofer_kepler,
+        this.sucursalPipe.transform(o.sucursal), ...o.renglones.map((r) => r.persona)));
     return ordenar(lista, this.orden());
   });
 
@@ -866,11 +880,17 @@ export class LogisticaPagosViajesComponent {
     this.abrir(o);
   }
 
-  /** Relee el reporte y devuelve la operación abierta tal como quedó. */
+  /**
+   * Relee el reporte y devuelve la operación abierta tal como quedó. `[EMB.SIN-TRIPULACION]` Si el
+   * servidor ya no sugiere tripulación (se guardó o se cerró), lo del formulario deja de ser sugerencia:
+   * cambiar al chofer después ya no quita a los ayudantes guardados.
+   */
   private async releer(): Promise<Operacion | null> {
     const d = await firstValueFrom(this.api.getReportePagos(this.corteActual()));
     this.data.set(d);
-    return this.op();
+    const o = this.op();
+    if (!o?.tripulacion_sugerida) this.sugerida.set(null);
+    return o;
   }
 
   mover(paso: -1 | 1): void {
