@@ -20,6 +20,7 @@ import { conPeticion, esRenglonVivo, peticionDe, puedePedirQuitar, quienQuita } 
 import { diasALaMano, esDia, hoyMx, nombreCorto as diaCorto, nombreLargo, sinVerFuera } from '../mis-pedidos-dia';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { VendorMisCotizacionesComponent } from './vendor-mis-cotizaciones.component';
+import { VendorMiVentaComponent } from '../components/mi-venta.component';
 import { PresaleLoadComponent } from '../../presale/presale-load.component';
 import { VendorRezagadosComponent } from '../components/vendor-rezagados.component';
 import { VendorRecuentoDiaComponent } from '../components/recuento-dia.component';
@@ -29,9 +30,9 @@ import { Permission } from '../../../core/constants/permissions';
 import { LectorCodigoComponent } from '../components/lector-codigo.component';
 import { folioDeLectura } from '@megadulces/contracts';
 
-/** `[MCP.16]` Qué pestaña se ve; la dice la URL (`?ver=cotizaciones`). Cualquier otra cosa = pedidos. */
-type VistaPedidos = 'pedidos' | 'cotizaciones';
-const vistaDe = (v: string | null | undefined): VistaPedidos => (v === 'cotizaciones' ? 'cotizaciones' : 'pedidos');
+/** `[MCP.16]` Qué pestaña se ve; la dice la URL (`?ver=cotizaciones`, `[MCP.92]` `?ver=venta`). Cualquier otra cosa = pedidos. */
+type VistaPedidos = 'pedidos' | 'cotizaciones' | 'venta';
+const vistaDe = (v: string | null | undefined): VistaPedidos => (v === 'cotizaciones' || v === 'venta' ? v : 'pedidos');
 
 /** `[MCP.28]` Lo mínimo que se busca (igual que el servidor) y cuánto se espera a que deje de escribir. */
 const BUSQUEDA_MINIMO = 2;
@@ -63,7 +64,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
 @Component({
   selector: 'app-vendor-mis-pedidos',
   standalone: true,
-  imports: [CommonModule, RouterLink, ConfirmDialogModule, LectorCodigoComponent, VendorMisCotizacionesComponent, VendorRecuentoDiaComponent, VendorMotivoSheetComponent, PresaleLoadComponent, VendorRezagadosComponent],
+  imports: [CommonModule, RouterLink, ConfirmDialogModule, LectorCodigoComponent, VendorMisCotizacionesComponent, VendorMiVentaComponent, VendorRecuentoDiaComponent, VendorMotivoSheetComponent, PresaleLoadComponent, VendorRezagadosComponent],
   providers: [ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -92,12 +93,16 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     }
     <section class="mp" [class.mp-con-llevar]="puedeLlevar">
       <!-- [MCP.16] Pedidos | Cotizaciones: la cotización tiene su lugar a la vista (antes, sólo un chip dentro de «Tomar pedido»). -->
-      <div class="mp-seg" role="group" aria-label="Ver pedidos o cotizaciones">
+      <div class="mp-seg" role="group" aria-label="Ver pedidos, cotizaciones o mi venta">
         <button type="button" [class.on]="ver() === 'pedidos'" [attr.aria-pressed]="ver() === 'pedidos'" (click)="verVista('pedidos')">Pedidos</button>
         <button type="button" [class.on]="ver() === 'cotizaciones'" [attr.aria-pressed]="ver() === 'cotizaciones'" (click)="verVista('cotizaciones')">Cotizaciones</button>
+        <!-- [MCP.92] El reporte de venta de quien está en sesión. -->
+        <button type="button" [class.on]="ver() === 'venta'" [attr.aria-pressed]="ver() === 'venta'" (click)="verVista('venta')">Mi venta</button>
       </div>
       @if (ver() === 'cotizaciones') {
         <app-vendor-mis-cotizaciones />
+      } @else if (ver() === 'venta') {
+        <app-vendor-mi-venta />
       } @else {
       <header class="mp-head">
         <div>
@@ -562,7 +567,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     .mp-cobro-det { background: var(--info-soft-bg); border-color: var(--info-border); }
     .mp-nota { color: var(--text-muted); font-size: var(--fs-xs); }
     /* [MCP.16] Pedidos | Cotizaciones: un control de dos mitades, distinto de los filtros (pastillas sueltas). */
-    .mp-seg { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1); padding: var(--sp-1); margin-bottom: var(--sp-3);
+    .mp-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-1); padding: var(--sp-1); margin-bottom: var(--sp-3);
       border: 1px solid var(--border-color); border-radius: var(--r-md); background: var(--card-bg); }
     .mp-seg button { min-height: var(--tap-min); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted);
       font-family: inherit; font-size: var(--fs-body); font-weight: 600; cursor: pointer; }
@@ -1273,7 +1278,7 @@ export class VendorMisPedidosComponent implements OnInit {
   /** `[MCP.16]` Cambia de pestaña por la URL (sin apilar historial: «atrás» sale de «Pedidos», no de la pestaña). */
   verVista(v: VistaPedidos): void {
     if (v === this.ver()) return;
-    this.router.navigate(['/vendor/mis-pedidos'], { queryParams: v === 'cotizaciones' ? { ver: 'cotizaciones' } : {}, replaceUrl: true });
+    this.router.navigate(['/vendor/mis-pedidos'], { queryParams: v === 'pedidos' ? {} : { ver: v }, replaceUrl: true });
   }
 
   /** `[MCP.15]` Las líneas vivas del pedido (para «lo que pediste y lo que surtieron»). */
