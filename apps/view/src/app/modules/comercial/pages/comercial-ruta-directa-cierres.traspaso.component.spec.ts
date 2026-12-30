@@ -18,6 +18,10 @@ const pintar = (previa: CargaPrevia | null): string => {
 };
 
 describe('[RD.CAJA.12] la carga que se contó antes de salir', () => {
+  // La pantalla abre en el día de hoy y sólo pinta la respuesta de ese día: sin fijar el reloj, el 30-dic ya no pintaba el 29.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-29T19:00:00Z')); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it('se ve con su traspaso y cuándo se contó, en hora de México, y no se señala', () => {
     const t = pintar({ at: '2026-12-28T23:40:00Z', folio: '0002923', renglones: 70 });
     expect(t).toMatch(/Traspaso 0002923\s?Contado antes de salir, el lun 28, (17:40|05:40)/);
