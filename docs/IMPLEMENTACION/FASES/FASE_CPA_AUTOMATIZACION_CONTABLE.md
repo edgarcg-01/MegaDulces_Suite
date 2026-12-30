@@ -651,6 +651,67 @@ en el banco** (76.8 %, placebo 0.1 %) y el 23.2 % restante se arma con IVA 0 **y
 ~6,050 renglones/mes — el más grande y el de mapa más caro (cuenta por sucursal × canal × tasa).
 Va **al final** a propósito: para cuando llegue, los cuatro anteriores ya probaron el camino.
 
+> **Ficha de la mitad «venta diaria» — escrita el 2026-12-29.** Visto de Francisco a D1–D8 el mismo día.
+> ⛔ **Firma de Edgar: pendiente; sin su «sí» no se escribe código.** El repo es público: los importes, el
+> ejemplo renglón por renglón, los días por revisar y el mapa de cuentas están en el documento privado de la
+> ficha, que tiene Francisco. La **cobranza** queda fuera y lleva ficha propia.
+
+1. **Acto:** Contabilidad copia de la Suite la póliza de venta de un día y un punto de venta.
+2. **Quién:** la persona de Contabilidad que hoy la captura a mano.
+3. **Cuándo:** cada día, cuando ya se timbró la factura global del día anterior.
+4. **Tamaño: mediano.** Maneja dinero y corrige un dato que ya lee «Mi cierre». Un solo papel, sin módulo nuevo, no
+   escribe en Kepler y no se usa en un evento.
+5. **Datos:** `fiscal.cfdis` emitidas, `kepler_ods.kdm1.c43` (canceladas), `analytics.gl_polizas` y
+   `gl_poliza_lines` (lo ya capturado), `analytics.contpaqi_accounts`. Todos llegan ya; no hace falta importer.
+6. **Heredado:** pantalla `/contabilidad/mi-cierre`, permisos `FISCAL_CONTAB_*`, `dia-del-cfdi.sql.ts` y
+   `poliza-txt.ts` (nunca importado de verdad). ⚠️ `mi-cierre.engine.ts` declara como fuente de `venta_diaria` el
+   sell-out y los cortes: la medición dice que son los CFDI, y se corrige en R1.
+7. **Lo que no resuelve:** ligar los CFDI a la póliza en ContPAQi; Contabilidad lo sigue haciendo aparte.
+
+**La regla, medida en prod (noviembre de 2026, sólo lectura).** Una póliza de diario por día y punto de venta:
+
+| Punto | Facturas | Notas de crédito |
+|---|---|---|
+| Tienda | mostrador `UD0501` + global `UD0601` | `UA2101` |
+| Telemarketing | `UD0801` | `UA2103` |
+| Rutas 23 y 25 | series propias (`06-002UD0501`, `06-005UD0501`, `01-005UD0501`) | — |
+
+- **Abonos:** ventas 0 % (`401`), ventas c/IVA (`403`), IVA (`216`) e IEPS (`219`) trasladados, de las facturas.
+- **Cargos:** devoluciones 0 % (`406`) y c/IVA (`408`), IVA e IEPS de las notas, y clientes (`103`) por el neto en tres
+  cuentas: 0 %, c/IVA (lleva el IVA) e IEPS.
+- **Venta c/IVA = IVA ÷ 0.16**; 0 % = total − esa base − IVA − IEPS. ⚠️ `subtotal_iva_16` no casa los días con global.
+- **Las canceladas se quitan con Kepler** (`c43 = 'C'`): `estatus_sat` puede seguir en «desconocido».
+- **Resultado:** cuadran 298 de 312 pólizas de tienda y telemarketing (95.5 %), 120 de 127 de notas y 9 de 9 de rutas.
+  Placebo contra el día siguiente: 0.
+
+| # | Decisión | Recomendación (visto de Francisco, 2026-12-29) |
+|---|---|---|
+| D1 | ¿Se construye copiar y pegar? | Sí, empezando por Morelia Abastos, que cuadró los 30 días de noviembre |
+| D2 | ¿Cómo se escribe después en ContPAQi? | Archivo que Contabilidad importa; si no alcanza, SDK. ⛔ Nunca directo a la base (ADR-040) |
+| D3 | ¿Qué días se ofrecen para copiar? | Sólo los completos: global timbrada, cuentas en el mapa y cargos = abonos. Los demás se ven con su motivo |
+| D4 | ¿Canceladas en Kepler que aún no constan ante el SAT? | Fuera de la póliza y listadas junto a ella |
+| D5 | ¿El día ya tiene póliza? | No se ofrece copiar; se compara con la calculada y se avisa si parece provisional |
+| D6 | ¿Dónde vive? | En «Mi cierre», sin módulo nuevo y con los permisos que existen |
+| D7 | ¿Entran las rutas 23 y 25? | Sí, en R2 |
+| D8 | ¿La global semanal (`[CSU.GL.6]`, piloto Yurécuaro)? | En la fecha de la global; entre semana, sólo mostrador y «semana abierta» |
+
+D4, D5 y D8 se confirman con Contabilidad antes de construir.
+
+| Rebanada | Entrega | Pasa cuando |
+|---|---|---|
+| R0 | Prueba de 5 minutos de pegado y mapa de cuentas (`[CPA.4]`) firmado por Contabilidad | se sabe dónde pega y el mapa está firmado |
+| R1 | Un punto: ver el día, sus facturas y avisos, y copiar | 5 días seguidos usada sin corregir renglones |
+| R2 | Los 11 puntos y las 2 rutas | un mes completo contra lo capturado |
+| R3 | La misma póliza en archivo importable | `[CPA.3]` sale bien, primero sin afectar saldos |
+| R4 | SDK, sólo si el archivo no alcanza | ficha propia |
+
+⚠️ **NO MEDIDO: que la captura de ContPAQi acepte pegar varios renglones.** Es R0 y es un alto: si no acepta, se prueba
+la Hoja Electrónica de ContPAQi antes de escribir código.
+
+**Pruebas:** noviembre completo y el día de control contra lo capturado. No ofrece copiar si falta la global, hay dos del
+mismo día, falta una cuenta, no cuadra o ya hay póliza. Avisa si una factura se cancela después de copiar. Simulacro:
+la persona de Contabilidad copia, pega y revisa un día real en su equipo, sin afectar saldos.
+
 #### `[CPA.10]` La bandeja «Mi cierre» 🔨 EN CÓDIGO 2026-10-12 — *la mitad que faltaba: la adopción*
 
 > ⛔⛔ **El diagnóstico que reencuadra el Bloque A, medido contra PROD el 2026-10-12.** Esta fase
