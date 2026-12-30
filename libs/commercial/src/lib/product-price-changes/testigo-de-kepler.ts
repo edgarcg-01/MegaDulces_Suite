@@ -64,7 +64,8 @@ export interface RenglonDeHistorial {
   c9: string | null;
 }
 
-export type EstadoDeSucursal = 'sin_tocar' | 'capturada' | 'otra' | 'sin_ver';
+/** `a_medias` y `de_sobra` sólo salen de un precio por volumen (`testigo-de-volumen.ts`). */
+export type EstadoDeSucursal = 'sin_tocar' | 'capturada' | 'otra' | 'sin_ver' | 'a_medias' | 'de_sobra';
 
 export interface Observacion {
   id: string;
@@ -95,7 +96,7 @@ const esTexto = (c: Pick<CasillaDelTestigo, 'kepler_table' | 'field'>): boolean 
   (c.kepler_table === 'kdii' && c.field === 'c8') || (c.kepler_table === 'kdpv_bitacora_precios' && c.field === 'c9');
 
 /** El mismo valor: número contra número («2.5» = «2.50»), texto sin espacios de orilla; dos vacíos son iguales. */
-function mismoValor(c: Pick<CasillaDelTestigo, 'kepler_table' | 'field'>, a: string | null | undefined, b: string | null | undefined): boolean {
+export function mismoValor(c: Pick<CasillaDelTestigo, 'kepler_table' | 'field'>, a: string | null | undefined, b: string | null | undefined): boolean {
   if (vacio(a) || vacio(b)) return vacio(a) && vacio(b);
   if (esTexto(c)) return String(a).trim() === String(b).trim();
   const x = Number(a), y = Number(b);
@@ -113,8 +114,8 @@ export const noCuentaParaElVeredicto = (c: Pick<CasillaDelTestigo, 'kepler_table
 
 // ── Lo que hay hoy en Kepler, casilla por casilla ────────────────────────────────────────────
 
-interface Vivo { visto: boolean; valor: string | null }
-const NO_SE_VE: Vivo = { visto: false, valor: null };
+export interface Vivo { visto: boolean; valor: string | null }
+export const NO_SE_VE: Vivo = { visto: false, valor: null };
 
 const CAMPO_DE_FICHA: Record<string, (f: EstadoDePrecioEnServidor['ficha']) => string | null> = {
   c8: (f) => f.proveedor,
@@ -170,8 +171,7 @@ const ENTRADA: Record<ProductPriceChangeKind, (c: CasillaDelTestigo) => boolean>
   branch_cost: (c) => c.kepler_table === 'kdpv_prov_prod' && ['c4', 'c5', 'c6'].includes(c.field),
   markup: (c) => c.kepler_table === 'kdii' && ['c87', 'c88', 'c89'].includes(c.field),
   price: (c) => c.kepler_table === 'kdii' && ['c87', 'c88', 'c89', 'c90', 'c91', 'c92'].includes(c.field),
-  // `[CPK.1.7.3]` Las cantidades (c4, c5) todavía no se leen aquí, así que un precio por volumen queda «sin ver» y no se
-  // cierra ni se vence solo. ⛔ No quitarlas de la lista: su comparación, por escala completa, es `[CPK.1.7.4]`.
+  // `[CPK.1.7.4]` Lo que se teclea de cada nivel. La escala completa se compara en `testigo-de-volumen.ts`.
   volume: (c) => c.kepler_table === 'kdpv_prod_util' && ['c4', 'c5', 'c6'].includes(c.field),
 };
 /** Si lo que se teclea no dejó casillas (sólo cambia el tercer descuento), los totales del renglón lo identifican. */
@@ -241,13 +241,34 @@ export function compararConKepler(a: {
     return { id: c.id, observed_value, result, cambia };
   });
 
-  // 3 · ¿Se asentó? Nada cambió en `espera` y la ingesta pasó después del último cambio visto.
-  const porId = new Map(a.casillas.map((c) => [c.id, c]));
+  return cerrar({ ...a, espera, observaciones, sucursales, enCurso });
+}
+
+/** Cuándo cambió por última vez lo observado. `null` = todavía no se ha visto nada. */
+export function ultimoCambioVisto(casillas: CasillaDelTestigo[], observaciones: Observacion[], ahora: Date): Date | null {
+  const porId = new Map(casillas.map((c) => [c.id, c]));
   let ultimo: Date | null = null;
   for (const o of observaciones) {
-    const t = o.cambia ? (o.result === 'pending' ? null : a.ahora) : o.result === 'pending' ? null : fecha(porId.get(o.id)?.observed_at);
+    const t = o.result === 'pending' ? null : o.cambia ? ahora : fecha(porId.get(o.id)?.observed_at);
     if (t && (!ultimo || t > ultimo)) ultimo = t;
   }
+  return ultimo;
+}
+
+/** El desenlace, igual para todos los tipos: con cada sucursal ya clasificada, si se cierra, se vence o se espera. */
+export function cerrar(a: {
+  kind: ProductPriceChangeKind; casillas: CasillaDelTestigo[]; ingestaAl: (Date | string | null)[]; ahora: Date; espera: number;
+  observaciones: Observacion[]; sucursales: Record<string, EstadoDeSucursal>; enCurso: boolean;
+}): ResultadoDelTestigo {
+  const { espera, observaciones, sucursales, enCurso } = a;
+  const servidores = Object.keys(sucursales).sort();
+  const porServidor = new Map(servidores.map((s) => [s, a.casillas.filter((c) => c.server === s)]));
+  const capturadas = servidores.filter((s) => sucursales[s] === 'capturada');
+  const otras = servidores.filter((s) => sucursales[s] === 'otra');
+
+  // 3 · ¿Se asentó? Nada cambió en `espera` y la ingesta pasó después del último cambio visto.
+  const porId = new Map(a.casillas.map((c) => [c.id, c]));
+  const ultimo = ultimoCambioVisto(a.casillas, observaciones, a.ahora);
   const estable = !!ultimo && a.ahora.getTime() - ultimo.getTime() >= espera
     && a.ingestaAl.length > 0 && a.ingestaAl.every((t) => t != null && (fecha(t) as Date) > (ultimo as Date));
 
@@ -255,7 +276,7 @@ export function compararConKepler(a: {
   let desenlace: Desenlace;
   if (!enCurso) {
     desenlace = { tipo: 'nada' };
-  } else if (otras.length && estable) {
+  } else if (otras.length && estable && !servidores.some((s) => sucursales[s] === 'a_medias')) {
     desenlace = { tipo: 'vencido', otras, motivo: `En Kepler quedó otro valor ${lugares(otras, servidores.length)}: lo aprobado ya no corresponde` };
   } else if (capturadas.length === servidores.length) {
     const cuentan = observaciones.filter((o) => !noCuentaParaElVeredicto(porId.get(o.id) as CasillaDelTestigo));

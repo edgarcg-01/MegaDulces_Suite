@@ -408,9 +408,7 @@ export class ProductPriceChangesService {
         machine: MAQUINA, table: CAMBIO, id, to: 'approved', actor: uid, reason: nota, nombre,
         set: { decided_by: uid, decided_at: trx.fn.now(), decision_note: nota, updated_by: uid, updated_at: trx.fn.now() },
       });
-      return this.resultado({ ...c, status: 'approved' }, 'done',
-        // El testigo todavía no revisa el precio por volumen (`[CPK.1.7.4]`): no se promete que se cierre solo.
-        c.kind === 'volume' ? 'Aprobado: captúralo en el Concentrador.' : 'Aprobado: captúralo en el Concentrador y la Suite lo cierra sola cuando lo vea en Kepler.');
+      return this.resultado({ ...c, status: 'approved' }, 'done', 'Aprobado: captúralo en el Concentrador y la Suite lo cierra sola cuando lo vea en Kepler.');
     });
   }
 

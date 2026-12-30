@@ -24,7 +24,7 @@ import { nombreDeUnidad } from '@megadulces/contracts';
 /** «En adelante»: lo que lleva «hasta» en el último nivel. Cotizaciones lee «hasta» como un tope real. */
 export const EN_ADELANTE = 999999;
 /** Kepler guarda hoy 9999, 99999, 999999 y 9999999 con ese mismo sentido (medido el 2026-12-24). */
-const esEnAdelante = (hasta: string | null | undefined): boolean => n(hasta) >= 9999;
+export const esEnAdelante = (hasta: string | null | undefined): boolean => n(hasta) >= 9999;
 export const NIVELES_MAXIMOS = 4;
 const CAMPOS = ['c4', 'c5', 'c6', 'c7'] as const;
 
