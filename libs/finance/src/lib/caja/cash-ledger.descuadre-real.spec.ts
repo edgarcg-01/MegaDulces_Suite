@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import knexFactory, { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CashLedgerService } from './cash-ledger.service';
+import { BANDEJA_DE_PRUEBA as BANDEJA, comoDuenoDeLaBase, montarBandejaDePrueba } from './bandeja-de-prueba';
 import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
@@ -29,8 +31,10 @@ import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-b
  */
 const URL = process.env.CAJA_TEST_DB_URL;
 const T = '00000000-0000-0000-0000-00000000d01c';
-const CAJERA = '00000000-0000-0000-0000-0000000000c1';
-const BANDEJA = 'finance.v_caja_movimientos_pendientes';
+/** Propia de esta suite: abajo recibe una llave de emergencia, y `…c1` la comparten otras del mismo job. */
+const CAJERA = randomUUID();
+const OTORGA = randomUUID();   // la llave no se la da uno mismo (`llave_ajena_chk`)
+const CONCEPTO = 'Concepto de la prueba del descuadre';
 
 type Empujado = { tenant: string; items: any[] };
 
@@ -40,7 +44,7 @@ describe.skipIf(!BASE_REAL.medir)('[LE.E11.0] create() levanta el hallazgo del d
   let tk: TenantKnexService;
   let svc: CashLedgerService;
   let empujados: Empujado[];
-  let laCreamosNosotros = false;
+  let retirarBandeja: (() => Promise<void>) | undefined;
 
   const sembrar = async (ref: string, monto: number, tipo: 'ingreso' | 'gasto') => tk.run(async (trx) => {
     await trx(BANDEJA).insert({
@@ -62,26 +66,22 @@ describe.skipIf(!BASE_REAL.medir)('[LE.E11.0] create() levanta el hallazgo del d
     const ctx = { requireTenantId: () => T } as unknown as TenantContextService;
     tk = new TenantKnexService(knex, ctx);
 
-    // La bandeja mínima. Se crea como TABLA a propósito: el servicio la consulta por nombre y
-    // `to_regclass` la encuentra igual, y así la prueba no depende del ODS.
-    //
-    // ⛔ Si el nombre YA está ocupado —por ejemplo porque la base trajo la vista real— no se pisa
-    // ni se finge: se PARA con el motivo. Sembrar en una vista fallaría con un error de Postgres
-    // que no dice nada, y borrarla al terminar destruiría un objeto que no es de esta prueba.
-    const ocupado = (await knex.raw(
-      `SELECT c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'finance' AND c.relname = 'v_caja_movimientos_pendientes'`)).rows?.[0]?.relkind;
-    if (ocupado && ocupado !== 'r') {
-      throw new Error(
-        `[LE.E11.0] ${BANDEJA} ya existe como ${ocupado === 'v' ? 'VISTA' : ocupado} en esta base. `
-        + 'Esta prueba la monta como tabla para sembrar documentos; si la base ya trae la real, '
-        + 'hay que sembrar sus fuentes en vez de crearla acá. No se pisa un objeto ajeno.');
-    }
-    laCreamosNosotros = !ocupado;
-    await knex.raw(`CREATE TABLE IF NOT EXISTS ${BANDEJA} (
-      tenant_id uuid NOT NULL, origen_ref text NOT NULL, folio text, doc_tipo text, sucursal text,
-      clave_banco text, caja_nombre text, fecha_valor date, tipo text, origen_tipo text,
-      entidad_code text, beneficiario text, concepto text, monto numeric, ruta text)`);
+    // La bandeja mínima, como TABLA: el servicio la consulta por nombre y `to_regclass` la encuentra
+    // igual, y así la prueba no depende del ODS. La monta el dueño de la base: `app_runtime` no puede
+    // crear en `finance`, y por eso esta suite nunca había llegado a correr en el CI.
+    retirarBandeja = await montarBandejaDePrueba(URL as string);
+    // Y el par con que captura, en el catálogo de Kepler: `create()` rechaza la cuenta que no está ahí.
+    await comoDuenoDeLaBase(URL as string, [
+      `INSERT INTO kepler_ods.kdco (sucursal, c3, c1, c2) VALUES ('00', '101-001', '001', '${CONCEPTO}')`]);
+    // `[CGS.14]` Sin el corte de ayer hoy no se captura, y las suites que corren antes dejan jornadas sin
+    // cerrar en esta misma base. El candado queda PRENDIDO: se pasa como en la caja, con una llave de
+    // emergencia. Sin ella el verde dependía del orden de los archivos (solo, verde; en el CI, 423).
+    await tk.run(async (trx) => {
+      await trx('finance.cash_ledger_llaves').insert({
+        tenant_id: T, sucursal: '00', para_usuario: CAJERA, otorgada_por: OTORGA, created_by: OTORGA,
+        motivo: 'Prueba del descuadre', vence_at: trx.raw(`now() + interval '1 hour'`),
+      });
+    });
 
     empujados = [];
     const sink = { pushFindings: async (tenant: string, items: any[]) => { empujados.push({ tenant, items }); } };
@@ -89,9 +89,10 @@ describe.skipIf(!BASE_REAL.medir)('[LE.E11.0] create() levanta el hallazgo del d
   });
 
   afterAll(async () => {
-    // Sólo se borra lo que esta prueba creó.
-    if (laCreamosNosotros) await knex?.raw(`DROP TABLE IF EXISTS ${BANDEJA}`);
     await knex?.destroy();
+    if (!retirarBandeja) return;   // sólo se retira lo que montó esta suite
+    await comoDuenoDeLaBase(URL as string, [`DELETE FROM kepler_ods.kdco WHERE c2 = '${CONCEPTO}'`]);
+    await retirarBandeja();
   });
 
   // Se repone el sink ENTERO, no sólo su método: la última prueba lo deja en `undefined` a

@@ -14906,6 +14906,10 @@ porque la numeración `CG.*` ya tiene números repetidos (CG.98, CG.130, CG.160)
   reemplaza por un preparador propio, `database/tests/caja/preparar-base-caja.js`: migraciones
   REALES del corte, tablas ajenas vacías desde el snapshot, **cero saltadas**. Local (PG 18.4):
   14 migraciones aplicadas. Falta su primera corrida verde en el CI.
+  **`[CGP-D.1.6]`** (2026-12-30) Las 20 rojas de 153 no eran del corte: 16 salían de que la base del CI
+  nace en UTC y producción corre en hora de México. El preparador fija la zona y el `search_path` de
+  producción y trae las piezas que faltaban. Local, en el orden del CI: 153 de 153, ninguna saltada.
+  La jornada sigue dependiendo de la zona de la sesión (`enJornadaLibro`): decisión de Edgar, pendiente.
 - [ ] 🧪 **`[CGP-D.2]`** `cash-ledger-cuts` reparada: 43 ✓ / 0 ✗ / 4 NO MEDIDO en local.
   `cash-ledger` reparada pero fuera de la base del corte (**`[CGP-D.2b]`**, declarada).
 - [ ] 🧪 **`[CGP-D.3]`** Migración `20261014212702` + suite `test-newdb-caja-invariantes.js`:

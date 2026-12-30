@@ -113,30 +113,20 @@ const LEE_EL_SERVICIO = ['analytics.caos_cash_movements', 'analytics.v_caja_repa
    * Es el mismo caso que `commercial.supplier_item_aliases` arriba, y por la misma razón: agregar
    * un spec a la lista del job no agrega lo que ese spec lee.
    *
-   * ⛔⛔ **Y acá va UNA SOLA, no tres: las otras dos no se agregan, y por qué.** El commit anterior
-   * (`56df84fed`) puso las tres de un saque. Medido el 2026-12-16, antes de que corriera:
-   *
-   *   · `finance.v_caja_movimientos_pendientes` NO ENTRA. Su migración la crea como **VISTA** sobre
-   *     `analytics.kepler_bank_movements`, y `tocaNucleo()` sólo mira el schema `finance`: esa tabla
-   *     no entra al conjunto. `CREATE VIEW` sobre una relación que no existe **aborta la pasada
-   *     entera**, o sea mata las 153 pruebas del job para arreglar 1. Y agregar también
-   *     `analytics.kepler_bank_movements` no alcanza: su migración hace un UPDATE contra
-   *     `finance.bank_accounts`, que llega del snapshot DESPUÉS de las migraciones.
-   *   · `analytics.bank_movement_legs` NO SIRVE. Su migración abre con
-   *     `to_regclass('kepler_ods.kdm1')` y hace `return` si no está — acá no está, así que corre,
-   *     no crea nada y no falla. Agregarla da la impresión de un arreglo y no mueve una sola roja.
-   *
-   * ⭐ Lo que queda abierto, con su causa ya medida y no adivinada: `cash-ledger.descuadre-real` se
-   * monta su propia tabla con `CREATE TABLE IF NOT EXISTS finance.v_caja_movimientos_pendientes` y
-   * muere con «permission denied for schema finance», porque `app_runtime` no tiene CREATE ahí (ni
-   * lo tiene en prod: dárselo acá desviaría esta base de la que imita). Crear la relación antes
-   * TAMPOCO lo salva: medido contra Postgres, `CREATE TABLE IF NOT EXISTS` pide el permiso del
-   * schema **aunque la tabla ya exista** — Postgres comprueba el permiso antes que la existencia.
-   * El arreglo es el que el propio spec ya nombra: sembrar `analytics.kepler_bank_movements`, su
-   * única fuente, en vez de fabricarse la bandeja. No se hizo acá porque no se pudo medir: desde
-   * las 20:18 del 16-dic el CI no baja la imagen de Postgres (429 de Docker Hub).
+   * ⛔ `finance.v_caja_movimientos_pendientes` NO ENTRA, y no es un olvido: `[CGP-L.13]` prueba en este
+   * mismo job lo que hace el sensor cuando la bandeja NO está. Las dos suites que la necesitan
+   * (`cash-ledger.descuadre-real` y `caos-ingreso-recon.libro-real`) la montan y la retiran ellas,
+   * como dueño de la base: `libs/finance/src/lib/caja/bandeja-de-prueba.ts`.
    */
-  'finance.expense_comprobaciones'];
+  'finance.expense_comprobaciones',
+  // `[CGP-D.1.6]` El área del gasto: `alcance-gastos.servicio-real` la siembra y el servicio la cruza.
+  'finance.expense_areas',
+  // `[CGP-D.1.6]` Los documentos de tesorería que lee la hoja de zona (`caja-reposicion.query.ts`). Su
+  // migración sale sin crear nada si no están `kepler_ods.kdm1` y `kdb1`: por eso van en `ODS_DE_KEPLER`.
+  'analytics.bank_movement_legs',
+  // `[CGP-D.1.6]` El catálogo de conceptos de Kepler: el alta de un movimiento RECHAZA la cuenta que no
+  // está ahí. Nace vacío; quien da de alta siembra su par en `kepler_ods.kdco`.
+  'analytics.v_kepler_conceptos'];
 /**
  * `[CGA-A.55]` Migraciones que ALTERAN una tabla de `LEE_EL_SERVICIO` con REGLAS (no con datos).
  * De esas tablas sólo se trae la migración que las crea; una regla agregada después no entraba, y
@@ -145,6 +135,13 @@ const LEE_EL_SERVICIO = ['analytics.caos_cash_movements', 'analytics.v_caja_repa
  * abortan en una base vacía, como abortaba `[CGS.52]`.
  */
 const REGLAS_SOBRE_LO_QUE_LEE = ['20261026110741_cga_a55_billetes_por_enlace_de_retiro.js',
+  // `[CGP-D.1.6]` `[CS.1]` CAOS manda los retiros en NEGATIVO y prod quitó el `CHECK (total >= 0)` con que
+  // nació la tabla. Sin ésta, sembrar un retiro como lo manda la máquina lo rechaza la base.
+  '20260925140300_caos_total_allow_negative.js',
+  // `[CGP-D.1.6]` La comprobación de gastos con lo que le agregó la validación por foto y el estado
+  // «corrección»: sin ellas `alcance-gastos.servicio-real` no puede ni listar (`revision_nota`).
+  '20260813120000_expense_comprob_revision.js',
+  '20260820130000_expense_comprob_correccion.js',
   // `[CGA-A.37]` el candado «Σ por cobro ≤ su monto» del reparto, y `[LE.0.0]` «cada peso, una explicación».
   '20261020110022_caos_atribucion_cobro_partido.js',
   '20261027101810_le00_baja_atribuciones_dobles_de_caos.js',
@@ -197,7 +194,9 @@ const REGLAS_SOBRE_LO_QUE_LEE = ['20261026110741_cga_a55_billetes_por_enlace_de_
 const SOLO_LEE_EL_SERVICIO = ['finance.bank_accounts', 'finance.bank_movements',
   // `[LE.6.28]` Los vales de Aprobación de gastos: `SQL_VALE` decide con ellos si un pago está firmado, y
   // su prueba lo corre TAL CUAL (siembra vales dentro de una transacción que se deshace).
-  'finance.expense_proofs'];
+  'finance.expense_proofs',
+  // `[CGP-D.1.6]` El nombre de la cuenta que se fotografía al dar de alta un movimiento.
+  'finance.kepler_accounts'];
 /**
  * `[CAH.2.2]` Caja de ahorro: lo que su servicio lee además del libro. El padrón (`hr.savings_*`) y la
  * vista del desglose del recibo, por sus migraciones REALES. Van por nombre porque ninguna de las dos
@@ -273,6 +272,27 @@ const ODS_DE_CONTROL = [
   `GRANT USAGE ON SCHEMA caja_general_ods TO app_runtime`,
   `GRANT SELECT ON caja_general_ods.arqueo_movimientos TO app_runtime`,
 ];
+/**
+ * `[CGP-D.1.6]` Las tablas del ODS de Kepler sobre las que se arman `analytics.bank_movement_legs`
+ * (`kdm1`, `kdb1`) y `analytics.v_kepler_conceptos` (`kdco`). Tampoco las crea una migración del repo:
+ * las pone la ingesta. Llegan vacías, con la forma del snapshot de prod, y van ANTES de las migraciones
+ * por la misma razón que `ODS_DE_CONTROL`.
+ */
+const ODS_DE_KEPLER = ['kepler_ods.kdm1', 'kepler_ods.kdb1', 'kepler_ods.kdco'];
+/**
+ * ⭐⭐ `[CGP-D.1.6]` **La zona horaria de prod** (`ops/k3s/52-pg-prod.deployment.yaml`: `timezone=America/Mexico_City`).
+ *
+ * El contenedor del CI nace en UTC, y ésa era la causa de 16 de las 20 rojas: la jornada del corte se
+ * mide con `(?::date) AT TIME ZONE 'America/Mexico_City'` (`enJornadaLibro`), y Postgres convierte esa
+ * fecha con la zona DE LA SESIÓN. En UTC la jornada empieza seis horas antes, los movimientos caen en
+ * el día siguiente y el corte suma cero.
+ * — *Medido el 2026-12-29 con el mismo código y dos bases iguales: 20 rojas en UTC, 4 en hora de México.*
+ *
+ * ⚠️ Va como ajuste de la BASE y no del cliente porque así está en prod: ninguna conexión la fija.
+ */
+const ZONA_DE_PROD = 'America/Mexico_City';
+/** `[CGP-D.1.6]` El orden de schemas de `app_runtime` en prod (`20260603140000`): `users` es `identity.users`. */
+const SEARCH_PATH_DE_PROD = 'identity, catalog, field_ops, scoring, commercial, logistics, public';
 const MAX_REMEDIOS = 200;
 /** Los GRANT de prod a `app_runtime` sobre tablas que llegan vacías del snapshot y una prueba escribe. */
 /** `[RE.53]` `[PQ.148]` Schemas creados por el remedio cuyo `USAGE` tiene `app_runtime` en prod (ver abajo). */
@@ -487,6 +507,24 @@ async function main() {
     await anotar('molde_del_sincronizador', 'caja_general_ods.arqueo_movimientos',
       'las 53 columnas de prod con su tipo medido el 2026-12-30; las denominaciones y los dólares son TEXTO, como en Control');
 
+    // `[CGP-D.1.6]` Lo que prod fija en el servidor y en el rol, acá en ESTA base (no en el clúster, que
+    // puede ser compartido). Rige para las conexiones nuevas: las de las suites.
+    await knex.raw(`DO $$ BEGIN
+      EXECUTE format('ALTER DATABASE %I SET timezone TO %L', current_database(), '${ZONA_DE_PROD}');
+      EXECUTE format('ALTER ROLE app_runtime IN DATABASE %I SET search_path TO ${SEARCH_PATH_DE_PROD}', current_database());
+    END $$`);
+    await anotar('ajuste_de_prod', 'timezone', ZONA_DE_PROD);
+    await anotar('ajuste_de_prod', 'app_runtime.search_path', SEARCH_PATH_DE_PROD);
+
+    // `[CGP-D.1.6]` El ODS de Kepler, antes de migrar (ver `ODS_DE_KEPLER`).
+    await knex.raw(`CREATE SCHEMA IF NOT EXISTS kepler_ods`);
+    for (const t of ODS_DE_KEPLER) {
+      const cols = snapshot.get(t);
+      if (!cols) throw new Error(`${t} no está en el snapshot de prod (ver ODS_DE_KEPLER).`);
+      await knex.raw(`CREATE TABLE ${t} (${cols.sort((a, b) => a.orden - b.orden).map((c) => `"${c.columna}" ${tipoSql(c)}`).join(', ')})`);
+      await anotar('molde_del_sincronizador', t, 'vacía, con las columnas del snapshot de prod');
+    }
+
     const moldes = [];
     const traidas = [];
     const sinFilasDeProd = [];   // `[CGP-D.1.2]` se rehace en cada intento: el lote anterior se deshizo entero
@@ -624,6 +662,15 @@ async function main() {
       await knex.raw(`GRANT USAGE ON SCHEMA ${s} TO app_runtime`);
       await anotar('grant_de_prod', s, 'app_runtime: USAGE del schema (medido en prod)');
     }
+    // `[CGP-D.1.6]` Las empresas viven en `identity` y `public.tenants` es la vista de compatibilidad: lo
+    // mismo que hace `20260603140000` en prod, sólo para esta tabla. Esa migración no se trae entera
+    // porque también mueve `users` y `role_permissions`, que acá ya llegan a `identity` desde el snapshot.
+    await knex.raw(`CREATE SCHEMA IF NOT EXISTS identity`);
+    await knex.raw(`ALTER TABLE public.tenants SET SCHEMA identity`);
+    await knex.raw(`CREATE VIEW public.tenants AS SELECT * FROM identity.tenants`);
+    await knex.raw(`GRANT USAGE ON SCHEMA identity TO app_runtime`);
+    await knex.raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON identity.tenants, public.tenants TO app_runtime`);
+    await anotar('grant_de_prod', 'identity.tenants', 'app_runtime: SELECT, INSERT, UPDATE, DELETE (20260603140000)');
     console.log('   ⛔ Esta base NO es prod: valida estructura y reglas del corte, no datos.');
   } finally {
     await knex.destroy();
