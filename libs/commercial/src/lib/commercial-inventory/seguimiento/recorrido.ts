@@ -9,9 +9,10 @@
  * importan —qué falta y cuándo cierra un producto— salen de la MISMA función (`paradasDeLaTarea`): si cada una armara
  * sus paradas a su modo, un producto podría cerrar con una ubicación sin contar.
  *
- *  · DS13: se cuenta por lugar y el sistema suma; la tarea cierra cuando todas las ubicaciones de su mapa tienen parada.
+ *  · DS13: se cuenta por lugar y el sistema suma; la tarea cierra cuando todos sus lugares tienen parada: los de su mapa y
+ *    los lugares donde el inventario encontró el producto (`[ICR.SEG.28]`).
  *  · DS14: la tienda completa y luego la bodega; dentro de cada zona, por pasillo y en el orden del mapa.
- *  · DS15: lo que no tiene ubicación en el mapa (o cuya ubicación no existe en este almacén) va al último paso.
+ *  · DS15: lo que no tiene ningún lugar conocido (o cuyo lugar no existe en este almacén) va al último paso.
  */
 
 /** Una ubicación del mapa del almacén, tal como la trae `commercial.warehouse_bins`. */
@@ -28,10 +29,9 @@ export interface TareaDelRecorrido {
   task_id: string;
   map_bins: readonly string[];
   /**
-   * `[ICR.SEG.19]` **Dónde el inventario SÍ encontró el producto.** Se usa sólo como respaldo, cuando el mapa no
-   * da ninguna parada. Medido en prod el 2026-12-28 sobre 8 Esquinas (INV-2026-00031): **cero** productos con
-   * lugar en el mapa, y los **538** con diferencia sin recontar sí tienen guardado dónde se contaron. Sin este
-   * respaldo, la lista entera caería en el único paso «Lo que no tiene lugar» y nadie sabría dónde buscar.
+   * `[ICR.SEG.19]` **Dónde el inventario SÍ encontró el producto.** Se suma a los lugares del mapa. Medido en prod el
+   * 2026-12-28 sobre 8 Esquinas (INV-2026-00031): **cero** productos con lugar en el mapa, y los **538** con diferencia
+   * sin recontar sí tienen guardado dónde se contaron.
    */
   counted_bins?: readonly string[] | null;
 }
@@ -69,18 +69,18 @@ function ordenDeZona(z: string | null): [number, string] {
 }
 
 /**
- * Las paradas que una tarea necesita para cerrar: cada ubicación de su mapa que existe en este almacén, sin repetir.
- * Si el mapa no da ninguna, se usan los lugares **donde el inventario encontró el producto**; y si tampoco hay,
- * una sola parada sin ubicación (DS15). Es la ÚNICA fuente de «qué falta» y de «ya cerró».
+ * Las paradas que una tarea necesita para cerrar: cada lugar de su mapa **y** cada lugar donde el inventario encontró el
+ * producto, de los que existen en este almacén y sin repetir. Sin ninguno, una sola parada sin ubicación (DS15). Es la
+ * ÚNICA fuente de «qué falta» y de «ya cerró».
  *
- * ⛔ Los dos orígenes **no se suman**, se usan en orden. Sumarlos cambiaría DS13: la tarea exigiría más paradas
- * para cerrar que las que el mapa define, y un producto cerraría con reglas distintas a las que vio la persona.
+ * ⛔ `[ICR.SEG.28]` **Los dos orígenes se suman.** Hasta el 2026-12-29 el mapa mandaba y lo contado era sólo el respaldo. El
+ * mapa de Padre Hidalgo (INV-2026-00034) es sólo de tienda: el recuento mandaba al lugar del mapa, el producto cerraba sin
+ * que nadie fuera a la bodega y la mercancía que el inventario sí encontró ahí parecía faltante. Un lugar de más cuesta un
+ * «no hay»; uno de menos borra existencia.
  */
 export function paradasDeLaTarea(t: TareaDelRecorrido, mapa: ReadonlyMap<string, UbicacionDelMapa>): (string | null)[] {
-  const delMapa = enElAlmacen(t.map_bins, mapa);
-  if (delMapa.length) return delMapa;
-  const dondeSeConto = enElAlmacen(t.counted_bins ?? [], mapa);
-  return dondeSeConto.length ? dondeSeConto : [null];
+  const lugares = enElAlmacen([...t.map_bins, ...(t.counted_bins ?? [])], mapa);
+  return lugares.length ? lugares : [null];
 }
 
 /** Los códigos de una lista que existen en este almacén, sin repetir y con el código tal como lo escribe el mapa. */

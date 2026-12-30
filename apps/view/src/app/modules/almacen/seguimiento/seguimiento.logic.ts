@@ -168,6 +168,14 @@ export function sinFichaPorContar(r: FollowUpRow, fichasLeidas: boolean): boolea
   return fichasLeidas && viva(r) && !r.recount && !r.unit_base;
 }
 
+/**
+ * `[ICR.SEG.28]` ¿Se puede pedir que se cuente otra vez? Ya está contado, no está rectificado y la lista sigue abierta. El servidor lo
+ * vuelve a revisar y manda.
+ */
+export function sePuedeVolverAContar(r: FollowUpRow, list: Pick<FollowUpListSummary, 'status'> | null | undefined): boolean {
+  return list?.status === 'abierta' && r.status === 'hecha' && !!r.recount && !r.rectified;
+}
+
 /** Por qué no se ofrece rectificar, en una frase; `null` si sí se puede o ya está rectificado. */
 export function porQueNoSeRectifica(r: FollowUpRow, uid: string | null | undefined, fichasLeidas = false): string | null {
   if (r.rectified || rectificable(r, uid)) return null;
@@ -370,6 +378,9 @@ export function lineaDeHistoria(linea: string): string {
   // día corto y la unidad del vocabulario; sin el uuid de quién (la ficha ya dice «Quién», con su nombre).
   // `[ICR.SEG.13]` Con varias unidades, lo tecleado son partes: «contó 1 CJA + 2 PAQ (352 PZA)».
   const r = l.match(/^(\d{4}-\d{2}-\d{2}) contó ([\d.]+ \S+(?: \+ [\d.]+ \S+)*) \(([\d.]+) (\S+)\)( en \S+)?, por [0-9a-f-]{36}$/i);
+  // `[ICR.SEG.28]` La de «Volver a contar», con el mismo día corto. Sólo esa frase: una nota ajena no se toca.
+  const v = r ? null : l.match(/^(\d{4}-\d{2}-\d{2}) (.+ pidió volver a contarlo: .+)$/);
+  if (v) return `${diaCorto(v[1] + 'T12:00:00')}: ${v[2]}`;
   if (!r) return l;
   const tecleado = r[2]
     .split(' + ')

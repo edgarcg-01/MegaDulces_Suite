@@ -24,7 +24,7 @@ import {
 } from '../seguimiento/seguimiento.api';
 import {
   avisoDelPulso, cantidad, cantidadConSigno, coincide, colaDeLaOpcion, conteos, diaYHora, dinero, filtrar, lineaDeHistoria, lineaDePersona, nombreDeUnidad, personas, porQueNoSeRectifica,
-  rectificable, resultado, resumen, sinFichaPorContar, textoDeRectificada, textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
+  rectificable, resultado, resumen, sePuedeVolverAContar, sinFichaPorContar, textoDeRectificada, textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
 } from '../seguimiento/seguimiento.logic';
 
 /**
@@ -194,6 +194,11 @@ import {
               <dt>Quién</dt><dd>{{ c.counted_by.name || '—' }}</dd>
               <dt>Cuándo</dt><dd>{{ hora(c.counted_at) }}</dd>
             </dl>
+            @if (puedeGestionar() && puedeRepetir(r)) {
+              <button pButton type="button" size="small" severity="secondary" [outlined]="true" (click)="abrirRepetir(r)">
+                <span class="p-button-label">Volver a contar</span>
+              </button>
+            }
           } @else if (r.status === 'cancelada') {
             <p>No se contó. Motivo: {{ r.cancel_reason || 'sin motivo escrito' }}.</p>
           } @else if (sinFicha(r)) {
@@ -252,7 +257,7 @@ import {
           @if (f.excluded.length) {
             <section class="sg-sec" aria-labelledby="sg-no">
               <h3 id="sg-no" class="sg-h">No pueden contarlo</h3>
-              <p class="sg-tenue">{{ nombres(f.excluded) }}: lo contaron en el inventario.</p>
+              <p class="sg-tenue">{{ nombres(f.excluded) }}: ya lo contaron.</p>
             </section>
           }
           @if (f.history.length) {
@@ -320,6 +325,25 @@ import {
         </button>
       </ng-template>
     </p-dialog>
+
+    <!-- [ICR.SEG.28] Se confirma: el conteo de hoy deja de valer y lo cuenta otra persona. -->
+    <p-dialog [visible]="!!porRepetir()" (visibleChange)="$event || cerrarRepetir()" [modal]="true" header="Volver a contar"
+              [style]="{ width: '30rem', maxWidth: '96vw' }" [dismissableMask]="!repitiendo()" [closable]="!repitiendo()" [closeOnEscape]="!repitiendo()">
+      @if (porRepetir(); as r) {
+        <p><b>{{ r.name || r.sku || 'Producto sin nombre' }}</b></p>
+        <p>{{ r.recount?.counted_by?.name || 'Alguien sin nombre' }} contó {{ cant(r.recount?.quantity, r.unit_base) }}. Ese conteo deja de valer y lo cuenta otra persona.</p>
+        <label class="sg-campo" for="sg-repetir-motivo">Motivo</label>
+        <input pInputText id="sg-repetir-motivo" class="sg-ancho" maxlength="200" [ngModel]="motivoRepetir()" (ngModelChange)="motivoRepetir.set($event)"
+               [disabled]="repitiendo()" (keydown.enter)="repetir()" autocomplete="off" />
+        @if (errorRepetir(); as e) { <p class="sg-error" role="alert">{{ e }}</p> }
+      }
+      <ng-template #footer>
+        <button pButton type="button" [text]="true" severity="secondary" [disabled]="repitiendo()" (click)="cerrarRepetir()"><span class="p-button-label">Cancelar</span></button>
+        <button pButton type="button" [disabled]="motivoRepetir().trim().length < 3 || repitiendo()" [loading]="repitiendo()" (click)="repetir()">
+          <span class="p-button-label">Volver a contar</span>
+        </button>
+      </ng-template>
+    </p-dialog>
   `,
   styles: [`
     :host { display: block; }
@@ -355,6 +379,7 @@ import {
     .sg-sec p { margin: 0 0 var(--sp-1); }
     .sg-h { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 700; color: var(--text-main); }
     .sg-datos { display: grid; grid-template-columns: minmax(9rem, auto) 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
+    .sg-datos + button { margin-top: var(--sp-2); }
     .sg-datos dt { color: var(--text-muted); }
     .sg-datos dd { margin: 0; color: var(--text-main); }
     .sg-datos--num dd { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -410,6 +435,11 @@ export class AlmacenSeguimientoComponent {
   readonly motivoSacar = signal('');
   readonly sacando = signal(false);
   readonly errorSacar = signal<string | null>(null);
+  /** `[ICR.SEG.28]` El producto que se va a volver a contar: abre la confirmación. */
+  readonly porRepetir = signal<FollowUpRow | null>(null);
+  readonly motivoRepetir = signal('');
+  readonly repitiendo = signal(false);
+  readonly errorRepetir = signal<string | null>(null);
   readonly uid = computed(() => this.auth.user()?.sub ?? null);
 
   readonly opcionesDeLista = computed(() =>
@@ -469,6 +499,7 @@ export class AlmacenSeguimientoComponent {
   readonly linea = lineaDePersona;
   readonly rectificada = textoDeRectificada;
   readonly puedeRectificar = (r: FollowUpRow) => rectificable(r, this.uid());
+  readonly puedeRepetir = (r: FollowUpRow) => sePuedeVolverAContar(r, this.lista()?.list);
   readonly porQueNo = (r: FollowUpRow) => porQueNoSeRectifica(r, this.uid(), this.fichasLeidas());
 
   constructor() {
@@ -636,6 +667,39 @@ export class AlmacenSeguimientoComponent {
       error: (e) => {
         this.sacando.set(false);
         this.errorSacar.set(motivoHttp(e, 'sacarlo de la lista'));
+      },
+    });
+  }
+
+  abrirRepetir(r: FollowUpRow): void {
+    this.motivoRepetir.set('');
+    this.errorRepetir.set(null);
+    this.porRepetir.set(r);
+  }
+
+  cerrarRepetir(): void {
+    if (!this.repitiendo()) this.porRepetir.set(null);
+  }
+
+  repetir(): void {
+    const id = this.countId();
+    const r = this.porRepetir();
+    const motivo = this.motivoRepetir().trim();
+    if (!id || !r || this.repitiendo() || motivo.length < 3) return;
+    this.repitiendo.set(true);
+    this.errorRepetir.set(null);
+    this.api.volverAContar(id, r.task_id, motivo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (x) => {
+        this.repitiendo.set(false);
+        this.porRepetir.set(null);
+        // El producto cambió de tarea: la ficha abierta es la del conteo que ya no vale.
+        this.cerrar();
+        this.toast.add({ severity: 'success', summary: x.repeated ? 'Ya se había pedido contarlo otra vez.' : 'Quedó por contar para otra persona.' });
+        this.cargarLista(id);
+      },
+      error: (e) => {
+        this.repitiendo.set(false);
+        this.errorRepetir.set(motivoHttp(e, 'pedir que se vuelva a contar'));
       },
     });
   }
