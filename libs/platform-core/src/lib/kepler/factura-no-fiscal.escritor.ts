@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 
 import type { PlanFacturaNoFiscal } from './factura-no-fiscal.armador';
-import { columnasKdc126, periodoSinAbrir, tablaCuentasDe } from './kepler-contable';
+import { columnasKdc126, periodoSinAbrir, tablaCuentasDe, tablaPolizaAnterior } from './kepler-contable';
 import { clonarFila } from './kepler-filas';
 
 /**
@@ -68,16 +68,27 @@ export async function prepararFacturaNoFiscal(c: PoolClient, t: TicketDeLaFactur
     await c.query('DROP TABLE _l0');
   }
 
-  // La póliza: número MAX+1 del mes y tipo; la fila base, un renglón de póliza U de ese mes.
+  // La póliza: número MAX+1 del mes y tipo; la fila base, un renglón de póliza U de ese mes o, si todavía no hay, del anterior.
   const tabla = plan.tablaPoliza;
   if (!TABLA_POLIZA.test(tabla)) return { ok: false, motivo: `Tabla de pólizas inválida: ${tabla}` };
   const sinAbrir = await periodoSinAbrir(c, t.sucursal, tabla);
   if (sinAbrir) return { ok: false, motivo: sinAbrir, apagado: true };
-  await c.query(
-    `CREATE TEMP TABLE _p0 ON COMMIT DROP AS SELECT * FROM md.${tabla}
-      WHERE c8 = 'D' AND btrim(c15) = 'U' AND btrim(c16) = 'D' ORDER BY (btrim(c17::text) = '12') DESC LIMIT 1`);
-  const base = (await c.query('SELECT count(*)::int n FROM _p0')).rows[0].n;
-  if (base !== 1) return { ok: false, motivo: `Kepler (${t.sucursal}) no tiene ninguna póliza de diario de ventas en ${tabla} para tomarla de base` };
+  // `[PGP.267]` La tabla del mes nace vacía: sin el mes anterior, la primera venta de enero se rechazaba. Medido el 2026-12-30 en
+  // 8 Kepler (nov y dic): todo lo que cambia entre renglones de la U-D-12 lo pone el plan; lo heredado es igual en los dos meses.
+  let base = 0;
+  for (const tb of [tabla, tablaPolizaAnterior(tabla)]) {
+    if (tb !== tabla) {
+      const ok = (await c.query(`SELECT coalesce(has_table_privilege(to_regclass($1)::oid, 'SELECT'), false) AS ok`, [`md.${tb}`])).rows[0].ok;
+      if (!ok) continue;
+    }
+    await c.query(
+      `CREATE TEMP TABLE _p0 ON COMMIT DROP AS SELECT * FROM md.${tb}
+        WHERE c8 = 'D' AND btrim(c15) = 'U' AND btrim(c16) = 'D' ORDER BY (btrim(c17::text) = '12') DESC LIMIT 1`);
+    base = (await c.query('SELECT count(*)::int n FROM _p0')).rows[0].n;
+    if (base === 1) break;
+    await c.query('DROP TABLE _p0');
+  }
+  if (base !== 1) return { ok: false, motivo: `Kepler (${t.sucursal}) no tiene ninguna póliza de diario de ventas en ${tabla} ni en el mes anterior para tomarla de base` };
   const poliza = Number((await c.query(`SELECT coalesce(max(c1), 0)::int + 1 AS n FROM md.${tabla} WHERE c8 = 'D'`)).rows[0].n);
   await c.query(`CREATE TEMP TABLE _p (LIKE md.${tabla}) ON COMMIT DROP`);
   for (const renglon of plan.poliza.renglones) await clonarFila(c, '_p0', '_p', { ...renglon, c1: poliza });

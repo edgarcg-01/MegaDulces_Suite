@@ -7,9 +7,10 @@
  * Casos: la ingesta espera las cinco familias de 2027 en las réplicas · Kepler no ha abierto el año → apagado (se reintenta, no gasta intentos), nada escrito, y el archivo de permisos
  * falla diciéndolo · el año existe sin permiso → apagado y dice cuál falta · sólo una parte del permiso → dice la otra ·
  * con el archivo aplicado → escrito: la póliza en `kdc22701`, los dos juegos de enero en `kdc127`, el ejercido en `kdcn27`,
- * y ⛔ `kdc22612`, `kdc126` y `kdcn26` idénticos.
+ * y ⛔ `kdc22612`, `kdc126` y `kdcn26` idénticos · la primera factura no fiscal de enero, con `kdc22701` sin una sola venta:
+ * toma la fila base de diciembre y suma en enero (la comparten las facturas de Cortes y los tickets de preventa).
  *
- * Lo que NO prueba (se declara): los otros seis escritores en enero (comparten `tablaCuentasDe` y `periodoSinAbrir`, y
+ * Lo que NO prueba (se declara): pagos, notas, traspasos y cobros en enero (comparten `tablaCuentasDe` y `periodoSinAbrir`, y
  * `check-tabla-del-anio.js` impide que alguno lleve el año fijo); cuándo crea Kepler las tablas del año; y qué hace Kepler
  * con `kdxg` al cambiar de año, porque esa tabla no lleva año en el nombre.
  *
@@ -52,6 +53,8 @@ require('ts-node').register({
     experimentalDecorators: true, emitDecoratorMetadata: true,
   },
 });
+const { prepararFacturaNoFiscal, escribirFacturaNoFiscal } = require(PC('kepler/factura-no-fiscal.escritor.ts'));
+const { CATALOGO_UD12_MEDIDO, planFacturaNoFiscal } = require(PC('kepler/factura-no-fiscal.armador.ts'));
 const { KeplerGastoSinkAdapter } = require(path.join(RAIZ, 'libs/finance/src/lib/expense-proofs/comprobacion-kepler/kepler-gasto-sink.adapter.ts'));
 
 const { assertSafeTarget } = require('./_lib/assert-safe-target');
@@ -199,6 +202,43 @@ async function main() {
     const n = (await k.query(`SELECT c7::float8 v, btrim(c4) p FROM md.kdcn27 WHERE btrim(c1) = '240' AND btrim(c2) = '1-02-32-15' AND btrim(c3) = '2-15-26-02'`)).rows;
     check(n.length === 1 && n[0].v === 100 && n[0].p === '2701', 'kdcn27: nace la celda del periodo 2701', n);
     check(await foto2026() === viejas, '⛔ kdc22612, kdc126 y kdcn26 quedaron idénticos: enero de 2027 no tocó 2026');
+
+    console.log('\n[5] ⭐ La primera factura no fiscal de enero: kdc22701 todavía no tiene ninguna venta');
+    await k.query(`CREATE TABLE md.kdm2 (${ddl('kdm2')}, CONSTRAINT pk_kdm2 PRIMARY KEY (c1, c2, c3, c4, c5, c6, c7))`);
+    await k.query(`GRANT SELECT, INSERT, UPDATE ON md.kdm1, md.kdm2 TO ${ROL}`);
+    await insertar(k, 'kdm1', 'kdm1', { c1: SUC, c2: 'U', c3: 'D', c4: 10, c5: 1, c6: '0000700', c9: '2027-01-05', c14: 16, c15: 0, c16: 116, c42: 116, c43: 'N', c32: 'CONTADO', c41: '1800-01-01' });
+    await insertar(k, 'kdm2', 'kdm2', { c1: SUC, c2: 'U', c3: 'D', c4: 10, c5: 1, c6: '0000700', c7: 1, c8: '17086', c9: 1, c24: 1 });
+    const pf = planFacturaNoFiscal(
+      { sucursal: SUC, caja: 1, folio: '0000700', fecha: '2027-01-05', estado: 'N', total: 116, iva: 16, ieps: 0, saldo: 116, cliente: 'CONTADO', descuento: '0',
+        renglones: [{ renglon: 1, sku: '17086', cantidad: 1, pendiente: 1, costo: 50 }] },
+      CATALOGO_UD12_MEDIDO, { calle: 'CALLE 1', ciudad: 'MORELIA', estado: 'MICHOACAN', cp: '58000' },
+      { folio: '0000900', usuario: 'SUITE', fechaCaptura: '2027-01-05', hora: '10:00' });
+    if (!pf.ok) throw new Error(pf.motivo);
+    for (const m of pf.plan.kdc126) for (const t of ['kdc126', 'kdc127']) {
+      const hay = (await k.query(`SELECT 1 FROM md.${t} WHERE btrim(c1) = $1`, [m.cuenta])).rowCount;
+      if (!hay) await insertar(k, t, 'kdc126', { c1: m.cuenta, c2: `CUENTA ${m.cuenta}` });
+    }
+    const rol = new Client({ connectionString: urlCon(BASE, ROL, CLAVE) });
+    await rol.connect();
+    try {
+      const factura = { sucursal: SUC, caja: 1, ticket: '0000700', plan: pf.plan };
+      const intentar = async () => { await rol.query('BEGIN'); return prepararFacturaNoFiscal(rol, { ...factura, fuente: { en: 'md' } }); };
+      let p = await intentar();
+      await rol.query('ROLLBACK');
+      check(!p.ok && !p.apagado && /ni en el mes anterior/.test(p.motivo), 'sin una venta en enero ni en diciembre → no se inventa la fila base', p);
+      await insertar(k, 'kdc22612', 'kdc22611', { c1: 40, c2: '2026-12-30', c3: '115', c4: 'C', c5: 9, c6: 'CONTADO', c8: 'D', c9: 9, c10: 1, c14: SUC, c15: 'U', c16: 'D', c17: 12, c18: 1, c19: '0000899', c23: '0', c31: '1800-01-01' });
+      const viejas5 = await foto2026();
+      p = await intentar();
+      check(p.ok && p.poliza === 2, 'con la de diciembre de base, la póliza es la D 2 de enero (la 1 es la del gasto), no la 41 de diciembre', p);
+      await escribirFacturaNoFiscal(rol, { ...factura, folio: '0000900', poliza: p.poliza });
+      await rol.query('COMMIT');
+      const f = (await k.query(`SELECT to_char(c2, 'YYYY-MM-DD') c2, btrim(c19) c19, c1::int c1, c5::float8 c5 FROM md.kdc22701 WHERE btrim(c15) = 'U' ORDER BY c10`)).rows;
+      check(f.length === pf.plan.poliza.renglones.length && f.every((x) => x.c2 === '2027-01-05' && x.c19 === '0000900' && x.c1 === 2) && f[0].c5 === 116,
+        'sus renglones quedan en kdc22701 con la fecha, el folio y el importe de esta factura, no los de la base', f);
+      const s = (await k.query('SELECT c27::float8 a, c51::float8 b FROM md.kdc127 WHERE btrim(c1) = $1', [CATALOGO_UD12_MEDIDO.cargo])).rows[0];
+      check(s.a === 116 && s.b === 116, 'kdc127: el cargo de enero en los dos juegos', s);
+      check(await foto2026() === viejas5, '⛔ 2026 idéntico: de diciembre sólo se leyó');
+    } finally { await rol.end().catch(() => undefined); }
   } finally {
     if (ad) await ad.onModuleDestroy().catch(() => undefined);
     await k.end().catch(() => undefined);

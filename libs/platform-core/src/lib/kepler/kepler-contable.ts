@@ -99,6 +99,12 @@ export async function periodoSinAbrir(
   return null;
 }
 
+/** La tabla de pólizas del mes anterior: `kdc22701` → `kdc22612`. */
+export function tablaPolizaAnterior(tablaPoliza: string): string {
+  const anio = Number(anioDe(tablaPoliza)), mes = Number(tablaPoliza.slice(6));
+  return `kdc2${String(mes === 1 ? anio - 1 : anio).padStart(2, '0')}${String(mes === 1 ? 12 : mes - 1).padStart(2, '0')}`;
+}
+
 /** Lo que una póliza suma a cada cuenta: cargos y abonos, a centavos. */
 export interface MovimientoCuenta { cuenta: string; cargo: number; abono: number }
 

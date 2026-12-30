@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 
-import { periodoSinAbrir, tablaCentrosDe, tablaCuentasDe, tablaPolizaDelMes } from './kepler-contable';
+import { periodoSinAbrir, tablaCentrosDe, tablaCuentasDe, tablaPolizaAnterior, tablaPolizaDelMes } from './kepler-contable';
 
 /** `[PGP.267]` El año nuevo: los acumulados salen de la tabla de la póliza, y sin periodo abierto no se escribe. */
 describe('el periodo de Kepler', () => {
@@ -11,6 +11,13 @@ describe('el periodo de Kepler', () => {
     expect(tablaCentrosDe('kdc22701')).toBe('kdcn27');
     expect(tablaCuentasDe(tablaPolizaDelMes('2027-01-01') as string)).toBe('kdc127');
     expect(tablaCuentasDe(tablaPolizaDelMes('2026-12-31') as string)).toBe('kdc126');
+  });
+
+  it('el mes anterior cruza el año', () => {
+    expect(tablaPolizaAnterior('kdc22701')).toBe('kdc22612');
+    expect(tablaPolizaAnterior('kdc22612')).toBe('kdc22611');
+    expect(tablaPolizaAnterior('kdc22610')).toBe('kdc22609');
+    expect(() => tablaPolizaAnterior('kdc126')).toThrow(/inválida/);
   });
 
   it('⛔ lo que no es una tabla de pólizas no arma un nombre: ese texto termina dentro de un SQL', () => {
