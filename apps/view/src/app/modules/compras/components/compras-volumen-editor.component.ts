@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, model, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -96,11 +96,11 @@ export class ComprasVolumenEditorComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
 
-  readonly escalas = input.required<EscalaTecleada[]>();
+  /** `model` y no `input`: dos teclas seguidas, sin redibujar entre ellas, parten de lo último tecleado. */
+  readonly escalas = model.required<EscalaTecleada[]>();
   /** Lo que calculó el servidor para lo que se ve. `null` = todavía no llega. */
   readonly calculadas = input<ProductPriceTierScaleDto[] | null>(null);
   readonly impuestos = input.required<string>();
-  readonly escalasChange = output<EscalaTecleada[]>();
   readonly deshacer = output<string>();
 
   readonly maximo = NIVELES_MAXIMOS;
@@ -151,7 +151,7 @@ export class ComprasVolumenEditorComponent {
 
   private poner(fn: (ns: NivelTecleado[]) => NivelTecleado[]): void {
     const u = this.escala()?.unidad;
-    this.escalasChange.emit(this.escalas().map((e) => {
+    this.escalas.update((es) => es.map((e) => {
       if (e.unidad !== u) return e;
       const niveles = fn(e.niveles);
       // Una unidad que no tenía niveles y se quedó otra vez sin ninguno no cambió nada.

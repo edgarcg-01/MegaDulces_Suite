@@ -22,6 +22,11 @@ export interface PriceChangeRow {
   es_baja: boolean;
   /** Hora del día del movimiento. Sólo sirve para ORDENAR dentro de un mismo día. */
   hora: string | null;
+  /**
+   * `[CPK.1.7.6]` Sólo en un precio por volumen: desde qué cantidad regía y desde cuál rige. Kepler no deja bitácora de
+   * estos cambios; salen del que la Suite aprobó y ya vio allá. Precio y cantidad `null` = no había, o se quitó.
+   */
+  volumen?: { desde_anterior: number | null; desde_nuevo: number | null } | null;
 }
 
 /** Un producto de la lista: UN código, con lo que cambió en cada presentación. */
@@ -34,6 +39,23 @@ export interface ProductoCambio {
   es_baja: boolean;
   /** Hacia dónde se movió el producto, por la presentación que MÁS cambió en proporción. */
   direccion: 'sube' | 'baja' | 'sin_precio' | 'sin_cambio';
+}
+
+/** ¿Cambia el papel? El precio o, en un precio por volumen, también la cantidad desde la que rige. */
+const cambia = (r: PriceChangeRow): boolean =>
+  r.volumen
+    ? r.precio_anterior !== r.precio_nuevo || r.volumen.desde_anterior !== r.volumen.desde_nuevo
+    : r.delta == null || r.delta !== 0;
+
+/**
+ * Hacia dónde se movió una presentación. Un precio por volumen que nace, o que pide menos cantidad, abarata; uno que se
+ * quita, o que pide más, encarece.
+ */
+function sentido(r: PriceChangeRow): number {
+  if (r.delta) return r.delta;
+  if (!r.volumen) return 0;
+  if (r.precio_anterior == null || r.precio_nuevo == null) return r.precio_anterior == null ? -1 : 1;
+  return (r.volumen.desde_nuevo ?? 0) - (r.volumen.desde_anterior ?? 0);
 }
 
 const redondea = (n: number): number => Math.round(n * 100) / 100;
@@ -64,6 +86,7 @@ function colapsarUnidad(grupo: PriceChangeRow[]): PriceChangeRow[] {
     precio_nuevo: ahora,
     delta: antes != null && ahora != null ? redondea(ahora - antes) : null,
     es_baja: ultima.es_baja,
+    ...(ultima.volumen ? { volumen: { desde_anterior: primera.volumen?.desde_anterior ?? null, desde_nuevo: ultima.volumen.desde_nuevo } } : {}),
   }];
 }
 
@@ -94,17 +117,17 @@ export function agruparPorCodigo(items: readonly PriceChangeRow[]): ProductoCamb
     // Una línea por presentación: la cadena de movimientos del día se resume en antes → ahora.
     const porUnidad = new Map<string, PriceChangeRow[]>();
     for (const r of todas) {
-      const k = r.unidad ?? '';
+      const k = `${r.unidad ?? ''}${r.volumen ? '|volumen' : ''}`; // el precio de lista y el de volumen son dos renglones del papel
       const g = porUnidad.get(k);
       if (g) g.push(r); else porUnidad.set(k, [r]);
     }
     // Lo que terminó en el mismo precio con el que empezó el día no necesita etiqueta nueva.
-    const filas = Array.from(porUnidad.values()).flatMap(colapsarUnidad).filter((r) => r.delta == null || r.delta !== 0);
+    const filas = Array.from(porUnidad.values()).flatMap(colapsarUnidad).filter(cambia);
     const es_baja = filas.some((r) => r.es_baja);
     const mayor = filas
       .filter((r) => !r.es_baja)
       .reduce<PriceChangeRow | null>((a, b) => (a === null || proporcion(b) > proporcion(a) ? b : a), null);
-    const delta = mayor?.delta ?? 0;
+    const delta = mayor ? sentido(mayor) : 0;
     out.push({
       sku,
       name: todas.find((r) => r.name)?.name ?? null,

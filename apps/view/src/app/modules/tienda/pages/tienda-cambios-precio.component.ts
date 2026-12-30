@@ -182,6 +182,16 @@ import { MODOS_PRECIO, ModoPrecio, ProductoCambio, agruparPorCodigo } from '../e
       font-weight:var(--fw-bold); padding:.05rem .3rem; border-radius:var(--radius-sm); }
     .cpr-tipo-n{ background:var(--info-soft-bg); color:var(--info-soft-fg); }
     .cpr-tipo-s{ background:var(--warn-soft-bg); color:var(--warn-soft-fg); }
+    /* Apilada en el celular, la celda es una fila: sin esto la segunda presentación quedaba al lado, fuera de la
+       pantalla, el renglón de precio no cabía en la tarjeta, y el alto fijo de la tabla lo encimaba con lo de abajo. */
+    @container densetable (max-width: 34rem){
+      .cpr-tabla tbody > tr > td{ height:auto; min-height:var(--row-h-md); max-width:none; }
+      .cpr-tabla tbody > tr > td.cpr-porlinea{ display:grid; grid-template-columns:auto 1fr; column-gap:.75rem; }
+      .cpr-tabla td.cpr-porprecio::before{ grid-column:1 / -1; max-width:none; }
+      .cpr-tabla td.cpr-porlinea > .cpr-cl{ grid-column:2; text-align:right; }
+      .cpr-tabla td.cpr-porlinea > .cpr-linea{ grid-column:1 / -1;
+        grid-template-columns:2.4rem minmax(0,1fr) 1rem minmax(0,1fr) 3.4rem; }
+    }
     .cpr-modo-lbl{ font-size:var(--fs-xs); color:var(--fg-2); white-space:nowrap; }
     @media (max-width: 40rem){ .cpr-lote{ flex-wrap:wrap; } }
 
@@ -331,6 +341,16 @@ import { MODOS_PRECIO, ModoPrecio, ProductoCambio, agruparPorCodigo } from '../e
           </div>
         }
 
+        @if (soloVolumen()) {
+          <div class="cpr-nota" role="status">
+            <i class="pi pi-calendar-times" aria-hidden="true"></i>
+            <div>
+              <b>La lista de ese día no está completa.</b>
+              <span>Por ahora sólo trae precios por volumen. Los demás cambios llegan hasta <b>{{ fuenteAl() || '—' }}</b>.</span>
+            </div>
+          </div>
+        }
+
         @if (datos.error()) {
           <div class="cpr-nota is-bad" role="alert">
             <i class="pi pi-exclamation-triangle"></i>
@@ -423,30 +443,32 @@ import { MODOS_PRECIO, ModoPrecio, ProductoCambio, agruparPorCodigo } from '../e
                     </td>
                     <td class="cpr-prov" data-label="Proveedor" role="cell" [title]="proveedorTxt(p)">{{ proveedorTxt(p) }}</td>
                     <td class="cpr-money dt-num" data-label="UXC" role="cell">{{ uxcTxt(p) }}</td>
-                    <td class="cpr-money dt-num" data-label="Costo anterior" role="cell">
+                    <td class="cpr-money dt-num cpr-porlinea" data-label="Costo anterior" role="cell">
                       @for (r of p.filas; track $index) {
                         <div class="cpr-cl" [class.cpr-cl-nd]="costoAnteriorTxt(p, r) === '—'"
                              [title]="anteriorTitulo(p, r)">{{ costoAnteriorTxt(p, r) }}</div>
                       }
                     </td>
-                    <td class="cpr-money dt-num" data-label="Costo actual" role="cell">
+                    <td class="cpr-money dt-num cpr-porlinea" data-label="Costo actual" role="cell">
                       @for (r of p.filas; track $index) {
                         <div class="cpr-cl" [class.cpr-cl-nd]="costoActualTxt(p, r) === 'sin dato'"
                              [title]="costoActualTxt(p, r) === 'sin dato' ? motivoSinCosto(p, r) : ''">{{ costoActualTxt(p, r) }}</div>
                       }
                     </td>
-                    <td data-label="Precio punto de venta" role="cell">
+                    <td class="cpr-porlinea cpr-porprecio" data-label="Precio punto de venta" role="cell">
                       @for (r of p.filas; track $index) {
                         <div class="cpr-linea">
                           <span class="cpr-und">{{ r.unidad || '—' }}</span>
-                          <span class="cpr-antes">{{ r.precio_anterior != null ? ('$' + (r.precio_anterior | number:'1.2-2')) : '—' }}</span>
+                          <span class="cpr-antes">{{ desdeTxt(r.volumen?.desde_anterior) }}{{ r.precio_anterior != null ? ('$' + (r.precio_anterior | number:'1.2-2')) : '—' }}</span>
                           <span class="cpr-flecha" aria-hidden="true">→</span>
-                          <span class="cpr-ahora">{{ r.precio_nuevo != null ? ('$' + (r.precio_nuevo | number:'1.2-2')) : '—' }}</span>
+                          <span class="cpr-ahora">{{ desdeTxt(r.volumen?.desde_nuevo) }}{{ r.precio_nuevo != null ? ('$' + (r.precio_nuevo | number:'1.2-2')) : '—' }}</span>
                           <!-- Q.2: el peso solo no dice si importa. +$0.50 sobre $3 es 17%; sobre $500,
                                0.1%. El porcentaje es lo que decide si vale caminar al anaquel. -->
                           @if (pct(r) !== null) {
                             <span class="cpr-linea-pct" [class.cpr-sube]="(r.delta || 0) > 0" [class.cpr-baja]="(r.delta || 0) < 0">{{ (r.delta || 0) > 0 ? '+' : '' }}{{ pct(r) | number:'1.1-1' }}%</span>
-                          } @else if (r.precio_anterior === 0) {
+                          } @else if (r.volumen && r.precio_nuevo === null) {
+                            <span class="cpr-linea-pct cpr-pct-nd">se quita</span>
+                          } @else if (r.precio_anterior === 0 || (r.volumen && r.precio_anterior === null)) {
                             <!-- Sin precio antes: no hay proporción que calcular, y es justo lo que se dice. -->
                             <span class="cpr-linea-pct cpr-pct-nd">nuevo</span>
                           }
@@ -454,7 +476,7 @@ import { MODOS_PRECIO, ModoPrecio, ProductoCambio, agruparPorCodigo } from '../e
                       }
                     </td>
                     <td class="cpr-money dt-num" data-label="Mayoreo" role="cell" title="Precio de la presentación CAJA">{{ mayoreoTxt(p) }}@if (cajaDeTxt(p); as caja) {<span class="cpr-pct">{{ caja }}</span>}</td>
-                    <td data-label="Tipo" role="cell">
+                    <td class="cpr-porlinea" data-label="Tipo" role="cell">
                       @for (r of p.filas; track $index) {
                         <div class="cpr-cl" style="text-align:left">
                           @if (tipoDe(p, r); as t) {
@@ -615,10 +637,10 @@ export class TiendaCambiosPrecioComponent {
   readonly topeProductos = computed(() => this.datos.value()?.tope_productos ?? 0);
 
   /** El día pedido está más allá de lo que la bitácora alcanzó: la lista vacía NO significa "sin cambios". */
-  readonly sinDato = computed(() => {
-    const al = this.fuenteAl();
-    return !this.datos.isLoading() && !this.items().length && (!al || this.fecha() > al);
-  });
+  private readonly sinBitacora = computed(() => { const al = this.fuenteAl(); return !this.datos.isLoading() && (!al || this.fecha() > al); });
+  readonly sinDato = computed(() => this.sinBitacora() && !this.items().length);
+  /** `[CPK.1.7.6]` Hay precios por volumen, que no salen de la bitácora, y ella todavía no llega a ese día: la lista está a medias. */
+  readonly soloVolumen = computed(() => this.sinBitacora() && this.items().length > 0);
 
   /**
    * `[ETQ-CAMBIOS.5]` §Q.1 — el veredicto del día, antes del grid.
@@ -767,6 +789,9 @@ export class TiendaCambiosPrecioComponent {
     return 'No hay costo anterior registrado: el producto es nuevo o la foto diaria del costo todavía no tiene historia.';
   }
   tipoDe(p: ProductoCambio, r: PriceChange): TipoCambio | null { return tipoCambio(this.costoDe(p, r)); }
+
+  /** `[CPK.1.7.6]` «3+ » delante de un precio por volumen, como lo dice la etiqueta; nada en el precio de lista. */
+  desdeTxt(desde: number | null | undefined): string { return desde != null ? `${desde}+ ` : ''; }
 
   /** Cuánto cambió en PROPORCIÓN. Sin precio anterior no hay porcentaje — se declara con null. */
   pct(r: PriceChange): number | null {
