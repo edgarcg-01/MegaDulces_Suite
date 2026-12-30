@@ -1,3 +1,5 @@
+import { SQL_DUPLICADOS, TABLA_ALTAS } from '../../bank/cobros-clientes/registrar-cobro.bitacora';
+
 /**
  * `[CAU.8.3]` Las tres lecturas de «Depósitos» antes de la llegada al banco (que es `SQL_LLEGADA`, de Cortes). Todas leen; ninguna
  * escribe. `kepler_ods.*` y `analytics.erp_collections` no tienen RLS: el tenant va explícito.
@@ -77,3 +79,15 @@ SELECT a.alias AS cuenta, to_char(m.movement_date, 'YYYY-MM-DD') AS fecha, m.amo
  WHERE m.tenant_id = ?::uuid AND m.recon_status = 'unmatched' AND m.deleted_at IS NULL
    AND m.amount_in = ANY(?::numeric[]) AND m.movement_date BETWEEN ?::date AND ?::date
  ORDER BY m.movement_date, a.alias`;
+
+/**
+ * `[CAU.8.6]` Los cobros que la Suite escribió en Kepler (la bitácora de `[CAU.1.3]`, sólo `escrito`) en esas sucursales y desde
+ * esa fecha del depósito, con el posible duplicado de cada uno (`SQL_DUPLICADOS`, la misma regla que el control de Cartera).
+ * Un cobro de la respuesta que no está aquí lo capturó una persona en Kepler. Params: `[tenant, sucursales[], desde]`.
+ * ⚠️ La bitácora no se copia ni se reinterpreta: es la que escribe el motor del alta, la única puerta de la Suite a `U-A-7`.
+ */
+export const SQL_ESCRITOS = `
+SELECT w.kepler_branch AS sucursal, w.kepler_folio AS folio, ${SQL_DUPLICADOS} AS duplicados
+  FROM ${TABLA_ALTAS} w
+ WHERE w.tenant_id = ?::uuid AND w.status = 'escrito' AND w.kepler_folio IS NOT NULL
+   AND w.kepler_branch = ANY(?::text[]) AND w.deposit_date >= ?::date - 10`;

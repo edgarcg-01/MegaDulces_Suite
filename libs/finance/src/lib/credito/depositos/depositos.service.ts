@@ -6,7 +6,7 @@ import {
   RangoInvalido, armarDepositos, busquedaDePosibles, claseDe, clasificarCobros, cobrosParaMedir, llaveCliente, llaveCobro, llavesParaLeer, rangoDe,
   type CobroCrudo, type LlaveCruda, type Vendedor,
 } from './depositos.armado';
-import { SQL_COBROS, SQL_LLAVES, SQL_POSIBLES, SQL_VENDEDORES } from './depositos.query';
+import { SQL_COBROS, SQL_ESCRITOS, SQL_LLAVES, SQL_POSIBLES, SQL_VENDEDORES } from './depositos.query';
 
 /**
  * `[CAU.8.3]` R-D1 — **Depósitos**: qué cobro de crédito todavía no está en el banco. Sólo lee.
@@ -66,11 +66,13 @@ export class CreditoDepositosService {
 
     // Lo que Bancos no ligó: ¿hay en el banco un depósito sin ligar del mismo importe y cerca de la fecha? (falta ligar)
     const sinLigar = cobros.filter((c) => { const l = llegadas.get(llaveCobro(c.sucursal, c.folio)); return !!l && claseDe(l).clase === 'falta_depositar'; });
-    const noMedido: Array<'vendedores' | 'posibles'> = [];
-    const [vendedores, posibles, freshness] = await Promise.all([this.vendedores(tenantId, cobros, noMedido), this.posibles(tenantId, sinLigar, noMedido), edad]);
+    const noMedido: Array<'vendedores' | 'posibles' | 'escritos'> = [];
+    const [vendedores, posibles, freshness, escritos] = await Promise.all([
+      this.vendedores(tenantId, cobros, noMedido), this.posibles(tenantId, sinLigar, noMedido), edad, this.escritos(tenantId, cobros, rango.piso, noMedido),
+    ]);
     const t3 = Date.now();
 
-    const resp = armarDepositos({ rango, calculado_en: new Date().toISOString(), freshness, posibles, cobros, llegadas, vendedores, no_medido: noMedido });
+    const resp = armarDepositos({ rango, calculado_en: new Date().toISOString(), freshness, posibles, cobros, llegadas, vendedores, no_medido: noMedido, escritos });
     this.logger.log(`[CAU.8.3] depósitos ${rango.desde}..${rango.hasta}: ${llaves.length} llaves, ${leidos.length} cobros leídos, ${cobros.length} medidos; `
       + `llaves ${t1 - t0} ms, cobros y llegada ${t2 - t1} ms, vendedores y sin ligar ${t3 - t2} ms, total ${Date.now() - t0} ms`);
     return resp;
@@ -108,6 +110,26 @@ export class CreditoDepositosService {
     } catch (e) {
       this.logger.warn(`[CAU.8.3] edad de los cobros NO medida: ${(e as Error)?.message}`);
       return FRESHNESS_UNKNOWN;
+    }
+  }
+
+  /**
+   * `[CAU.8.6]` Los cobros que la Suite escribió en Kepler (y el posible duplicado de cada uno) en las sucursales de `cobros`.
+   * Si la lectura falla, `null` y la respuesta lo dice: la pantalla no pinta «a mano» lo que no se pudo leer.
+   */
+  private async escritos(tenantId: string, cobros: ReadonlyArray<CobroCrudo>, piso: string, noMedido: string[]): Promise<Map<string, string[]> | null> {
+    const out = new Map<string, string[]>();
+    const sucursales = [...new Set(cobros.map((c) => c.sucursal))];
+    if (!sucursales.length) return out;
+    try {
+      const rows = await this.tk.run(tenantId, async (trx) => (await trx.raw(SQL_ESCRITOS, [tenantId, sucursales, piso])).rows as
+        Array<{ sucursal: string; folio: string; duplicados: Array<{ folio: string }> | null }>);
+      for (const r of rows) out.set(llaveCobro(r.sucursal, r.folio), (r.duplicados ?? []).map((d) => d.folio));
+      return out;
+    } catch (e) {
+      this.logger.warn(`[CAU.8.6] cobros escritos por la Suite NO medidos: ${(e as Error)?.message}`);
+      noMedido.push('escritos');
+      return null;
     }
   }
 

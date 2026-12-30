@@ -64,6 +64,15 @@ export function pagosDelBanco(renglones: readonly CobroClienteDto[], puede: bool
   return { pagos, enKepler: renglones.filter(yaEnKepler).length };
 }
 
+/**
+ * `[CAU.8.6]` Los depósitos del cliente que ya están en Kepler, lo más nuevo arriba. Antes sólo se contaban; con la
+ * versión 5 se ven con su marca («lo escribió la Suite» o «capturado a mano») para que nadie capture otra vez uno que la
+ * Suite ya registró (Crédito duplicaba cobros por no verlo, Edgar 2026-12-24).
+ */
+export function enKeplerDelCliente(renglones: readonly CobroClienteDto[]): CobroClienteDto[] {
+  return renglones.filter(yaEnKepler).sort((a, b) => b.fecha_banco.localeCompare(a.fecha_banco) || b.importe - a.importe);
+}
+
 /** La línea de arriba, en conteos. Vacía = no hay nada que decir (y la pieza no se muestra). */
 export function resumenEnPalabras(d: CobrosDeClienteDto, p: PagosDelBanco): string {
   const n = (t: Toca): number => p.pagos.filter((x) => x.toca === t).length;

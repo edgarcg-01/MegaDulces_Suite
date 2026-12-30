@@ -18,7 +18,7 @@
  * desconocidos mandan el pedido a la bandeja con «no pude verificar…», nunca lo autorizan.
  */
 
-import type { VeredictoVigente } from './autorizacion-vigente.contract';
+import { TOPES_VIGENTE_FIRMADOS, type VeredictoVigente } from './autorizacion-vigente.contract';
 import { RESTO_TOLERADO_CLIENTE, SALDO_CERO, esRestoDeFactura } from './resto-tolerado.contract';
 import { diasEntre } from './pago-vencido.contract';
 import type { Freshness } from '../http/provenance.contract';
@@ -450,8 +450,12 @@ export type AccionDecisionPedido = 'autorizar' | 'regresar' | 'rechazar' | 'esca
 /** El cuerpo de `POST /api/finance/autorizacion-pedidos/:sucursal/:serie/:folio`: lo que manda el panel. */
 export interface DecisionPedidoBody {
   accion: AccionDecisionPedido;
-  /** Obligatorio (§3.6): queda en la bitácora con quién y cuándo. */
-  motivo: string;
+  /**
+   * Quién y cuándo quedan siempre en la bitácora. `[CAU.8.4]` D25 (Edgar, 2026-12-26): **autorizar ya no lo pide**
+   * —el servidor guarda las razones de la regla en palabras ({@link motivoDeAutorizacion}) y esto va como nota—,
+   * salvo en riesgo alto (D-H3, {@link riesgoAlto}). Regresar, rechazar y pasar a Dirección siguen pidiéndolo.
+   */
+  motivo?: string;
 }
 
 /**
@@ -470,3 +474,43 @@ export interface ResultadoDecisionPedido {
 }
 
 export const MOTIVO_MAX = 500;
+
+/**
+ * `[CAU.8.4]` **Riesgo alto** pide un motivo escrito para autorizar. D-H3 (Edgar, 2026-12-29) reemplaza los umbrales de
+ * D27 (más de 90 días o más de 3 veces el límite, que lo pedían en 3 de cada 4 pedidos y se contestaban con una letra):
+ * sólo **más de 120 días de vencido**. Es el mismo tope que la autorización vigente nunca autoriza sola (D-H2), así
+ * que sale de {@link TOPES_VIGENTE_FIRMADOS} y no se escribe dos veces. ⬜ Ley 5: vive en el contrato hasta que exista
+ * la tabla de parámetros de crédito con dueño y vigencia; un número nuevo se firma antes de cambiarlo.
+ */
+export const RIESGO_ALTO = Object.freeze({ vencidoDias: TOPES_VIGENTE_FIRMADOS.atrasoMaximoDias });
+
+/**
+ * Las razones de riesgo alto de un pedido, en palabras; `[]` = no es riesgo alto. Lee los mismos números que la regla
+ * (`resultado.numeros`), así que la bandeja y el servidor dicen lo mismo. Pasar el límite, por mucho que sea, ya no es
+ * riesgo alto (D-H3): lo dice la regla («excede $X su límite») y no pide motivo.
+ */
+export function riesgoAlto(r: Pick<ResultadoAutorizacion, 'numeros'>): string[] {
+  const n = r.numeros;
+  const out: string[] = [];
+  if (!n) return out; // una foto vieja de la bitácora sin números: no se inventa riesgo
+  if (n.dias_vencido_max != null && n.dias_vencido_max > RIESGO_ALTO.vencidoDias && (n.vencido_fuera_de_gracia ?? 0) > SALDO_CERO) {
+    out.push(`vencido desde hace ${n.dias_vencido_max} días (más de ${RIESGO_ALTO.vencidoDias})`);
+  }
+  return out;
+}
+
+/**
+ * `[CAU.8.4]` D25: el motivo que queda en la bitácora al autorizar, armado de las razones de la regla, el riesgo alto
+ * y la nota de la persona. Lo lee una persona después: dice el porqué, no el nombre del módulo. Cabe en {@link MOTIVO_MAX}.
+ */
+export function motivoDeAutorizacion(r: Pick<ResultadoAutorizacion, 'motivos' | 'numeros'>, nota?: string | null): string {
+  const razones = r.motivos.map((m) => m.texto.trim()).filter(Boolean);
+  const riesgo = riesgoAlto(r);
+  const partes = [
+    `Autorizado por Crédito${razones.length ? ` aunque ${razones.join('; ')}` : ''}`,
+    riesgo.length ? `Riesgo alto: ${riesgo.join('; ')}` : '',
+    nota?.trim() ? `Nota: ${nota.trim()}` : '',
+  ].filter(Boolean);
+  const txt = partes.join('. ') + '.';
+  return txt.length <= MOTIVO_MAX ? txt : txt.slice(0, MOTIVO_MAX - 1) + '…';
+}

@@ -685,6 +685,13 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.FINANCE_CREDITO_DEPOSITOS_VER)]
       },
       {
+        // `[CAU.8.6]` Crédito › Cobros de clientes: la misma pieza que la vista de Bancos, en el menú de Crédito (versión 5).
+        // ⛔ La llave es la que piden sus datos (`FINANCE_BANK_VER`): quien la abría desde Bancos no se queda sin puerta.
+        path: 'credito/cobros-clientes',
+        loadComponent: () => import('./modules/finanzas/pages/credito/finanzas-credito-cobros-clientes.component').then(m => m.FinanzasCreditoCobrosClientesComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_BANK_VER)]
+      },
+      {
         path: 'depositos-identificados',
         loadComponent: () => import('./modules/finanzas/pages/depositos/finanzas-depositos-identificados.component').then(m => m.FinanzasDepositosIdentificadosComponent),
         canActivate: [anyPermissionGuard(Permission.FINANCE_BANK_IDENTIFICAR_TIENDAS, Permission.FINANCE_BANK_IDENTIFICAR_CLIENTES, Permission.FINANCE_BANK_IDENTIFICAR_RESTO)],

@@ -1,6 +1,7 @@
 import {
   warehouseName, type CobroClienteDto, type CobroSinTimbreDto, type CobrosClientesDto, type MotivoCobroAManoDto, type RegistroCobroClienteDto,
 } from '@megadulces/contracts';
+import { DIAS_DEL_CONTROL } from '../../components/cartera-escritas-suite';
 import { coincideBusqueda } from '@megadulces/ui-web';
 
 import type { MetricStripItem } from '../../../../shared/components/metric-strip/metric-strip.component';
@@ -13,6 +14,20 @@ import type { MetricStripItem } from '../../../../shared/components/metric-strip
 
 export type VistaCobros = 'lista' | 'a_mano';
 export type Tono = 'ok' | 'bad' | 'muted';
+
+/**
+ * `[CAU.8.6]` Quién escribió en Kepler el cobro de este depósito, para la marca de la columna «En Kepler»:
+ * la Suite (su registro quedó `escrito`), a mano (Kepler tiene un cobro que la Suite no escribió, o la Suite cedió
+ * porque ya estaba) o falta. El detalle de un cobro distinto (otra factura, otro cliente) lo sigue diciendo
+ * {@link testigoEnPalabras}.
+ */
+export function quienEnKepler(x: CobroClienteDto): { quien: 'suite' | 'mano' | 'falta'; folio: string | null } {
+  const r = x.registro;
+  if (r?.estado === 'escrito') return { quien: 'suite', folio: r.folio ?? null };
+  if (x.cobro_kepler) return { quien: 'mano', folio: x.cobro_kepler.folio };
+  if (r?.estado === 'cedido') return { quien: 'mano', folio: r.folio ?? null };
+  return { quien: 'falta', folio: null };
+}
 
 /** La sucursal por su nombre (nunca «06»). */
 export const sucursal = (codigo: string): string => warehouseName(codigo);
@@ -237,4 +252,12 @@ export function sinTimbreEnPalabras(x: CobroSinTimbreDto): string {
 }
 
 /** Lo que se hace con un cobro sin timbre. Kepler no vuelve a timbrar uno ya escrito. */
+/**
+ * Los sin timbre que el control ya no muestra. El control cuenta desde las 00:00 de hace `dias - 1` días, así que se
+ * corta en `(dias - 1) × 24` horas: en la orilla uno puede salir en los dos lugares, pero ninguno se queda sin lugar.
+ */
+export function sinTimbreFueraDelControl(lista: CobroSinTimbreDto[], dias = DIAS_DEL_CONTROL): CobroSinTimbreDto[] {
+  return lista.filter((s) => s.horas >= (dias - 1) * 24);
+}
+
 export const SIN_TIMBRE_QUE_HACER = 'Kepler no lo vuelve a timbrar: cancélalo en Kepler y regístralo a mano.';

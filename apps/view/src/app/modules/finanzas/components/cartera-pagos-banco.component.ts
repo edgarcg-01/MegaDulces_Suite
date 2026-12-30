@@ -11,9 +11,10 @@ import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
 import { CobrosClientesApi } from '../cobros-clientes.service';
 import {
-  SIN_TIMBRE_QUE_HACER, confirmacionEnPalabras, diaCorto, errorDeRegistro, formaDePago, renglonesConResultado, resultadoEnPalabras, sinTimbreEnPalabras,
+  SIN_TIMBRE_QUE_HACER, confirmacionEnPalabras, diaCorto, errorDeRegistro, formaDePago, renglonesConResultado, resultadoEnPalabras, sinTimbreEnPalabras, quienEnKepler,
 } from '../pages/bancos/bancos-cobros-clientes';
-import { pagosDelBanco, resumenEnPalabras } from './cartera-pagos-banco';
+import { enKeplerDelCliente, pagosDelBanco, resumenEnPalabras } from './cartera-pagos-banco';
+import { MarcaKeplerComponent } from '../../../shared/components/marca-kepler/marca-kepler.component';
 import { CarteraRepartoDialogComponent } from './cartera-reparto-dialog.component';
 
 /**
@@ -26,7 +27,7 @@ import { CarteraRepartoDialogComponent } from './cartera-reparto-dialog.componen
   selector: 'app-cartera-pagos-banco',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CurrencyPipe, ButtonModule, ConfirmDialogModule, CarteraRepartoDialogComponent],
+  imports: [CurrencyPipe, ButtonModule, ConfirmDialogModule, CarteraRepartoDialogComponent, MarcaKeplerComponent],
   // La confirmación y su diálogo (`key="registrar-cobro-cartera"`) viven en esta pieza: la instancia es suya, y así no
   // depende de que un ancestro la provea (en el TestBed de Cartera no la provee nadie: 30 pruebas rojas, 2026-12-17).
   providers: [ConfirmationService],
@@ -47,7 +48,8 @@ import { CarteraRepartoDialogComponent } from './cartera-reparto-dialog.componen
               <li class="pb-fila" data-tono="bad">
                 <span class="pb-dia">{{ dia(s.fecha_banco) }}</span>
                 <span class="pb-imp">{{ s.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</span>
-                <span class="pb-fac">Factura {{ s.factura }} · cobro {{ s.folio }}</span>
+                <span class="pb-fac">Factura {{ s.factura }}</span>
+                <app-marca-kepler quien="suite" [folio]="s.folio" />
                 <span class="pb-txt"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ sinTimbre(s) }}. {{ queHacerSinTimbre }}</span>
               </li>
             }
@@ -56,6 +58,7 @@ import { CarteraRepartoDialogComponent } from './cartera-reparto-dialog.componen
                 <span class="pb-dia">{{ dia(p.x.fecha_banco) }}</span>
                 <span class="pb-imp">{{ p.x.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</span>
                 <span class="pb-fac">@if (p.x.factura; as f) { Factura {{ f.folio }} · {{ forma(p.x.forma_pago) }} }</span>
+                @if (quien(p.x); as q) { <app-marca-kepler [quien]="q.quien" [folio]="q.folio" /> }
                 <span class="pb-txt">@if (p.tono === 'bad') { <i class="pi pi-exclamation-triangle" aria-hidden="true"></i> } {{ p.texto }}</span>
                 @if (p.x.registrable && puede()) {
                   <button pButton type="button" class="p-button-sm pb-btn" [disabled]="!!registrandoEn()" [loading]="registrandoEn() === p.x.renglon_banco"
@@ -69,6 +72,15 @@ import { CarteraRepartoDialogComponent } from './cartera-reparto-dialog.componen
                     <span class="p-button-label">Repartir</span>
                   </button>
                 }
+              </li>
+            }
+            <!-- [CAU.8.6] Lo que ya está en Kepler también se ve, con quién lo escribió: es lo que no se captura otra vez. -->
+            @for (x of enKepler(); track x.renglon_banco) {
+              <li class="pb-fila pb-fila--hecho" data-testid="pago-en-kepler">
+                <span class="pb-dia">{{ dia(x.fecha_banco) }}</span>
+                <span class="pb-imp">{{ x.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</span>
+                <span class="pb-fac">@if (x.factura; as f) { Factura {{ f.folio }} }</span>
+                @if (quien(x); as q) { <app-marca-kepler [quien]="q.quien" [folio]="q.folio" /> }
               </li>
             }
           </ul>
@@ -95,6 +107,7 @@ import { CarteraRepartoDialogComponent } from './cartera-reparto-dialog.componen
                border-left: 2px solid var(--border-color); padding-left: var(--sp-2); }
     .pb-fila[data-tono="bad"] { border-left-color: var(--bad-fg); }
     .pb-fila[data-tono="bad"] .pi { color: var(--bad-fg); }
+    .pb-fila--hecho .pb-imp { font-weight: 400; color: var(--text-muted); }
     .pb-dia { color: var(--text-muted); min-width: 3.5rem; }
     .pb-imp { font-weight: 600; color: var(--text-main); font-variant-numeric: tabular-nums; min-width: 7rem; }
     .pb-fac { color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -133,6 +146,9 @@ export class CarteraPagosBancoComponent {
 
   readonly puede = computed(() => this.auth.user()?.permissions?.[Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR] === true);
   readonly vista = computed(() => pagosDelBanco(this.data()?.renglones ?? [], this.puede()));
+  /** `[CAU.8.6]` Los que ya están en Kepler, con su marca. */
+  readonly enKepler = computed(() => enKeplerDelCliente(this.data()?.renglones ?? []));
+  readonly quien = quienEnKepler;
   readonly resumen = computed(() => { const d = this.data(); return d ? resumenEnPalabras(d, this.vista()) : ''; });
 
   readonly queHacerSinTimbre = SIN_TIMBRE_QUE_HACER;

@@ -190,25 +190,25 @@ function sinGuardiaDeDobleClic(s) {
  */
 const REGLAS = [
   {
-    id: 'Q.1', nombre: 'answer-first',
+    id: 'Q.1', nombre: 'answer-first', heredable: true,
     busca: (s) => /<app-metric-strip|<app-metric-card/.test(s),
     por: 'La pantalla abre con el veredicto, no con el grid crudo. Sin MetricStrip lo primero que ve el usuario son N filas.',
     pieza: 'tira',
   },
   {
-    id: '§2', nombre: 'matriz de estados',
+    id: '§2', nombre: 'matriz de estados', heredable: true,
     busca: (s) => /<app-load-state/.test(s),
     por: 'Sin LoadState, «cargando», «vacío» y «error de red» se pintan igual — y el usuario no sabe si reintentar.',
   },
   {
-    id: '§9', nombre: 'frescura del dato',
+    id: '§9', nombre: 'frescura del dato', heredable: true,
     busca: (s) => /<app-freshness-pill/.test(s),
     por: 'Dato volátil sin edad declarada se lee como «al día». Es el defecto que costó seis días de precios viejos.',
     soloSi: VIVO,
     pieza: 'edad',
   },
   {
-    id: 'P', nombre: 'ayuda contextual',
+    id: 'P', nombre: 'ayuda contextual', heredable: true,
     busca: (s) => /<app-context-help/.test(s),
     por: 'Pantalla con jerga derivada (veredictos, cobertura, umbrales) necesita su entrada del diccionario versionado.',
     soloSi: (s) => /veredicto|cobertura|umbral|sin_fuente|no_comparable|comisiona/.test(s),
@@ -235,7 +235,7 @@ const REGLAS = [
     por: 'Un role=tablist sin tabpanel miente al lector de pantalla: casi siempre es un selector de una opcion (radiogroup).',
   },
   {
-    id: '#9', nombre: 'responsividad por contenedor',
+    id: '#9', nombre: 'responsividad por contenedor', heredable: true,
     busca: (s) => /@container|dt-stack|dt-scope/.test(s),
     por: 'La pantalla se embebe a anchos distintos segun el sidebar. Sin @container ni dt-stack no declara que hace en angosto.',
     aviso: true,
@@ -365,11 +365,39 @@ const esDeuda = (f, id) => (DEUDA[rel(f)] || []).includes(id);
  */
 const esNueva = (f, id) => esPagina(f) && !esDeuda(f, id);
 
+/**
+ * `[CAU.8.6]` Una página que ALOJA otra página (una ruta que da a la misma pieza un lugar en otro menú) se audita con las
+ * piezas de la alojada: lo que la persona ve es esa página. Sólo un nivel y sólo páginas (`/pages/`) importadas con ruta
+ * relativa y usadas por su selector en la plantilla: un diálogo, un peek o una pieza de `components/` no prestan nada.
+ * ⛔ Sólo se heredan las reglas de PRESENCIA (`heredable`: que la pieza esté). Las de PROHIBICIÓN (D.8, O.4, D.7…) miran sólo
+ * el archivo propio: heredarlas le cobraba a Bancos y a Asistencia los defectos de las páginas que alojan (2 fallas NUEVAS ajenas).
+ * ⛔ Y sólo hereda la página que NO trae datos propios (`VIVO`) y aloja UNA sola página: la que sólo da un lugar a otra.
+ * *Caso: Crédito › Cobros de clientes aloja la vista de Bancos y salía sin tira, sin estados y sin edad, que sí tiene.*
+ */
+function conAlojadas(file, s) {
+  // Una página que trae sus propios datos responde por sus propias piezas: heredar ahí aflojaba la compuerta en 8 pantallas
+  // (Bancos, Gastos, Embarques…) que alojan vistas con tira o estados en una sola de sus pestañas.
+  if (VIVO(s)) return s;
+  const alojadas = [];
+  for (const m of s.matchAll(/import\s*\{[^}]*\}\s*from\s*'(\.{1,2}\/[^']+\.component)'/g)) {
+    const p = path.resolve(path.dirname(file), `${m[1]}.ts`);
+    if (!esPagina(p) || !fs.existsSync(p)) continue;
+    const h = fs.readFileSync(p, 'utf8');
+    const sel = /selector:\s*'([^']+)'/.exec(h)?.[1];
+    if (sel && s.includes(`<${sel}`)) alojadas.push(h);
+  }
+  // Sólo el envoltorio de UNA página: un selector de varias vistas (Costos, Gastos) heredaría la tira de cualquiera de ellas
+  // aunque la que abre no la tenga.
+  return alojadas.length === 1 ? `${s}\n${alojadas[0]}` : s;
+}
+
 function auditar(file, p = pideDe(file)) {
-  const s = fs.readFileSync(file, 'utf8');
+  const propio = fs.readFileSync(file, 'utf8');
+  const conPiezas = conAlojadas(file, propio);
   const fallas = [];
   const avisos = [];
   for (const r of REGLAS) {
+    const s = r.heredable ? conPiezas : propio;
     if (!aplica(r, s, p)) continue;
     if (r.busca(s)) continue;
     (r.aviso ? avisos : fallas).push(r);
@@ -443,6 +471,32 @@ if (process.argv.includes('--self-test')) {
   }
   console.log(`  tabla del doc leída / fila rota rechazada -> ${docOk} / ${rota}`);
   /**
+   * `[CAU.8.6]` La cuarta: **una página que aloja otra página hereda sus piezas; una que aloja una pieza de `components/`,
+   * no.** Con archivos de verdad en una carpeta temporal: si alguien le quita a `conAlojadas` el guardia de `esPagina`, el
+   * segundo caso hereda y se pone rojo; si quita la herencia, el primero.
+   */
+  let alojaOk = false;
+  try {
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'check-pantalla-'));
+    const escribir = (rel_, txt) => { const p = path.join(tmp, rel_); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, txt); return p; };
+    const piezas = `<app-metric-strip /><app-load-state><app-freshness-pill measures="data" /></app-load-state>`;
+    escribir('pages/b/alojada.component.ts', `@Component({ selector: 'x-alojada', template: \`${piezas}\` }) class B { x = signal<number>(1); f = this.r.filter((r) => r.n.toLowerCase().includes(q)); }`);
+    escribir('components/pieza.component.ts', `@Component({ selector: 'x-pieza', template: \`${piezas}\` }) class C { x = signal<number>(1); }`);
+    const host = (imp, sel, propio = 'm = 1;') => `import { Z } from '${imp}';\n@Component({ template: \`<${sel} />\` }) class H { ${propio} }`;
+    const conPagina = escribir('pages/a/host.component.ts', host('../b/alojada.component', 'x-alojada'));
+    const conPieza = escribir('pages/a/host2.component.ts', host('../../components/pieza.component', 'x-pieza'));
+    escribir('pages/b/otra.component.ts', `@Component({ selector: 'x-otra', template: \`<p>x</p>\` }) class D { m = 1; }`);
+    const conDos = escribir('pages/a/host4.component.ts', `import { Z } from '../b/alojada.component';\nimport { W } from '../b/otra.component';\n@Component({ template: \`<x-alojada /><x-otra />\` }) class H { m = 1; }`);
+    const conDatos = escribir('pages/a/host3.component.ts', host('../b/alojada.component', 'x-alojada', 'm = signal<number>(1);'));
+    const hereda = auditar(conPagina, null).fallas.map((r) => r.id).join(',');
+    const noHereda = auditar(conPieza, null).fallas.map((r) => r.id).join(',');
+    const propios = auditar(conDatos, null).fallas.map((r) => r.id).join(',');
+    const dos = auditar(conDos, null).fallas.map((r) => r.id).join(',');
+    alojaOk = hereda === '' && noHereda.includes('Q.1') && noHereda.includes('§2') && propios.includes('Q.1') && dos.includes('Q.1');
+    console.log(`  ${alojaOk ? '✔' : '✖'} aloja una página / una pieza / con datos propios / dos páginas -> ${hereda || 'nada'} / ${noHereda || 'nada'} / ${propios || 'nada'} / ${dos || 'nada'}`);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  } catch (e) { console.log(`  ✖ la prueba de la página alojada no corrió: ${e.message}`); }
+  /**
    * `[UI.Q0/D13]` ⛔ **Un umbral de conteo no prueba una regla NUEVA.** `cazadas.length >= 5` ya se
    * cumplía antes de que Q.0 y D.13 existieran: si mañana alguien rompe `sinGuardiaDeDobleClic()`,
    * el conteo sigue dando 5 y el control pasa en verde — el mismo defecto que esta compuerta
@@ -453,7 +507,7 @@ if (process.argv.includes('--self-test')) {
   const nuevasOk = ['Q.0', 'D.13'].every((id) => cazadas.some((r) => r.id === id))
     && !['Q.0', 'D.13'].some((id) => falsos.some((r) => r.id === id));
   console.log(`  Q.0 y D.13 cazadas en la mala / ausentes en la buena -> ${nuevasOk}`);
-  const ok = cazadas.length >= 5 && falsos.length === 0 && poblacionOk && tiposOk && nuevasOk;
+  const ok = cazadas.length >= 5 && falsos.length === 0 && poblacionOk && tiposOk && alojaOk && nuevasOk;
   console.log(ok ? '\n  ✔ la compuerta ve el rojo, no inventa, y no llama NUEVA a lo que nunca sello' : '\n  ✖ CONTROL fallido');
   process.exit(ok ? 0 : 1);
 }

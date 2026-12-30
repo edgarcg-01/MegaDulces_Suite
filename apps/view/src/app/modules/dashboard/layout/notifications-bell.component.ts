@@ -128,15 +128,16 @@ const FINANCE_NOTIF_ENABLED = false;
           }
 
           <!-- [CAU.1.6] Un cobro que la Suite registró en Kepler y Kepler no timbró en 48 h: un cobro sin CFDI que hay que
-               cancelar en Kepler. Sólo aparece cuando hay alguno (o cuando no se pudo leer): casi siempre es cero. -->
+               cancelar en Kepler. Sólo aparece cuando hay alguno (o cuando no se pudo leer): casi siempre es cero.
+               [CAU.8.6] Lleva a Crédito › Cobros de clientes, que dejó de ser una vista de Bancos. -->
           @if (stActivo() && ((stN() ?? 0) > 0 || stFallo())) {
             <div class="px-2 py-2 border-b border-divider">
-              <a routerLink="/finanzas/bancos" [queryParams]="{ view: 'cobros' }" (click)="close()"
+              <a routerLink="/finanzas/credito/cobros-clientes" (click)="close()"
                  class="flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-surface-hover text-left transition-colors">
                 <i class="pi pi-exclamation-triangle text-base" style="color: var(--bad-fg)" aria-hidden="true"></i>
                 <span class="flex-1 min-w-0">
                   <span class="block text-sm text-content-main">{{ stN() === null ? 'Cobros sin timbre: sin medir' : stN() + ' cobro(s) de clientes sin timbre' }}</span>
-                  <span class="block text-xs text-content-muted">Bancos · cancélalos en Kepler y regístralos a mano</span>
+                  <span class="block text-xs text-content-muted">Crédito · cancélalos en Kepler y regístralos a mano</span>
                 </span>
                 <i class="pi pi-angle-right text-content-muted" aria-hidden="true"></i>
               </a>

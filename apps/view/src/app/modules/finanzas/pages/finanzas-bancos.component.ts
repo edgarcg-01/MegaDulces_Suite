@@ -26,7 +26,7 @@ import { BancosSocketService, BancosEvent, FinanceJobEvent, JobAccepted } from '
 import { FinanceJobsClient } from '../finance-jobs.client';
 import { AuthService } from '../../../core/services/auth.service';
 import {
-  BankView as View, WORK_VIEWS, VIEW_GRUPOS, numeroDePestana, type NumeroDePestana, periodoDelArchivo,
+  BankView as View, WORK_VIEWS, VIEW_GRUPOS, VISTAS_MUDADAS, numeroDePestana, type NumeroDePestana, periodoDelArchivo,
   GROUP_LABELS, GROUP_ORDER,
 } from './bancos/bancos-shared';
 import { BancosConcentradoComponent } from './bancos/bancos-concentrado.component';
@@ -45,7 +45,6 @@ import { BancosComisionesComponent } from './bancos/bancos-comisiones.component'
 import { BancosTraspasosComponent } from './bancos/bancos-traspasos.component';
 import { BancosTerminalComponent } from './bancos/bancos-terminal.component';
 import { BancosEfectivoComponent } from './bancos/bancos-efectivo.component';
-import { BancosCobrosClientesComponent } from './bancos/bancos-cobros-clientes.component';
 import { BancosTarjetaComponent } from './bancos/bancos-tarjeta.component';
 import { rangoDelPeriodo, trabajoDeLaPestana } from './bancos/bancos-terminal';
 import { CobrosTerminalKeplerApi } from '../cobros-terminal-kepler.service';
@@ -105,7 +104,7 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
 @Component({
   selector: 'app-finanzas-bancos',
   standalone: true,
-  imports: [DatePipe, FormsModule, ButtonModule, MenuModule, TableModule, ToastModule, SelectModule, CheckboxModule, InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, LoadStateComponent, FreshnessPillComponent, ContextHelpComponent, BancosConcentradoComponent, BancosConciliacionComponent, BancosCuentasComponent, BancosIngresosComponent, BancosEstadoBancoComponent, BancosDescargasAvisoComponent, BancosCierreComponent, BancosMovimientosComponent, BancosAdminComponent, BancosFactorajeComponent, BancosThreeWayComponent, BancosComisionesComponent, BancosTraspasosComponent, BancosTerminalComponent, BancosEfectivoComponent, BancosCobrosClientesComponent, BancosTarjetaComponent, PageTabsComponent, SidePeekComponent, DecimalPipe, ConfirmDialogModule],
+  imports: [DatePipe, FormsModule, ButtonModule, MenuModule, TableModule, ToastModule, SelectModule, CheckboxModule, InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, LoadStateComponent, FreshnessPillComponent, ContextHelpComponent, BancosConcentradoComponent, BancosConciliacionComponent, BancosCuentasComponent, BancosIngresosComponent, BancosEstadoBancoComponent, BancosDescargasAvisoComponent, BancosCierreComponent, BancosMovimientosComponent, BancosAdminComponent, BancosFactorajeComponent, BancosThreeWayComponent, BancosComisionesComponent, BancosTraspasosComponent, BancosTerminalComponent, BancosEfectivoComponent, BancosTarjetaComponent, PageTabsComponent, SidePeekComponent, DecimalPipe, ConfirmDialogModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [MessageService, ConfirmationService],
   template: `
@@ -260,9 +259,6 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
       }
 
       <!-- ── COBROS DE CLIENTES: lo que la Suite registraría sola y lo que tecleó la persona (CAU.1.4, semana en sombra, sólo lee). ── -->
-      @if (view() === 'cobros') {
-        <bancos-cobros-clientes [periodo]="period()" />
-      }
 
       <!-- ── COMPRAS CON TARJETA: gasolina y casetas; lo completo se escribe solo, aquí lo que espera a una persona (CB.113). Carga sus propios datos. ── -->
       @if (view() === 'tarjeta') {
@@ -703,6 +699,15 @@ export class FinanzasBancosComponent implements OnInit {
     });
   }
 
+  /** `[CAU.8.6]` Si la dirección pide una vista que ya no vive en Bancos, va a su ruta y dice que sí. */
+  private irAVistaMudada(q: { get(k: string): string | null }): boolean {
+    const destino = VISTAS_MUDADAS[q.get('view') ?? ''];
+    if (!destino) return false;
+    const period = q.get('period');
+    void this.router.navigate([destino], { queryParams: period ? { period } : {}, replaceUrl: true });
+    return true;
+  }
+
   private isView(v: string | null): v is View {
     return !!v && (v === 'admin' || WORK_VIEWS.some((w) => w.key === v));
   }
@@ -713,6 +718,7 @@ export class FinanzasBancosComponent implements OnInit {
    */
   private watchUrl(): void {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => {
+      if (this.irAVistaMudada(q)) return;
       const v = q.get('view'), p = q.get('period');
       const view = this.isView(v) ? v : this.view();
       const period = p && this.periods().includes(p) ? p : this.period();
@@ -727,6 +733,8 @@ export class FinanzasBancosComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    // [CAU.8.6] Una vista que se mudó a su propia ruta: el enlace viejo lleva a la nueva, con su periodo, sin entrar a Bancos.
+    if (this.irAVistaMudada(this.route.snapshot.queryParamMap)) return;
     // WS realtime `/bancos`: refresca solo cuando el feed importa, el cron sincroniza
     // el Sheet, se corre la conciliación o entra/valida un comprobante (otro operador).
     this.sock.connect();

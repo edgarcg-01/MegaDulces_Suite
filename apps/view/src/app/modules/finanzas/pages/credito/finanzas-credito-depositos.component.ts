@@ -18,6 +18,7 @@ import { FreshnessPillComponent } from '../../../../shared/components/freshness-
 import { SidePeekComponent } from '../../../../shared/components/side-peek/side-peek.component';
 import { SegmentedComponent } from '../../../../shared/components/segmented/segmented.component';
 import { ContextHelpComponent } from '../../../../shared/context-help/context-help.component';
+import { MarcaKeplerComponent } from '../../../../shared/components/marca-kepler/marca-kepler.component';
 import { exportXlsx } from '../../../../shared/export/xlsx-export';
 import { motivoHttp } from '../../../almacen/shared/http-motivo';
 import { CreditoDepositosService } from '../../credito-depositos.service';
@@ -25,6 +26,7 @@ import {
   ETIQUETA_CLASE, aParametros, avisoDeCuenta, avisoDeInicio, avisosDeCuentas, avisosNoMedido, camposBuscables, deParametros,
   esProbable, etiquetaDe, explicacion, fechaCorta, fechaDeIso, filtrar, isoDeFecha, nombreDeCuenta, notaDeAbono, opcionesSucursal,
   pesos, plural, respuesta, resumir, subDeClase, sumar, tituloExport, universo, vacio, type FiltroClase,
+  keplerDeParametros, opcionesKepler, textoDuplicado, textoKepler, type FiltroKepler,
 } from './credito-depositos.shared';
 
 type Fila = DepositoCobro & { llave: string; sucursal_nombre: string; cuenta_txt: string; etiqueta: string };
@@ -48,7 +50,8 @@ const ESPERA_BUSQUEDA_MS = 250;
   selector: 'app-finanzas-credito-depositos',
   standalone: true,
   imports: [FormsModule, RouterLink, ButtonModule, TableModule, DatePickerModule, InputTextModule, IconFieldModule, InputIconModule,
-    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SidePeekComponent, SegmentedComponent, ContextHelpComponent],
+    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SidePeekComponent, SegmentedComponent, ContextHelpComponent,
+    MarcaKeplerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="surf-page">
@@ -100,6 +103,14 @@ const ESPERA_BUSQUEDA_MS = 250;
             </div>
           }
 
+          @if (keplerMedido()) {
+            <div class="cd-suc">
+              <span class="cd-suc-h">Quién lo escribió en Kepler; el número es cuántos da la lista</span>
+              <app-segmented [options]="opcionesKep()" [value]="kepler() === 'todos' ? '' : kepler()" (valueChange)="ponerKepler($event)"
+                             ariaLabel="Quién lo escribió en Kepler" />
+            </div>
+          }
+
           <app-metric-strip [items]="cifras()" [instant]="true" [selected]="clase()" (drill)="ponerClase($any($event))"
                             ariaLabel="Cobros por lo que dice el banco" />
 
@@ -110,7 +121,7 @@ const ESPERA_BUSQUEDA_MS = 250;
               @if (clase() !== 'todos') {
                 <button pButton type="button" class="p-button-text p-button-sm" (click)="verTodos()">Ver todos los cobros</button>
               }
-              @if (sucursal() || q().trim() || clase() !== 'falta_depositar') {
+              @if (sucursal() || q().trim() || clase() !== 'falta_depositar' || kepler() !== 'todos') {
                 <button pButton type="button" class="p-button-text p-button-sm" (click)="limpiar()">Quitar filtros</button>
               }
               <span class="cd-espacio"></span>
@@ -128,6 +139,7 @@ const ESPERA_BUSQUEDA_MS = 250;
                     <th scope="col" pSortableColumn="cliente_nombre">Cliente <p-sort-icon field="cliente_nombre" /></th>
                     <th scope="col" pSortableColumn="vendedor_nombre">Vendedor <p-sort-icon field="vendedor_nombre" /></th>
                     <th scope="col" pSortableColumn="folio">Folio del cobro <p-sort-icon field="folio" /></th>
+                    <th scope="col" pSortableColumn="escrito_por">En Kepler <p-sort-icon field="escrito_por" /></th>
                     <th scope="col" pSortableColumn="cuenta_txt">Cuenta <p-sort-icon field="cuenta_txt" /></th>
                     <th scope="col" class="comm-num" pSortableColumn="monto">Importe con impuestos <p-sort-icon field="monto" /></th>
                     @if (conColumnaClase()) {
@@ -142,6 +154,10 @@ const ESPERA_BUSQUEDA_MS = 250;
                     <td data-label="Cliente"><span class="cd-fuerte">{{ c.cliente_nombre ?? 'Sin nombre' }}</span><span class="cd-sub">{{ c.cliente_code ?? 'Sin clave' }}</span></td>
                     <td data-label="Vendedor">{{ vendedorDe(c) }}</td>
                     <td class="cd-mono" data-label="Folio del cobro">{{ c.folio }}</td>
+                    <td data-label="En Kepler">
+                      @if (c.escrito_por) { <app-marca-kepler [quien]="c.escrito_por" /> } @else { <span class="cd-sub">Sin dato</span> }
+                      @if (c.duplica_a) { <span class="cd-dup"><i class="pi pi-clone" aria-hidden="true"></i> Podría repetir el {{ c.duplica_a }}</span> }
+                    </td>
                     <td data-label="Cuenta">{{ c.cuenta_txt }}</td>
                     <td class="comm-num" data-label="Importe con impuestos">{{ pesos(c.monto) }}</td>
                     @if (conColumnaClase()) {
@@ -153,7 +169,7 @@ const ESPERA_BUSQUEDA_MS = 250;
                 </ng-template>
                 <ng-template #footer>
                   <tr class="cd-total">
-                    <td colspan="6">{{ rotuloTotal() }}</td>
+                    <td colspan="7">{{ rotuloTotal() }}</td>
                     <td class="comm-num" data-label="Importe con impuestos">{{ pesos(totalVisible().monto) }}</td>
                     @if (conColumnaClase()) { <td></td> }
                   </tr>
@@ -171,6 +187,7 @@ const ESPERA_BUSQUEDA_MS = 250;
         @if (sel(); as c) {
           <dl class="cd-ficha">
             <dt>¿En el banco?</dt><dd>{{ c.etiqueta }}</dd>
+            <dt>En Kepler</dt><dd>@if (c.escrito_por) { <app-marca-kepler [quien]="c.escrito_por" [folio]="c.folio" /> } @else { Sin dato }</dd>
             <dt>Importe</dt><dd>{{ pesos(c.monto) }} con impuestos</dd>
             <dt>Fecha del pago</dt><dd>{{ fecha(c.fecha) }} · hace {{ plural(c.dias, 'día', 'días') }}@if (c.antes_del_rango) { <span class="cd-antes">antes del periodo</span> }</dd>
             <dt>Fecha del documento</dt><dd>{{ fecha(c.fecha_documento) }}</dd>
@@ -179,6 +196,7 @@ const ESPERA_BUSQUEDA_MS = 250;
             <dt>Vendedor</dt><dd>{{ vendedorDe(c) }}</dd>
             <dt>Cuenta</dt><dd>{{ c.cuenta_txt }}@if (c.libro_hasta) { <span class="cd-sub">estado de cuenta hasta el {{ fecha(c.libro_hasta) }}</span> }</dd>
           </dl>
+          @if (duplicado(c); as d) { <p class="cd-dup-ficha"><i class="pi pi-clone" aria-hidden="true"></i> {{ d }}</p> }
           <p class="cd-porque">{{ porque(c) }}</p>
           @if (c.posibles.length) {
             <h3 class="cd-h3">Depósitos del mismo importe sin ligar</h3>
@@ -245,6 +263,9 @@ const ESPERA_BUSQUEDA_MS = 250;
     .cd-mono { font-variant-numeric: tabular-nums; }
     .cd-clase { display: inline-flex; gap: var(--sp-1); align-items: center; white-space: nowrap; color: var(--text-main); }
     .cd-total td { font-weight: 600; color: var(--text-main); }
+    .cd-dup { display: flex; gap: var(--sp-1); align-items: baseline; margin-top: var(--sp-1); font-size: var(--fs-xs); font-weight: 500; color: var(--bad-soft-fg); }
+    .cd-dup-ficha { display: flex; gap: var(--sp-2); align-items: baseline; margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3);
+      border: 1px solid var(--bad-border); border-radius: var(--r-md); background: var(--bad-soft-bg); color: var(--bad-soft-fg); font-size: var(--fs-sm); }
     .cd-vacio { display: flex; gap: var(--sp-2); align-items: center; color: var(--text-muted); font-size: var(--fs-sm); }
     .cd-ficha { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-2) var(--sp-4); margin: 0 0 var(--sp-4); font-size: var(--fs-sm); }
     .cd-ficha dt { color: var(--text-muted); }
@@ -289,6 +310,8 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
   readonly rangoSel = signal<Date[] | null>(null);
   readonly clase = signal<FiltroClase>('falta_depositar');
   readonly sucursal = signal<string | null>(null);
+  /** `[CAU.8.6]` Quién escribió el cobro en Kepler; acota toda la pantalla, igual que la sucursal. */
+  readonly kepler = signal<FiltroKepler>('todos');
   readonly q = signal('');
   /** Lo que está tecleado en el buscador; `q` lo toma 250 ms después de la última tecla. */
   readonly qTxt = signal('');
@@ -307,9 +330,13 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
     return c === 'todos' ? 'Sucursal; el número es cuántos cobros tiene' : `Sucursal; el número es cuántos tiene en «${ETIQUETA_CLASE[c]}»`;
   });
   /** Lo que se ve con la sucursal elegida, de todas las clases: de aquí salen la respuesta y la tira (hallazgo 2). */
-  readonly deLaSucursal = computed(() => filtrar(this.cobros(), { clase: 'todos', sucursal: this.sucursal() }));
+  readonly deLaSucursal = computed(() => filtrar(this.cobros(), { clase: 'todos', sucursal: this.sucursal(), kepler: this.kepler() }));
   readonly resumen = computed(() => resumir(this.deLaSucursal()));
-  readonly filtrados = computed(() => filtrar(this.cobros(), { clase: this.clase(), sucursal: this.sucursal() }));
+  readonly filtrados = computed(() => filtrar(this.cobros(), { clase: this.clase(), sucursal: this.sucursal(), kepler: this.kepler() }));
+  /** El filtro de Kepler sólo se ofrece si la bitácora se leyó: sin ella, «a mano» sería una suposición. */
+  readonly keplerMedido = computed(() => { const r = this.resp(); return !!r && !r.no_medido.includes('escritos'); });
+  /** Cada opción cuenta sobre la lista de la clase y la sucursal elegidas: es el número que la lista va a mostrar. */
+  readonly opcionesKep = computed(() => opcionesKepler(filtrar(this.cobros(), { clase: this.clase(), sucursal: this.sucursal() })));
   readonly visibles = computed(() => filtrarPorBusqueda(this.filtrados(), this.q(), camposBuscables));
   readonly totalVisible = computed(() => sumar(this.visibles()));
   readonly paginada = computed(() => this.visibles().length > FILAS);
@@ -330,7 +357,7 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
   });
   readonly universoTxt = computed(() => {
     const r = this.resp();
-    return r ? universo(r, this.sucursal()) : '';
+    return r ? universo(r, this.sucursal(), this.kepler()) : '';
   });
   readonly inicioMovido = computed(() => {
     const r = this.resp();
@@ -367,7 +394,8 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
     const c = this.clase();
     const suc = this.sucursal();
     const base = c === 'todos' ? 'Todos los cobros' : ETIQUETA_CLASE[c];
-    return suc ? `${base} · ${warehouseName(suc)}` : base;
+    const k = this.kepler() === 'suite' ? ' · los escribió la Suite' : this.kepler() === 'mano' ? ' · capturados a mano' : '';
+    return (suc ? `${base} · ${warehouseName(suc)}` : base) + k;
   });
 
   readonly cuentaTxt = computed(() => {
@@ -386,6 +414,7 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
     this.sucursal.set(p.sucursal);
     this.q.set(p.q);
     this.qTxt.set(p.q);
+    this.kepler.set(keplerDeParametros(this.route.snapshot.queryParamMap));
     if (p.desde || p.hasta) this.rangoSel.set([fechaDeIso(p.desde ?? p.hasta), fechaDeIso(p.hasta)].filter((x): x is Date => !!x));
     this.destroyRef.onDestroy(() => { this.carga?.unsubscribe(); if (this.esperaQ) clearTimeout(this.esperaQ); });
     this.cargar();
@@ -417,6 +446,11 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
     this.guardarEnDireccion();
   }
 
+  ponerKepler(k: string): void {
+    this.kepler.set(k === 'suite' || k === 'mano' ? k : 'todos');
+    this.guardarEnDireccion();
+  }
+
   ponerSucursal(s: string): void {
     this.sucursal.set(s || null);
     this.guardarEnDireccion();
@@ -440,6 +474,7 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
   limpiar(): void {
     this.clase.set('falta_depositar');
     this.sucursal.set(null);
+    this.kepler.set('todos');
     this.ponerQ('');
   }
 
@@ -496,10 +531,11 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
   protected aviso(c: DepositosRespuesta['cuentas_sin_descarga'][number]): string {
     return avisoDeCuenta(c, nombreDeCuenta(c.cuenta_bancos, this.cobros()), this.resp()?.hoy ?? '');
   }
+  protected duplicado(c: DepositoCobro): string | null { return textoDuplicado(c); }
   protected porque(c: DepositoCobro): string { return explicacion(c, this.resp()?.hoy ?? ''); }
 
   private guardarEnDireccion(): void {
-    const p = new URLSearchParams(aParametros({ desde: this.desde(), hasta: this.hasta(), clase: this.clase(), sucursal: this.sucursal(), q: this.q() }));
+    const p = new URLSearchParams(aParametros({ desde: this.desde(), hasta: this.hasta(), clase: this.clase(), sucursal: this.sucursal(), q: this.q(), kepler: this.kepler() }));
     this.location.replaceState(this.location.path().split('?')[0], p.toString());
   }
 
@@ -532,6 +568,8 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
         { header: 'Clave del cliente', get: (c: Fila) => c.cliente_code ?? '' },
         { header: 'Vendedor', get: (c: Fila) => (r.no_medido.includes('vendedores') ? 'Sin dato' : c.vendedor_nombre ?? '') },
         { header: 'Folio del cobro', get: (c: Fila) => c.folio },
+        { header: 'En Kepler', get: (c: Fila) => textoKepler(c) },
+        { header: 'Podría repetir el cobro', get: (c: Fila) => c.duplica_a ?? '' },
         { header: 'Cuenta', get: (c: Fila) => c.cuenta_txt },
         { header: 'Estado de cuenta hasta', get: (c: Fila) => c.libro_hasta ?? '', type: 'date' },
         { header: 'Importe con impuestos', get: (c: Fila) => Number(c.monto), type: 'money', total: true },

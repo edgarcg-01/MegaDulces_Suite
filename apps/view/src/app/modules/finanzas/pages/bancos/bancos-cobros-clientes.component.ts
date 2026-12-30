@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { CurrencyPipe } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { TableModule } from 'primeng/table';
@@ -10,7 +10,7 @@ import { InputIconModule } from 'primeng/inputicon';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ConfirmationService } from 'primeng/api';
-import type { CobroClienteDto, CobroSinTimbreDto, CobrosClientesDto } from '@megadulces/contracts';
+import type { CobroClienteDto, CobroEscritoPorSuiteDto, CobroSinTimbreDto, CobrosClientesDto } from '@megadulces/contracts';
 
 import { AuthService } from '../../../../core/services/auth.service';
 import { Permission } from '../../../../core/constants/permissions';
@@ -21,11 +21,14 @@ import { SidePeekComponent } from '../../../../shared/components/side-peek/side-
 import { SegmentedComponent } from '../../../../shared/components/segmented/segmented.component';
 import { ContextHelpComponent } from '../../../../shared/context-help/context-help.component';
 import { CobrosClientesApi } from '../../cobros-clientes.service';
+import { CarteraEscritasSuiteComponent } from '../../components/cartera-escritas-suite.component';
+import { DIAS_DEL_CONTROL } from '../../components/cartera-escritas-suite';
+import { MarcaKeplerComponent } from '../../../../shared/components/marca-kepler/marca-kepler.component';
 import { rangoDelPeriodo } from './bancos-terminal';
 import {
   MOTIVO, SIN_TIMBRE_QUE_HACER, alcanceEnPalabras, bloqueoEnPalabras, cifras, clienteEnPalabras, confirmacionEnPalabras, conResultado, errorDeRegistro,
-  diaCorto, filas, formaDePago, noCoinciden, porEnPalabras,
-  respuesta, resultadoEnPalabras, sinReferenciaEnPalabras, sinTimbreEnPalabras, sucursal, testigoEnPalabras, vistaPorDefecto, type VistaCobros,
+  diaCorto, filas, formaDePago, noCoinciden, porEnPalabras, quienEnKepler,
+  respuesta, resultadoEnPalabras, sinReferenciaEnPalabras, sinTimbreEnPalabras, sinTimbreFueraDelControl, sucursal, testigoEnPalabras, vistaPorDefecto, type VistaCobros,
 } from './bancos-cobros-clientes';
 import { dmy } from './bancos-shared';
 import { BANCOS_STYLES } from './bancos.styles';
@@ -44,7 +47,7 @@ import { BANCOS_STYLES } from './bancos.styles';
   selector: 'bancos-cobros-clientes',
   standalone: true,
   imports: [CurrencyPipe, RouterLink, FormsModule, TableModule, InputTextModule, IconFieldModule, InputIconModule, ButtonModule, ConfirmDialogModule, LoadStateComponent,
-    FreshnessPillComponent, MetricStripComponent, SidePeekComponent, SegmentedComponent, ContextHelpComponent],
+    FreshnessPillComponent, MetricStripComponent, SidePeekComponent, SegmentedComponent, ContextHelpComponent, CarteraEscritasSuiteComponent, MarcaKeplerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-load-state [loading]="loading()" [error]="error()" (retry)="cargar()"
@@ -52,8 +55,10 @@ import { BANCOS_STYLES } from './bancos.styles';
                     emptyTitle="El banco no muestra depósitos en este periodo"
                     emptyHint="Salen de la descarga del banco: si falta un mes de alguna cuenta, súbelo en Estados de cuenta.">
       @if (data(); as d) {
-        <section class="cc-head" aria-labelledby="cc-titulo">
-          <h3 id="cc-titulo" class="cc-q">Cobros de clientes <app-context-help topic="bancos_cobros_clientes" /></h3>
+        <section class="cc-head" [attr.aria-labelledby]="conTitulo() ? 'cc-titulo' : null" [attr.aria-label]="conTitulo() ? null : 'Lectura del mes'">
+          @if (conTitulo()) {
+            <h3 id="cc-titulo" class="cc-q">Cobros de clientes <app-context-help topic="bancos_cobros_clientes" /></h3>
+          }
           <p class="cc-primary">{{ lectura() }}</p>
           <p class="cc-secondary muted">
             {{ alcance() }}
@@ -63,12 +68,18 @@ import { BANCOS_STYLES } from './bancos.styles';
           @if (sinRef()) { <p class="cc-secondary muted">{{ sinRef() }}</p> }
         </section>
 
-        @if (d.sin_timbre.length) {
+        <!-- [CAU.8.6] El control de lo que la Suite escribió en Kepler, en el módulo de los cobros (versión 5): lo mismo
+             que Cartera, con sus duplicados y cancelados, para que nadie capture otra vez lo que ya está. -->
+        <app-cartera-escritas-suite (abrir)="abrirEscrita($event)" />
+
+        <!-- Los sin timbre ya salen en el control de arriba, que mira 30 días; aquí sólo los que se le escapan por viejos. -->
+        @if (sinTimbreViejos(d); as viejos) {
+          @if (viejos.length) {
           <section class="cc-mal" aria-labelledby="cc-st-t">
-            <h4 id="cc-st-t" class="fb-card-title">Registrados sin timbre <span class="muted">· {{ d.sin_timbre.length }}</span></h4>
-            <p class="cc-nota">{{ queHacer }} No dependen del periodo: salen aquí hasta que Kepler los cancele.</p>
+            <h4 id="cc-st-t" class="fb-card-title">Sin timbre desde hace más de {{ diasControl - 1 }} días <span class="muted">· {{ viejos.length }}</span></h4>
+            <p class="cc-nota">{{ queHacer }} Ya no salen en el control de arriba; siguen aquí hasta que Kepler los cancele.</p>
             <ul class="cc-lista">
-              @for (s of d.sin_timbre; track s.renglon_banco) {
+              @for (s of viejos; track s.renglon_banco) {
                 <li class="cc-item">
                   <span class="cc-item-c">{{ s.cliente_nombre || 'Cliente ' + s.cliente }} <span class="muted">· {{ suc(s.sucursal) }}</span></span>
                   <span class="cc-item-d mono">Cobro {{ s.folio }}</span>
@@ -78,6 +89,7 @@ import { BANCOS_STYLES } from './bancos.styles';
               }
             </ul>
           </section>
+          }
         }
 
         @if (distintos().length) {
@@ -121,7 +133,7 @@ import { BANCOS_STYLES } from './bancos.styles';
                     <th>Cliente</th><th class="comm-num col-w8">Importe con impuestos</th><th class="col-w8">Factura</th>
                     <th class="col-w8">Pago</th><th>En Kepler</th>
                   } @else {
-                    <th class="comm-num col-w8">Importe con impuestos</th><th>Por qué va a mano</th><th>Cliente que se leyó</th>
+                    <th class="comm-num col-w8">Importe con impuestos</th><th>Por qué va a mano</th><th>Cliente que se leyó</th><th>En Kepler</th>
                   }
                 </tr>
               </ng-template>
@@ -134,9 +146,12 @@ import { BANCOS_STYLES } from './bancos.styles';
                     <td data-label="Importe con impuestos" class="comm-num">{{ x.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                     <td data-label="Factura" class="mono">{{ x.factura?.folio }}</td>
                     <td data-label="Pago">{{ forma(x.forma_pago) }}</td>
-                    <td data-label="En Kepler" class="cc-estado" [attr.data-tono]="testigo(x).tono">
-                      <i class="pi" aria-hidden="true" [class.pi-check-circle]="testigo(x).tono === 'ok'" [class.pi-exclamation-triangle]="testigo(x).tono === 'bad'"
-                         [class.pi-clock]="testigo(x).tono === 'muted'"></i> {{ testigo(x).texto }}
+                    <td data-label="En Kepler">
+                      @let q = quien(x);
+                      <app-marca-kepler [quien]="q.quien" [folio]="q.folio" />
+                      @if (testigo(x).tono === 'bad') {
+                        <div class="cc-estado" data-tono="bad"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ testigo(x).texto }}</div>
+                      }
                     </td>
                   } @else {
                     <td data-label="Importe con impuestos" class="comm-num">{{ x.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
@@ -146,11 +161,15 @@ import { BANCOS_STYLES } from './bancos.styles';
                       } @else { {{ motivo(x) }} }
                     </td>
                     <td data-label="Cliente que se leyó">{{ cuentas(x) }}</td>
+                    <td data-label="En Kepler">
+                      @let q = quien(x);
+                      <app-marca-kepler [quien]="q.quien" [folio]="q.folio" />
+                    </td>
                   }
                 </tr>
               </ng-template>
               <ng-template #emptymessage>
-                <tr><td [attr.colspan]="vista() === 'lista' ? 6 : 4"><div class="surf-empty"><p>{{ vacio() }}</p></div></td></tr>
+                <tr><td [attr.colspan]="vista() === 'lista' ? 6 : 5"><div class="surf-empty"><p>{{ vacio() }}</p></div></td></tr>
               </ng-template>
             </p-table>
           </div>
@@ -244,9 +263,12 @@ export class BancosCobrosClientesComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);
   private readonly confirm = inject(ConfirmationService);
+  private readonly router = inject(Router);
 
   /** El periodo de Bancos, `YYYY-MM`. */
   readonly periodo = input<string>('');
+  /** `[CAU.8.6]` `false` cuando la aloja la página de Crédito, que ya lleva el título y la ayuda en su encabezado. */
+  readonly conTitulo = input(true);
 
   readonly data = signal<CobrosClientesDto | null>(null);
   readonly loading = signal(false);
@@ -308,6 +330,18 @@ export class BancosCobrosClientesComponent {
 
   ver(x: CobroClienteDto): void { this.sel.set(x); }
 
+  quien(x: CobroClienteDto): ReturnType<typeof quienEnKepler> { return quienEnKepler(x); }
+
+  /**
+   * `[CAU.8.6]` Un renglón del control abre su depósito aquí si está en el periodo; si no, la cartera del cliente,
+   * igual que el enlace del panel.
+   */
+  abrirEscrita(e: CobroEscritoPorSuiteDto): void {
+    const x = this.data()?.renglones.find((r) => r.renglon_banco === e.renglon_banco);
+    if (x) { this.ver(x); return; }
+    void this.router.navigate(['/finanzas/cartera'], { queryParams: { suc: e.sucursal, cliente: e.cliente } });
+  }
+
   /** `[CAU.1.3]` Una confirmación de una línea: Kepler timbra, y eso no se deshace desde aquí. */
   pedirRegistro(x: CobroClienteDto): void {
     if (!x.registrable || this.registrandoEn()) return;
@@ -364,6 +398,8 @@ export class BancosCobrosClientesComponent {
   /** `[CAU.1.6]` */
   readonly queHacer = SIN_TIMBRE_QUE_HACER;
   sinTimbre(s: CobroSinTimbreDto): string { return sinTimbreEnPalabras(s); }
+  readonly diasControl = DIAS_DEL_CONTROL;
+  sinTimbreViejos(d: CobrosClientesDto): CobroSinTimbreDto[] { return sinTimbreFueraDelControl(d.sin_timbre); }
   motivo(x: CobroClienteDto): string { return x.motivo ? MOTIVO[x.motivo] : '—'; }
   cuentas(x: CobroClienteDto): string {
     return x.cuentas.map((c) => `${c.nombre ?? 'Cliente ' + c.cliente} · ${sucursal(c.sucursal)}`).join('; ');

@@ -878,6 +878,11 @@ export class LayoutComponent implements OnInit, OnDestroy {
         // `[CAU.8.3]` Qué cobro de crédito ya está en el banco (Crédito, Tesorería, Dirección; D23).
         { label: 'Depósitos', icon: 'pi pi-inbox', route: '/finanzas/credito/depositos',
           permission: Permission.FINANCE_CREDITO_DEPOSITOS_VER },
+        // `[CAU.8.6]` Los cobros de clientes que la Suite escribe en Kepler y los que faltan (versión 5: vivía sólo dentro de
+        // Bancos). En el menú, para quien registra o atiende los sin timbre; la ruta pide la llave de sus datos.
+        { label: 'Cobros de clientes', icon: 'pi pi-users', route: '/finanzas/credito/cobros-clientes',
+          permission: Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR,
+          anyOf: [Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR, Permission.FINANCE_BANK_COBRO_CLIENTE_SIN_TIMBRE] },
         // `[CSU.51]` De quién es cada depósito del banco: Crédito y Cobranza, las sucursales y Tesorería, cada quien su
         // lista. Va aquí aunque quien ve Bancos también la tenga como pestaña de «Bancos y conciliación»: Crédito tiene la
         // llave de Bancos y busca sus depósitos en Ingresos (Francisco, 2026-12-29). A quien no ve Bancos, esa área lo
