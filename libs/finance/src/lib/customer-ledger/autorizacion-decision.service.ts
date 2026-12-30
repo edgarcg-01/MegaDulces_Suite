@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
-import { MOTIVO_MAX, PARAMETROS_PROPUESTOS } from '@megadulces/contracts';
+import { MOTIVO_MAX, PARAMETROS_PROPUESTOS, motivoDeAutorizacion, riesgoAlto } from '@megadulces/contracts';
 import type {
   AccionDecisionPedido,
   DecisionPedidoBody,
@@ -73,9 +73,24 @@ export function validarDecision(sucursal: string, serie: string | number, folio:
   const accion = body?.accion as AccionDecisionPedido;
   if (!ACCIONES.includes(accion)) throw new BadRequestException(`acción inválida: ${String(body?.accion)}`);
   const motivo = String(body?.motivo ?? '').trim();
-  if (!motivo) throw new BadRequestException('Escribe el motivo: queda registrado con tu nombre.');
+  // [CAU.8.4] D25: autorizar no pide motivo (el servidor arma las razones); el riesgo alto se revisa con el pedido leído.
+  if (!motivo && accion !== 'autorizar') throw new BadRequestException('Escribe el motivo: queda registrado con tu nombre.');
   if (motivo.length > MOTIVO_MAX) throw new BadRequestException(`El motivo pasa de ${MOTIVO_MAX} caracteres.`);
   return { sucursal: s, serie: n, folio: f, accion, motivo };
+}
+
+/**
+ * `[CAU.8.4]` El motivo que queda al autorizar una persona (D25), y el candado del riesgo alto (D-H3, que reemplaza a
+ * D27): con más de 120 días de vencido, sin motivo escrito no se autoriza. Si la persona escribió algo, eso se guarda
+ * tal cual; si no, se guardan las razones de la regla en palabras. Las razones van siempre, además, en la foto de la
+ * regla (`regla`). Puro: se prueba sin base.
+ */
+export function motivoAlAutorizar(p: Pick<PedidoPorAutorizar, 'resultado'>, nota: string): string {
+  const riesgo = riesgoAlto(p.resultado);
+  if (riesgo.length && !nota.trim()) {
+    throw new BadRequestException(`Riesgo alto (${riesgo.join('; ')}): escribe el motivo para autorizar.`);
+  }
+  return nota.trim() || motivoDeAutorizacion(p.resultado);
 }
 
 /** Lo que vio la regla al decidir: va a la bitácora (`regla`), para poder explicar la decisión después. */
@@ -161,7 +176,7 @@ export class AutorizacionDecisionService {
       }
       await trx.raw(VENCER_PENDIENTES, [d.sucursal, d.serie, d.folio, PENDIENTE_VENCIDA_MIN]);
 
-      let cliente: string; let importe: number; let regla: Record<string, unknown>;
+      let cliente: string; let importe: number; let regla: Record<string, unknown>; let motivo = d.motivo;
       if (d.accion === 'regresar') {
         const a = (await trx.raw(ULTIMA_AUTORIZACION, [d.sucursal, d.serie, d.folio])).rows[0];
         if (!a) throw new ConflictException('La Suite sólo regresa un pedido que ella autorizó y que no se ha regresado.');
@@ -170,10 +185,11 @@ export class AutorizacionDecisionService {
         const v = await this.pedidoEnBandeja(trx, tenantId, d);
         if (!v) throw new NotFoundException('El pedido ya no espera autorización: en Kepler no está CREADO (o se canceló).');
         cliente = v.p.cliente; importe = v.p.importe; regla = fotoDeLaRegla(v.p, v.data_as_of);
+        if (d.accion === 'autorizar') motivo = motivoAlAutorizar(v.p, d.motivo);
       }
       try {
         const r = await trx.raw(INSERTAR_DECISION, [
-          d.sucursal, d.serie, d.folio, cliente, importe, d.accion, false, d.motivo, JSON.stringify(regla),
+          d.sucursal, d.serie, d.folio, cliente, importe, d.accion, false, motivo, JSON.stringify(regla),
           escribe ? 'pendiente' : 'registrado', usuario, usuario,
         ]);
         return String(r.rows[0].id);

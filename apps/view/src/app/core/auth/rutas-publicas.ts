@@ -23,7 +23,8 @@
  */
 // `[MCP.36]` 'pedido': el pedido desde el QR de su etiqueta, en el celular de quien sea (la autoridad es la firma).
 // `[PDV.VAL]` R1d 'factura': el cliente pide la factura desde el QR de su ticket (la autoridad es el código del papel).
-export const RUTAS_PUBLICAS: readonly string[] = ['firmar', 'captura', 'empleo', 'deposito', 'mi-semana', 'pedido', 'factura'];
+// `[CAH.1.6]` 'mi-caja-de-ahorro': el socio ve su estado de cuenta con su liga (la autoridad es el token; sólo lectura).
+export const RUTAS_PUBLICAS: readonly string[] = ['firmar', 'captura', 'empleo', 'deposito', 'mi-semana', 'pedido', 'factura', 'mi-caja-de-ahorro'];
 
 /**
  * ¿Esta URL es una pantalla pública? Acepta lo que venga: con query, con hash o con el outlet del

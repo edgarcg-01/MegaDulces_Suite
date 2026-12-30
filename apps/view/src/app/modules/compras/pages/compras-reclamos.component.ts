@@ -1,434 +1,357 @@
+import { DOCUMENT, DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { CommonModule } from '@angular/common';
-import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, type ParamMap } from '@angular/router';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
-import { TableModule } from 'primeng/table';
-import { TagModule } from 'primeng/tag';
-import { ToastModule } from 'primeng/toast';
-import { SelectModule } from 'primeng/select';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { DatePickerModule } from 'primeng/datepicker';
+import { IconFieldModule } from 'primeng/iconfield';
+import { InputIconModule } from 'primeng/inputicon';
 import { InputTextModule } from 'primeng/inputtext';
+import { RadioButtonModule } from 'primeng/radiobutton';
+import { SelectModule } from 'primeng/select';
+import { TableModule } from 'primeng/table';
 import { TextareaModule } from 'primeng/textarea';
-import { MessageService } from 'primeng/api';
-import { debounceTime, Subject } from 'rxjs';
-
-import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
-import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
-import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
-import { PermissionsService } from '../../../core/services/permissions.service';
-import { Permission } from '../../../core/constants/permissions';
-import { ComercialService } from '../../comercial/comercial.service';
+import { ToastModule } from 'primeng/toast';
+import { EMPTY, Subject, catchError, concatMap, debounceTime, expand, firstValueFrom, from, map, of, reduce, switchMap, toArray } from 'rxjs';
 import {
-  ReceivingClaimsService, ReceivingClaim, ReceivingClaimKpis, TransferOriginPending,
-} from '../receiving-claims.service';
+  TEXTO_DE_LA_DECISION, decisionesPara, estadoDeLaDecision, textoDeCumplido, warehouseName, type CerrarReclamoRequest, type DecisionDeReclamo,
+} from '@megadulces/contracts';
+
+import { Permission } from '../../../core/constants/permissions';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
+import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
+import { SegmentedComponent } from '../../../shared/components/segmented/segmented.component';
+import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
+import { exportXlsx, type XlsxCol } from '../../../shared/export/xlsx-export';
+import { motivoHttp, type ErrorHttpLike } from '../../almacen/shared/http-motivo';
+import { ComercialService } from '../../comercial/comercial.service';
 import { ORDEN_ENTRADA_TABS } from '../cadena-compra-tabs';
+import { fechaDeIso } from '../citas-proveedores';
+import { ReceivingClaim, ReceivingClaimKpis, ReceivingClaimsService, type ClaimsQuery } from '../receiving-claims.service';
+import {
+  TEXTO_DEL_TIPO, cantidadDelReclamo, cualesDelVale, decisionesAnteriores, delMismoVale, estaAbierto, reclamoEnLista, siguientePorDecidir, totalDeReclamos,
+  type ReclamoEnLista,
+} from '../reclamos-en-lista';
+import { isoDeFechaLocal } from '../vale-entrada-filtros';
+
+/** Qué parte de la bandeja se ve. Al entrar, lo que espera una decisión. */
+type Estado = 'open' | 'abiertos' | 'cerrados' | 'todos';
+const ESTADOS: ReadonlyArray<{ label: string; value: Estado }> = [
+  { label: 'Falta decidir', value: 'open' }, { label: 'Abiertos', value: 'abiertos' }, { label: 'Cerrados', value: 'cerrados' }, { label: 'Todos', value: 'todos' },
+];
+const POR_PAGINA = 200;
+/** Lo más que se trae a la pantalla (1,000 renglones). Si hay más, se dice; el reporte los lleva todos. */
+const PAGINAS = 5;
+/** Lo que la dirección guarda de los filtros. */
+const EN_LA_DIRECCION = ['status', 'kind', 'wh', 'search', 'supplier_id', 'responsible_kind', 'date_from', 'date_to'] as const;
+type Cierre = CerrarReclamoRequest['resolution'];
 
 /**
- * **WMS-REC.8 (ADR-053) — Reclamos de recepción.**
+ * Reclamos de recepción (WMS-REC.8, ADR-053): lo que no cuadró al recibir, y lo que Compras decide hacer.
  *
- * La bandeja donde muere el circuito que antes se evaporaba: el Andén detectaba el
- * faltante, lo pintaba, y al cerrar el vale no quedaba registro de que se reclamó, ni a
- * quién, ni si se resolvió.
- *
- * Superficie **Operations**: tabla densa + master-detail en `side-peek`, KPIs en
- * `MetricStrip` (ADR-033), cero hex crudo, `tabular-nums` en toda cifra, matriz de
- * estados vía `app-load-state` (vacío ≠ error de red) y estado de filtros en la URL.
- *
- * Dos responsables, una bandeja: al **proveedor** se le reclama y le pega en su fill
- * rate; a un **traspaso** se le reclama a la sucursal que embarcó y la merma es de la
- * casa. Lo que la pantalla NO hace es deducir cuál sucursal fue: muestra el nombre del
- * documento (un hecho) y pide que alguien capture el dueño (una decisión).
+ * `[PQ.112.19]` Desde el 2026-12-29 llega aquí solo lo que no cuadra con el vale al cerrar la recepción de una orden de compra
+ * (Edgar: «si no cuadra se pasa a compras para ver qué hacer: nota de crédito, devolución, etc.»). Un acto: decidir. La fila
+ * abre el panel, se escoge qué se hace y sigue el siguiente. Un reclamo cerrado no se reabre (ADR-053): por eso lo que cierra
+ * pregunta antes. La ve quien ve los hallazgos de Compras; decide sólo Compras.
  */
-
-type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
-
 @Component({
   selector: 'app-compras-reclamos',
   standalone: true,
   imports: [
-    CommonModule, FormsModule, ButtonModule, TableModule, TagModule, ToastModule,
-    SelectModule, InputTextModule, TextareaModule,
-    MetricStripComponent, SidePeekComponent, LoadStateComponent, SucursalPipe, PageTabsComponent,
+    DatePipe, FormsModule, ButtonModule, ConfirmDialogModule, DatePickerModule, IconFieldModule, InputIconModule, InputTextModule, RadioButtonModule,
+    SelectModule, TableModule, TextareaModule, ToastModule, LoadStateComponent, MetricStripComponent, PageTabsComponent, SegmentedComponent, SidePeekComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [MessageService],
+  providers: [MessageService, ConfirmationService],
   template: `
-    <div class="surf-page in rc-page">
-      <p-toast></p-toast>
+    <div class="surf-page in">
+      <!-- Abajo a la izquierda: arriba a la derecha taparía el título del producto que sigue. -->
+      <p-toast position="bottom-left" />
+      <p-confirmdialog [style]="{ maxWidth: '30rem' }" />
 
       <header class="surf-page-head">
-        <div class="surf-page-head-text">
-          <h1>Reclamos de recepción</h1>
-          <p class="surf-page-sub">
-            Lo que faltó, llegó dañado o llegó equivocado en un vale ya cerrado. A un
-            <strong>proveedor</strong> se le reclama y le pega en su fill rate; un
-            <strong>traspaso</strong> se le reclama a la sucursal que embarcó y la merma es de la casa.
-          </p>
+        <div class="surf-page-head-text"><h1>Reclamos de recepción</h1></div>
+        <div class="rc-acciones">
+          <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" [disabled]="cargando()" (click)="cargar()">
+            <span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Actualizar</span>
+          </button>
+          <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" [disabled]="!filas().length || exportando()" (click)="exportar()">
+            <span class="p-button-icon p-button-icon-left pi pi-file-excel" aria-hidden="true"></span><span class="p-button-label">Exportar reporte</span>
+          </button>
         </div>
-        <button pButton type="button" class="p-button-sm p-button-text" [disabled]="loading()"
-                (click)="reload()" aria-label="Actualizar la bandeja">
-          <span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span>
-          <span class="p-button-label">Actualizar</span>
-        </button>
       </header>
 
       <app-page-tabs [tabs]="apartadoTabs" />
 
-      <app-metric-strip [items]="kpiItems()" ariaLabel="Resumen de reclamos abiertos"></app-metric-strip>
-
-      @if (kpis()?.transfer_without_owner) {
-        <div class="rc-note" role="status">
-          <i class="pi pi-info-circle" aria-hidden="true"></i>
-          <span>
-            {{ kpis()!.transfer_without_owner | number }} reclamo(s) de traspaso sin dueño asignado.
-            El código <code>TI###</code> del ERP no dice qué sucursal embarcó
-            <span class="rc-none">(el mismo código aparece con nombres distintos)</span>, así que hay que capturarlo una vez.
-            @if (pendingOrigins().length) {
-              <button pButton type="button" class="p-button-sm p-button-text rc-note-btn" (click)="openFirstPending()">
-                <span class="p-button-label">Capturar {{ pendingOrigins()[0].code }}</span>
-              </button>
-            }
-          </span>
-        </div>
-      }
-
-      <div class="rc-filters">
-        <p-select [options]="statusOpts" [(ngModel)]="fStatus" (onChange)="onFilter()" optionLabel="label"
-                  optionValue="value" styleClass="rc-sel" appendTo="body" ariaLabel="Estado"></p-select>
-        <p-select [options]="respOpts" [(ngModel)]="fResp" (onChange)="onFilter()" optionLabel="label"
-                  optionValue="value" styleClass="rc-sel" appendTo="body" ariaLabel="Responsable"></p-select>
-        <p-select [options]="kindOpts" [(ngModel)]="fKind" (onChange)="onFilter()" optionLabel="label"
-                  optionValue="value" styleClass="rc-sel" appendTo="body" ariaLabel="Tipo de reclamo"></p-select>
-        @if (warehouseOpts().length > 1) {
-          <p-select [options]="warehouseOpts()" [(ngModel)]="fWh" (onChange)="onFilter()" optionLabel="label"
-                    optionValue="value" styleClass="rc-sel" appendTo="body" ariaLabel="Almacén que recibió"></p-select>
-        }
-        <span class="rc-search">
-          <i class="pi pi-search" aria-hidden="true"></i>
-          <input pInputText type="search" [(ngModel)]="fSearch" (ngModelChange)="search$.next($event)"
-                 placeholder="Vale, SKU, producto o responsable" aria-label="Buscar reclamos" />
-        </span>
-        @if (fSupplier) {
-          <p-tag [value]="'Proveedor: ' + (supplierName() || 'seleccionado')" severity="info" styleClass="rc-chip"></p-tag>
-          <button pButton type="button" class="p-button-sm p-button-text" (click)="clearSupplier()"
-                  aria-label="Quitar el filtro de proveedor">
-            <span class="p-button-icon p-button-icon-left pi pi-times" aria-hidden="true"></span>
-            <span class="p-button-label">Quitar</span>
-          </button>
-        }
-        <span class="rc-count">{{ total() | number }} reclamo(s)</span>
+      <div class="rc-arriba">
+        <app-segmented [options]="estados" [value]="estado()" (valueChange)="ponerEstado($event)" ariaLabel="Qué reclamos ver" />
+        <app-metric-strip [items]="cifras()" [instant]="true" density="compact" (drill)="ponerEstado($event)" ariaLabel="Lo que no cuadró al recibir" />
       </div>
 
-      <app-load-state [loading]="loading()" [error]="error()" [isEmpty]="!rows().length" [skeletonRows]="8"
-                      emptyIcon="pi-check-circle"
-                      [emptyTitle]="filtered() ? 'Ningún reclamo con estos filtros' : 'Sin reclamos'"
-                      [emptyHint]="filtered()
-                        ? 'Prueba con el estado en Todos, o limpia la búsqueda.'
-                        : 'Los reclamos se levantan solos al cerrar un vale con faltante, dañado o producto incorrecto en Entradas.'"
-                      [emptyCta]="filtered() ? 'Limpiar filtros' : null"
-                      emptyCtaIcon="pi pi-filter-slash"
-                      (retry)="reload()" (cta)="clearFilters()" class="dt-scope">
-        <!-- [UIM.8] dt-stack va en class: p-table de PrimeNG 22 no tiene styleClass y nunca apiló. Lo que queda en
-             styleClass sigue sin aplicarse (deuda de AUDITORIA, styleClass en p-table). -->
-        <p-table [value]="rows()" [scrollable]="true" scrollHeight="flex" class="dt-stack dt-aire" styleClass="p-datatable-sm rc-table"
-                 [rowHover]="true" dataKey="id" [tableStyle]="{ 'min-width': '62rem' }">
+      @if (puedeAsignar && sinOrigen(); as s) {
+        <p class="rc-aviso" role="status">
+          {{ s === 1 ? '1 reclamo de traspaso no dice' : s + ' reclamos de traspaso no dicen' }} qué sucursal lo envió.
+          @if (primeroSinOrigen(); as p) { <button type="button" class="rc-liga" (click)="abrir(p)">Asignar sucursal</button> }
+        </p>
+      }
+
+      <div class="rc-filtros">
+        @if (sucursales().length > 2) {
+          <div class="rc-campo"><label for="rc-suc">Sucursal</label>
+            <p-select inputId="rc-suc" [options]="sucursales()" optionLabel="label" optionValue="value" [ngModel]="sucursal()"
+                      (onChange)="sucursal.set($event.value ?? ''); filtrar()" appendTo="body" class="rc-sel" /></div>
+        }
+        <div class="rc-campo"><label for="rc-tipo">Qué pasó</label>
+          <p-select inputId="rc-tipo" [options]="tipos" optionLabel="label" optionValue="value" [ngModel]="tipo()"
+                    (onChange)="tipo.set($event.value ?? ''); filtrar()" appendTo="body" class="rc-sel" /></div>
+        <div class="rc-campo"><label for="rc-rango">Cierre de la recepción</label>
+          <p-datepicker inputId="rc-rango" selectionMode="range" [ngModel]="rango()" (ngModelChange)="cambiarRango($event)" (onClose)="alCerrarRango()"
+                        (onClear)="cambiarRango(null)" dateFormat="dd/mm/yy" [readonlyInput]="true" [showIcon]="true" iconAriaLabel="Abrir el calendario" [showClear]="true"
+                        appendTo="body" placeholder="Todas las fechas" class="rc-sel" /></div>
+        <div class="rc-campo rc-buscar"><label for="rc-q">Buscar</label>
+          <p-iconfield>
+            <p-inputicon><i class="pi pi-search" aria-hidden="true"></i></p-inputicon>
+            <input pInputText id="rc-q" type="search" autocomplete="off" enterkeyhint="search" class="rc-q" [ngModel]="busca()"
+                   (ngModelChange)="busca.set($event); teclea$.next()" placeholder="Vale, orden, producto o proveedor" />
+          </p-iconfield></div>
+        <span class="rc-cuantos" aria-live="polite">{{ cuantos() }}</span>
+      </div>
+      @if (proveedor() || deQuien()) {
+        <p class="rc-aviso">
+          {{ proveedor() ? 'Sólo de ' + (nombreDelProveedor() || 'un proveedor') : deQuien() === 'branch' ? 'Sólo traspasos' : 'Sólo proveedores' }}
+          <button type="button" class="rc-liga" (click)="quitarProveedor()">Ver todos</button>
+        </p>
+      }
+
+      <app-load-state [loading]="cargando() && !respuesta()" [error]="error()" [isEmpty]="!filas().length" [skeletonRows]="8" emptyIcon="pi-check-circle"
+                      [emptyTitle]="vacio().titulo" [emptyCta]="vacio().boton" [emptyCtaIcon]="hayFiltro() ? 'pi pi-filter-slash' : 'pi pi-arrow-right'"
+                      (retry)="cargar()" (cta)="hayFiltro() ? quitarFiltros() : ponerEstado('abiertos')" class="dt-scope">
+        <p-table [value]="filas()" [paginator]="filas().length > 50" [rows]="50" size="small" class="surf-table surf-table--sticky dt-stack" [rowHover]="true" dataKey="id" selectionMode="single"
+                 [selection]="sel()" (selectionChange)="abrir($event)">
           <ng-template #header>
             <tr>
-              <th class="rc-sticky">Vale</th>
-              <th class="rc-r" title="Días desde que se cerró el vale">Días</th>
-              <th>Estado</th>
-              <th>Tipo</th>
-              <th>SKU</th>
-              <th>Producto</th>
-              <th class="rc-r">Esperado</th>
-              <th class="rc-r">Llegó</th>
-              <th class="rc-r">Reclamado</th>
-              <th class="rc-r">Monto est.</th>
-              <th>Responsable</th>
-              <th>Recibió</th>
+              <th scope="col" pSortableColumn="folio">Vale <p-sort-icon field="folio" /></th>
+              <th scope="col" pSortableColumn="opened_at">Recepción <p-sort-icon field="opened_at" /></th>
+              <th scope="col" pSortableColumn="sucursal_t">Sucursal <p-sort-icon field="sucursal_t" /></th>
+              <th scope="col" pSortableColumn="proveedor_t">Proveedor <p-sort-icon field="proveedor_t" /></th>
+              <th scope="col" pSortableColumn="producto_t">Producto <p-sort-icon field="producto_t" /></th>
+              <th scope="col" class="ta-r comm-num" pSortableColumn="expected_qty">En el vale <p-sort-icon field="expected_qty" /></th>
+              <th scope="col" class="ta-r comm-num" pSortableColumn="received_qty">Llegó <p-sort-icon field="received_qty" /></th>
+              <th scope="col" pSortableColumn="diferencia_n">Diferencia <p-sort-icon field="diferencia_n" /></th>
+              <th scope="col" class="ta-r comm-num" pSortableColumn="amount">Importe con impuestos <p-sort-icon field="amount" /></th>
+              @if (estado() !== 'open') { <th scope="col" pSortableColumn="decision_t">Decisión <p-sort-icon field="decision_t" /></th> }
             </tr>
           </ng-template>
           <ng-template #body let-c>
-            <tr class="rc-row" [class.rc-row-sel]="sel()?.id === c.id" (click)="openPeek(c)"
-                tabindex="0" (keydown.enter)="openPeek(c)" [attr.aria-label]="'Reclamo del vale ' + c.folio">
-              <!-- [UIM.2] Apilado por campos: las 12 columnas son campos de UN reclamo. -->
-              <td class="rc-sticky rc-mono dt-id" role="cell">{{ c.folio }}</td>
-              <td class="rc-r dt-num" role="cell" data-label="Días" [class.rc-warn]="c.age_days >= 7 && esAbierto(c)"
-                  [class.rc-bad]="c.age_days >= 15 && esAbierto(c)">{{ c.age_days | number }}</td>
-              <td role="cell" data-label="Estado"><p-tag [value]="statusLabel(c.status)" [severity]="statusSev(c.status)"></p-tag></td>
-              <td role="cell" data-label="Tipo">
-                <span class="rc-kind"><i [class]="'pi ' + kindIcon(c.kind)" aria-hidden="true"></i>{{ kindLabel(c.kind) }}</span>
-              </td>
-              <td class="rc-mono" role="cell" data-label="SKU">{{ c.sku || '—' }}</td>
-              <td class="rc-name" role="cell" data-label="Producto">{{ c.product_name || '—' }}</td>
-              <td class="rc-r rc-muted dt-num" role="cell" data-label="Esperado">{{ c.expected_qty | number:'1.0-2' }}</td>
-              <td class="rc-r rc-muted dt-num" role="cell" data-label="Llegó">{{ c.received_qty | number:'1.0-2' }}</td>
-              <!-- [UIM.8] En UN elemento: apilada, la celda es flex y la unidad se repartía como columna aparte. -->
-              <td class="rc-r rc-strong dt-num" role="cell" data-label="Reclamado"><span>
-                @if (c.qty_claimed === null) {
-                  <span class="rc-todo" title="Falta capturar cuánto">capturar</span>
-                } @else {
-                  {{ c.qty_claimed | number:'1.0-2' }}<span class="rc-unit">{{ unidad(c) }}</span>
-                }
-              </span></td>
-              <td class="rc-r dt-num" role="cell" data-label="Monto est.">
-                @if (c.amount === null) { <span class="rc-none" title="El documento no trae costo de ese renglón">sin costo</span> }
-                @else { {{ money(c.amount) }} }
-              </td>
-              <td role="cell" data-label="Responsable">
-                <span class="rc-resp">
-                  <p-tag [value]="c.responsible_kind === 'supplier' ? 'Proveedor' : 'Traspaso'"
-                         [severity]="c.responsible_kind === 'supplier' ? 'info' : 'secondary'"></p-tag>
-                  <span class="rc-resp-name">{{ c.supplier_name || c.responsible_label || c.responsible_code || '—' }}</span>
-                </span>
-              </td>
-              <td class="rc-muted" role="cell" data-label="Recibió">{{ (c.warehouse_code | sucursal) || '—' }}</td>
+            <tr [pSelectableRow]="c" [attr.aria-label]="c.producto_t + ', vale ' + c.folio + ': ' + c.diferencia_t">
+              <td role="cell" class="dt-id num" data-label="Vale"><div class="rc-celda">{{ c.folio }}@if (c.oc_folio) { <span class="rc-sub">OC {{ c.oc_folio }}</span> }</div></td>
+              <td role="cell" class="num" data-label="Recepción"><div class="rc-celda rc-junto">{{ c.opened_at | date: 'dd/MM/yy' }}@if (abierto(c)) { <span class="rc-sub">{{ hace(c.age_days) }}</span> }</div></td>
+              <td role="cell" data-label="Sucursal">{{ c.sucursal_t }}</td>
+              <td role="cell" data-label="Proveedor">{{ c.proveedor_t }}</td>
+              <td role="cell" data-label="Producto"><div class="rc-celda">{{ c.producto_t }}@if (c.sku && c.product_name) { <span class="rc-sub num">{{ c.sku }}</span> }</div></td>
+              <td role="cell" class="ta-r comm-num" data-label="En el vale">{{ c.expected_qty ? cantidad(c.expected_qty, c.qty_unit) : 'No viene' }}</td>
+              <td role="cell" class="ta-r comm-num" data-label="Llegó">{{ cantidad(c.received_qty, c.qty_unit) }}</td>
+              <td role="cell" data-label="Diferencia"><div class="rc-celda"><span class="rc-fuerte">{{ c.diferencia_t }}</span>@if (c.entry_write_id && c.notes) { <span class="rc-sub">{{ c.notes }}</span> }</div></td>
+              <td role="cell" class="ta-r comm-num" data-label="Importe con impuestos"><div class="rc-celda">
+                @if (c.amount === null) { <span class="rc-sub">Sin costo</span> }
+                @else { {{ pesos(c.amount) }}@if (c.amount_source !== 'con_impuesto') { <span class="rc-sub">sin impuestos</span> } }</div></td>
+              @if (estado() !== 'open') { <td role="cell" data-label="Decisión">{{ c.decision_t }}</td> }
+            </tr>
+          </ng-template>
+          <ng-template #footer>
+            <tr class="rc-total">
+              <td role="cell" colspan="8"><span class="rc-fuerte">Total</span> <span class="rc-sub">{{ cuantos() }}</span></td>
+              <td role="cell" class="ta-r comm-num" data-label="Importe con impuestos"><div class="rc-celda">
+                <span class="rc-fuerte">{{ pesos(total().reclamado) }}</span>
+                @if (total().deMas) { <span class="rc-sub">{{ pesos(total().deMas) }} llegó de más</span> }
+                @if (total().sinImpuestos) { <span class="rc-sub">{{ pesos(total().sinImpuestos) }} sin impuestos</span> }</div></td>
+              @if (estado() !== 'open') { <td role="cell"></td> }
             </tr>
           </ng-template>
         </p-table>
       </app-load-state>
 
-      <p class="rc-foot">
-        El monto es una <strong>estimación para priorizar</strong>: sale de
-        <code>importe ÷ cantidad</code> del renglón del documento, en <strong>la unidad del
-        documento</strong> — no se convierte a cajas porque el factor de caja falta en 97 de
-        cada 100 SKU. El reclamo <strong>no ajusta inventario ni dinero</strong>: lo que faltó
-        nunca entró al stock, y la nota de crédito vive en el ERP.
-      </p>
-
-      <!-- Detalle + acciones -->
-      <app-side-peek [open]="peek()" (openChange)="onPeekChange($event)" [width]="560"
-                     [title]="sel() ? (sel()!.folio + ' · ' + kindLabel(sel()!.kind)) : ''"
-                     [subtitle]="sel()?.product_name || sel()?.sku || null">
+      <app-side-peek [open]="!!sel()" (openChange)="!$event && cerrar()" [width]="480" [sucio]="sucio()" textoDescartar="La decisión no se ha guardado."
+                     [title]="sel()?.producto_t ?? ''" [subtitle]="subtitulo()">
         @if (sel(); as c) {
-          <div class="rc-peek">
-            <section class="rc-blk">
-              <h3>Qué pasó</h3>
-              <dl class="rc-dl">
-                <dt>Esperado</dt><dd class="rc-num">{{ c.expected_qty | number:'1.0-2' }}{{ unidad(c) }}</dd>
-                <dt>Llegó</dt><dd class="rc-num">{{ c.received_qty | number:'1.0-2' }}{{ unidad(c) }}</dd>
-                <dt>Reclamado</dt>
-                <dd class="rc-num rc-strong">
-                  @if (c.qty_claimed === null) { <span class="rc-todo">falta capturarlo</span> }
-                  @else { {{ c.qty_claimed | number:'1.0-2' }}{{ unidad(c) }} }
-                </dd>
-                @if (c.notes) { <dt>Nota del andén</dt><dd>{{ c.notes }}</dd> }
-                @if (c.source_ref) { <dt>Documento ERP</dt><dd class="rc-mono">{{ c.source_ref }}</dd> }
-                <dt>Recibió</dt><dd>{{ c.warehouse_code }} <span class="rc-none">{{ c.warehouse_name }}</span></dd>
+          <div class="rc-panel">
+            <section>
+              <p class="rc-dif">{{ c.diferencia_t }}</p>
+              @if (c.notes) { <p class="rc-sub">{{ c.notes }}</p> }
+              <dl class="rc-datos">
+                <dt>En el vale</dt><dd class="num">{{ c.expected_qty ? cantidad(c.expected_qty, c.qty_unit) : 'No viene' }}</dd>
+                <dt>Llegó</dt><dd class="num">{{ cantidad(c.received_qty, c.qty_unit) }}</dd>
+                <dt>{{ c.amount_source === 'erp_line' ? 'Importe sin impuestos' : 'Importe con impuestos' }}</dt>
+                <dd class="num">{{ c.amount === null ? 'Sin costo' : pesos(c.amount) }}</dd>
+                <dt>{{ c.responsible_kind === 'branch' ? 'Envió' : 'Proveedor' }}</dt>
+                <dd>{{ c.responsible_warehouse_code ? nombreDe(c.responsible_warehouse_code) : c.proveedor_t }}</dd>
+                @if (c.oc_folio) { <dt>Orden de compra</dt><dd class="num">{{ c.oc_folio }}</dd> }
+                @if (c.counted_by) { <dt>Contó</dt><dd>{{ c.counted_by }}</dd> }
+                <dt>Cerró la recepción</dt><dd>{{ c.opened_at | date: 'dd/MM/yy HH:mm' }}@if (c.closed_by) { · {{ c.closed_by }} }</dd>
               </dl>
+            </section>
 
-              @if (c.qty_claimed === null && esAbierto(c)) {
-                <div class="rc-qty">
-                  <p class="rc-hint">
-                    Un <strong>{{ kindLabel(c.kind).toLowerCase() }}</strong> no trae cantidad desde el andén
-                    (nadie iba a contar tarima dañada con el camión esperando). Captúrala acá:
-                  </p>
-                  <div class="rc-qty-row">
-                    <input pInputText type="number" min="0.01" [max]="maxQty(c)" step="1" [(ngModel)]="qtyInput"
-                           class="rc-qty-in" [attr.aria-label]="'Cantidad reclamada en ' + (c.qty_unit || 'piezas')" />
-                    <span class="rc-none">{{ c.qty_unit || 'piezas' }}</span>
-                    <button pButton type="button" class="p-button-sm" [disabled]="busy() || !qtyInput"
-                            (click)="saveQty(c)"><span class="p-button-label">Guardar cantidad</span></button>
-                  </div>
+            @if (abierto(c) && puedeDecidir) {
+              @if (c.qty_claimed === null) {
+                <div class="rc-fila">
+                  <label for="rc-cant">Cuánto se reclama</label>
+                  <input pInputText id="rc-cant" type="text" inputmode="decimal" autocomplete="off" class="rc-cant" [ngModel]="cantidadNueva()" (ngModelChange)="cantidadNueva.set($event)" />
+                  <button pButton type="button" class="p-button-sm p-button-outlined" [disabled]="ocupado() || !cantidadValida()" (click)="guardarCantidad(c)"><span class="p-button-label">Guardar cantidad</span></button>
                 </div>
               }
-            </section>
-
-            <section class="rc-blk">
-              <h3>A quién se le reclama</h3>
-              @if (c.responsible_kind === 'supplier') {
-                <dl class="rc-dl">
-                  <dt>Proveedor</dt><dd>{{ c.supplier_name || c.responsible_label || '—' }}</dd>
-                  <dt>Código</dt><dd class="rc-mono">{{ c.responsible_code || '—' }}</dd>
-                </dl>
-                <p class="rc-hint">
-                  @if (c.status === 'discarded') { Descartado: este reclamo <strong>no</strong> cuenta en su fill rate. }
-                  @else { Mientras el reclamo no se descarte, cuenta en su <strong>fill rate</strong> y por lo tanto en el sugerido de compra. }
-                </p>
-              } @else {
-                <dl class="rc-dl">
-                  <dt>Documento dice</dt><dd>{{ c.responsible_label || '—' }}</dd>
-                  <dt>Código</dt><dd class="rc-mono">{{ c.responsible_code || '—' }}</dd>
-                  <dt>Sucursal que embarcó</dt>
-                  <dd>
-                    @if (c.responsible_warehouse_id) { {{ c.responsible_warehouse_code }} <span class="rc-none">{{ c.responsible_warehouse_name }}</span> }
-                    @else { <span class="rc-todo">sin asignar</span> }
-                  </dd>
-                </dl>
-                @if (!c.responsible_warehouse_id) {
-                  <p class="rc-hint">
-                    El nombre de arriba es <strong>el que trae el documento</strong>, no una sucursal deducida: el
-                    mismo código del ERP aparece con nombres distintos, así que traducirlo sería inventarlo.
-                    @if (canMapOrigin()) { Elige una vez a quién pertenece <code>{{ c.responsible_code }}</code> y se asignan todos sus reclamos. }
-                    @else { Quien administra almacenes tiene que capturar a quién pertenece <code>{{ c.responsible_code }}</code>. }
-                  </p>
-                  @if (canMapOrigin()) {
-                    @if (whError()) {
-                      <p class="rc-err" role="alert">No se pudo cargar la lista de almacenes ({{ whError() }}).
-                        <button pButton type="button" class="p-button-sm p-button-text" (click)="loadWarehouses()"><span class="p-button-label">Reintentar</span></button>
-                      </p>
-                    } @else {
-                      <div class="rc-map">
-                        <p-select [options]="whOpts()" [(ngModel)]="originWh" optionLabel="label" optionValue="value"
-                                  placeholder="Almacén que embarcó" appendTo="body" styleClass="rc-sel"
-                                  ariaLabel="Almacén que embarcó el traspaso"></p-select>
-                        <button pButton type="button" class="p-button-sm" [disabled]="busy() || !originWh"
-                                (click)="saveOrigin(c)"><span class="p-button-label">Asignar dueño</span></button>
-                      </div>
-                    }
-                  }
-                }
-                <p class="rc-hint rc-none">Un traspaso no le pega a ningún proveedor: la merma es de la casa.</p>
-              }
-            </section>
-
-            <section class="rc-blk">
-              <h3>Cuánto</h3>
-              @if (c.amount === null) {
-                <p class="rc-hint">
-                  <strong>Sin monto.</strong> El renglón no tiene costo en el documento del ERP
-                  {{ c.qty_claimed === null ? '(y todavía falta la cantidad)' : '' }} — se deja
-                  vacío a propósito: un <code>$0</code> se leería como “no cuesta nada”.
-                </p>
-              } @else {
-                <dl class="rc-dl">
-                  <dt>Costo unitario</dt><dd class="rc-num">{{ money(c.unit_cost) }} / {{ c.qty_unit || 'pz' }}</dd>
-                  <dt>Estimado</dt><dd class="rc-num rc-strong">{{ money(c.amount) }}</dd>
-                </dl>
-                @if (c.qty_unit === 'ambigua') {
-                  <p class="rc-hint rc-warn-txt">El documento trae más de una unidad para este SKU: el monto es orientativo.</p>
-                }
-              }
-            </section>
-
-            <section class="rc-blk">
-              <h3>Seguimiento</h3>
-              <ol class="rc-tl">
-                <li><span class="rc-tl-d">{{ c.opened_at | date:'dd/MM/yy HH:mm' }}</span> Levantado al cerrar el vale</li>
-                @if (c.claimed_at) {
-                  <li><span class="rc-tl-d">{{ c.claimed_at | date:'dd/MM/yy HH:mm' }}</span>
-                    Reclamado por {{ c.claimed_by_username }}@if (c.claim_channel) { <span class="rc-none"> · {{ c.claim_channel }}</span> }</li>
-                }
-                @if (c.resolved_at) {
-                  <li><span class="rc-tl-d">{{ c.resolved_at | date:'dd/MM/yy HH:mm' }}</span>
-                    {{ statusLabel(c.status) }} por {{ c.resolved_by_username }}
-                    @if (c.resolution_note) { <p class="rc-tl-note">“{{ c.resolution_note }}”</p> }</li>
-                }
-              </ol>
-
-              @if (esAbierto(c) && canManage()) {
-                <div class="rc-acts">
-                  @if (c.status === 'open') {
-                    <div class="rc-act-row">
-                      <p-select [options]="channelOpts" [(ngModel)]="channel" optionLabel="label" optionValue="value"
-                                placeholder="Cómo se avisó" appendTo="body" styleClass="rc-sel"
-                                ariaLabel="Canal del reclamo"></p-select>
-                      <button pButton type="button" class="p-button-sm" [disabled]="busy()" (click)="act(c, 'claim')">
-                        <span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span>
-                        <span class="p-button-label">Reclamado</span>
-                      </button>
-                    </div>
-                  }
-                  <textarea pTextarea [(ngModel)]="note" rows="2" class="rc-note-in"
-                            placeholder="Qué dijo el responsable (obligatorio para descartar)"
-                            aria-label="Nota de resolución"></textarea>
-                  <div class="rc-act-row">
-                    <button pButton type="button" class="p-button-sm p-button-outlined" [disabled]="busy()"
-                            (click)="act(c, 'accepted')" title="El responsable reconoció el faltante">
-                      <span class="p-button-label">Lo reconoció</span>
-                    </button>
-                    <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" [disabled]="busy()"
-                            (click)="act(c, 'written_off')" title="Se da por perdido: sigue contando en su cumplimiento">
-                      <span class="p-button-label">No se recupera</span>
-                    </button>
-                    <button pButton type="button" class="p-button-sm p-button-text p-button-danger" [disabled]="busy()"
-                            (click)="act(c, 'discarded')" title="Era error nuestro de conteo: deja de penalizar al responsable">
-                      <span class="p-button-label">Era error de conteo</span>
-                    </button>
-                  </div>
+              @if (faltaOrigen(c) && puedeAsignar) {
+                <div class="rc-fila">
+                  <label for="rc-origen">Sucursal que lo envió</label>
+                  <p-select inputId="rc-origen" [options]="almacenes()" optionLabel="label" optionValue="value" [ngModel]="origen()" (onChange)="origen.set($event.value)"
+                            placeholder="Escoge una" appendTo="body" class="rc-sel" />
+                  <button pButton type="button" class="p-button-sm p-button-outlined" [disabled]="ocupado() || !origen()" (click)="guardarOrigen(c)"><span class="p-button-label">Guardar sucursal</span></button>
                 </div>
               }
-            </section>
+
+              @if (cerrando(); as x) {
+                <section>
+                  <p class="rc-decidido">{{ textoDeCerrar(c, x) }}</p>
+                  <p class="rc-sub">Se cierra el reclamo y ya no se puede cambiar.</p>
+                </section>
+                <label class="rc-nota-l" for="rc-nota">{{ x === 'discarded' ? 'Qué se contó mal' : c.decision === 'nota_credito' && x === 'accepted' ? 'Folio de la nota de crédito (opcional)' : 'Nota (opcional)' }}</label>
+                <textarea pTextarea id="rc-nota" rows="2" maxlength="500" class="rc-nota" [ngModel]="nota()" (ngModelChange)="nota.set($event)"></textarea>
+                @if (falla(); as f) { <p class="rc-falla" role="alert">{{ f }}</p> }
+                <div class="rc-botones">
+                  <button pButton type="button" [disabled]="ocupado() || (x === 'discarded' && !nota().trim())" (click)="cerrarReclamo(c, x)"><span class="p-button-label">Cerrar reclamo</span></button>
+                  <button pButton type="button" class="p-button-text p-button-secondary" [disabled]="ocupado()" (click)="regresar()"><span class="p-button-label">Regresar</span></button>
+                </div>
+              } @else if (c.status === 'open' || cambiando()) {
+                <fieldset class="rc-opciones">
+                  <legend>¿Qué se hace?</legend>
+                  @for (d of opciones(); track d) {
+                    <label class="rc-opcion" [for]="'rc-d-' + d">
+                      <p-radiobutton [inputId]="'rc-d-' + d" name="rc-decision" [value]="d" [ngModel]="decision()" (ngModelChange)="decision.set($event)" />
+                      {{ textos[d] }}
+                    </label>
+                  }
+                </fieldset>
+                <label class="rc-nota-l" for="rc-nota">Nota (opcional)</label>
+                <textarea pTextarea id="rc-nota" rows="2" maxlength="500" class="rc-nota" [ngModel]="nota()" (ngModelChange)="nota.set($event)"></textarea>
+                @if (decision() === 'vale_mal') { <p class="rc-sub">El vale se corrige en Kepler: aquí sólo se cierra el reclamo.</p> }
+                @if (falla(); as f) { <p class="rc-falla" role="alert">{{ f }}</p> }
+                <div class="rc-botones">
+                  <button pButton type="button" [disabled]="ocupado() || !hayQueGuardar()" (click)="guardar([c])"><span class="p-button-label">Guardar decisión</span></button>
+                  @if (hermanos().length > 1) {
+                    <button pButton type="button" class="p-button-outlined" [disabled]="ocupado() || !decision()" (click)="guardar(hermanos())">
+                      <span class="p-button-label">Guardar en {{ cuales(c, hermanos().length) }}</span></button>
+                  }
+                  @if (cambiando()) { <button pButton type="button" class="p-button-text p-button-secondary" [disabled]="ocupado()" (click)="regresar()"><span class="p-button-label">Regresar</span></button> }
+                </div>
+              } @else {
+                <section>
+                  <p class="rc-decidido">{{ c.decision_t }}</p>
+                  <p class="rc-sub">{{ quienDecidio(c) }}</p>
+                  @if (c.resolution_note) { <p class="rc-dicho">{{ c.resolution_note }}</p> }
+                </section>
+                @if (falla(); as f) { <p class="rc-falla" role="alert">{{ f }}</p> }
+                <div class="rc-botones">
+                  <button pButton type="button" [disabled]="ocupado()" (click)="pedirCierre('accepted')"><span class="p-button-label">{{ textoDeCerrar(c, 'accepted') }}</span></button>
+                  <button pButton type="button" class="p-button-outlined" [disabled]="ocupado()" (click)="cambiar(c)"><span class="p-button-label">Cambiar decisión</span></button>
+                </div>
+              }
+              @if (!cerrando()) {
+                <div class="rc-botones rc-lejos">
+                  @if (c.kind !== 'sobrante') {
+                    <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" [disabled]="ocupado()" (click)="pedirCierre('written_off')"><span class="p-button-label">No se recupera</span></button>
+                  }
+                  <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" [disabled]="ocupado()" (click)="pedirCierre('discarded')"><span class="p-button-label">Fue error de conteo</span></button>
+                </div>
+              }
+            } @else {
+              <section>
+                <p class="rc-decidido">{{ c.decision_t }}</p>
+                <p class="rc-sub">{{ quienDecidio(c) }}</p>
+                @if (c.resolution_note && c.resolution_note !== c.decision_t) { <p class="rc-dicho">{{ c.resolution_note }}</p> }
+              </section>
+              @if (falla(); as f) { <p class="rc-falla" role="alert">{{ f }}</p> }
+            }
+
+            @if (anteriores(c); as antes) {
+              @if (antes.length) {
+                <section><h3 class="rc-h">Antes se decidió</h3>
+                  <ul class="rc-antes">@for (d of antes; track $index) { <li>{{ textos[d.decision] }} <span class="rc-sub">{{ d.at | date: 'dd/MM/yy HH:mm' }}@if (d.by) { · {{ d.by }} }@if (d.note) { · {{ d.note }} }</span></li> }</ul></section>
+              }
+            }
           </div>
         }
       </app-side-peek>
     </div>
   `,
   styles: [`
-    /* Tokens: SOLO los que el bloque dark redefine (--text-main/-muted, --border-color,
-       --card-bg, --ink-rgb, --bad-fg/--warn-fg/--ok-fg, --action). Los alias del shim
-       (--border, --divider, --surface-card, --c-text-*) están declarados en :root y el
-       tema oscuro vive en body.theme-monochrome, así que se congelan en su valor CLARO
-       y pintan blanco/negro en dark. Medido en runtime, ver docs/GOTCHAS.md. */
-    :host { display: block; }
-    .rc-note {
-      display: flex; gap: .6rem; align-items: flex-start; margin: .35rem 0 .75rem;
-      padding: .6rem .8rem; font-size: .82rem; line-height: 1.45;
-      border: 1px solid var(--border-color); border-radius: var(--radius-md, 8px);
-      background: rgba(var(--ink-rgb), .025); color: var(--text-main);
+    :host { display:block; }
+    .surf-page-head { display:flex; justify-content:space-between; align-items:flex-start; gap:var(--sp-4); flex-wrap:wrap; }
+    .rc-acciones { display:flex; gap:var(--sp-2); align-items:center; flex-wrap:wrap; }
+    .rc-arriba { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-3) var(--sp-6); margin-top:var(--sp-3); }
+    .rc-arriba app-metric-strip { flex:1 1 26rem; min-width:0; }
+    .rc-aviso { margin:var(--sp-2) 0; font-size:var(--fs-sm); color:var(--text-main); }
+    .rc-liga { border:0; background:none; padding:var(--sp-1); font:inherit; color:var(--text-main); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+    .rc-liga:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; border-radius:var(--r-sm); }
+    .rc-filtros { display:flex; flex-wrap:wrap; gap:var(--sp-3); align-items:flex-end; margin:var(--sp-3) 0; }
+    .rc-campo { display:flex; flex-direction:column; gap:var(--sp-1); min-width:0; }
+    .rc-campo label { font-size:var(--fs-xs); color:var(--text-muted); }
+    .rc-sel { min-width:11rem; }
+    .rc-buscar { flex:1 1 16rem; max-width:24rem; }
+    .rc-buscar p-iconfield, .rc-q { width:100%; }
+    .rc-cuantos { margin-left:auto; font-size:var(--fs-sm); color:var(--text-muted); font-variant-numeric:tabular-nums; }
+    .rc-celda { min-width:0; }
+    .rc-sub { font-size:var(--fs-xs); color:var(--text-muted); font-weight:400; }
+    .rc-celda .rc-sub { display:block; }
+    .rc-fuerte + .rc-sub { margin-left:var(--sp-2); }
+    .rc-celda .rc-fuerte + .rc-sub { margin-left:0; }
+    .rc-fuerte { font-weight:600; }
+    .num { font-variant-numeric:tabular-nums; }
+    .ta-r { text-align:right; }
+    .rc-junto { white-space:nowrap; }
+    :host ::ng-deep tr.rc-total > td { border-top:2px solid var(--border-color); font-variant-numeric:tabular-nums; }
+    /* dense-table.css esconde el pie al apilar (34rem): aquí el total sí se ve, como una ficha más con sus rótulos. */
+    @container densetable (max-width: 34rem) {
+      :host ::ng-deep .dt-stack tfoot { display:block; }
+      :host ::ng-deep .dt-stack tfoot > tr.rc-total { display:flex; flex-direction:column; gap:.25rem; padding:.5rem 0; border-top:2px solid var(--border-color); }
+      :host ::ng-deep .dt-stack tfoot > tr.rc-total > td { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:var(--sp-1) var(--sp-3); border:0; padding:0 .25rem; min-width:0; }
+      :host ::ng-deep .dt-stack tfoot > tr.rc-total > td:empty { display:none; }
+      :host ::ng-deep .dt-stack tfoot > tr.rc-total > td[data-label]::before { content:attr(data-label); flex:0 0 auto; max-width:45%; color:var(--text-muted); font-size:var(--fs-xs); font-weight:500; text-align:left; }
     }
-    .rc-note .pi { color: var(--text-muted); margin-top: .15rem; }
-    .rc-note-btn { margin-left: .35rem; }
-    .rc-filters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0 .6rem; }
-    .rc-sel { min-width: 11rem; }
-    .rc-search { position: relative; display: inline-flex; align-items: center; }
-    .rc-search .pi { position: absolute; left: .55rem; color: var(--text-muted); font-size: .8rem; }
-    .rc-search input { padding-left: 1.9rem; min-width: 16rem; }
-    .rc-count { color: var(--text-muted); font-size: .82rem; margin-left: auto; font-variant-numeric: tabular-nums; }
-    .rc-chip { font-size: .74rem; }
 
-    .rc-table { font-size: .82rem; }
-    .rc-row { cursor: pointer; }
-    .rc-row:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
-    .rc-row-sel > td { background: rgba(var(--ink-rgb), .04); }
-    .rc-sticky { position: sticky; left: 0; background: var(--card-bg); z-index: 1; }
-    .rc-r { text-align: right; font-variant-numeric: tabular-nums; }
-    .rc-mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: .78rem; font-variant-numeric: tabular-nums; }
-    .rc-name { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .rc-muted, .rc-none { color: var(--text-muted); }
-    .rc-none { font-weight: 400; }
-    .rc-strong { font-weight: 700; }
-    .rc-warn { color: var(--warn-fg); font-weight: 600; }
-    .rc-bad { color: var(--bad-fg); font-weight: 700; }
-    .rc-warn-txt { color: var(--warn-fg); }
-    .rc-todo { color: var(--warn-fg); font-weight: 600; }
-    .rc-unit { color: var(--text-muted); font-weight: 400; font-size: .72rem; margin-left: .15rem; }
-    .rc-kind { display: inline-flex; gap: .3rem; align-items: center; white-space: nowrap; }
-    .rc-kind .pi { font-size: .72rem; color: var(--text-muted); }
-    .rc-resp { display: inline-flex; gap: .4rem; align-items: center; }
-    .rc-resp-name { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .rc-foot { margin: .8rem 0 0; font-size: .76rem; line-height: 1.5; color: var(--text-muted); max-width: 62rem; }
-    .rc-foot code, .rc-note code, .rc-hint code { font-family: var(--font-mono, ui-monospace, monospace); font-size: .72rem; }
-
-    .rc-peek { display: flex; flex-direction: column; gap: 1.1rem; }
-    .rc-blk h3 { margin: 0 0 .5rem; font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); font-weight: 700; }
-    .rc-dl { display: grid; grid-template-columns: 9.5rem 1fr; gap: .3rem .75rem; margin: 0; font-size: .84rem; }
-    .rc-dl dt { color: var(--text-muted); }
-    .rc-dl dd { margin: 0; }
-    .rc-num { font-variant-numeric: tabular-nums; font-family: var(--font-mono, ui-monospace, monospace); font-size: .82rem; }
-    .rc-hint { margin: .55rem 0 0; font-size: .79rem; line-height: 1.5; color: var(--text-main); }
-    .rc-err { margin: .5rem 0 0; font-size: .79rem; color: var(--bad-fg); }
-    .rc-qty, .rc-map, .rc-acts { margin-top: .6rem; display: flex; flex-direction: column; gap: .45rem; }
-    .rc-map, .rc-qty-row, .rc-act-row { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
-    .rc-qty-in { width: 7rem; text-align: right; font-variant-numeric: tabular-nums; }
-    .rc-note-in { width: 100%; font-size: .82rem; }
-    .rc-tl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; font-size: .82rem; }
-    .rc-tl li { padding-left: .75rem; border-left: 2px solid var(--border-color); }
-    .rc-tl-d { color: var(--text-muted); font-variant-numeric: tabular-nums; margin-right: .4rem; font-size: .76rem; }
-    .rc-tl-note { margin: .2rem 0 0; color: var(--text-muted); font-style: italic; }
+    .rc-panel { display:flex; flex-direction:column; gap:var(--sp-5); }
+    .rc-panel p { margin:0; }
+    .rc-dif { font-size:var(--fs-h2); font-weight:700; line-height:1.2; color:var(--text-main); }
+    .rc-datos { display:grid; grid-template-columns:auto 1fr; gap:var(--sp-1) var(--sp-4); margin:var(--sp-3) 0 0; font-size:var(--fs-sm); }
+    .rc-datos dt { color:var(--text-muted); }
+    .rc-datos dd { margin:0; text-align:right; }
+    .rc-opciones { border:0; margin:0; padding:0; display:flex; flex-direction:column; }
+    .rc-opciones legend, .rc-h { padding:0; margin:0 0 var(--sp-1); font-size:var(--fs-sm); font-weight:600; color:var(--text-main); }
+    .rc-opcion { display:flex; align-items:center; gap:var(--sp-3); min-height:44px; font-size:var(--fs-body); cursor:pointer; }
+    .rc-nota-l { font-size:var(--fs-sm); color:var(--text-muted); margin-bottom:calc(-1 * var(--sp-4)); }
+    .rc-nota { width:100%; }
+    .rc-fila { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2); font-size:var(--fs-sm); }
+    .rc-fila label { flex:1 1 100%; color:var(--text-muted); }
+    .rc-cant { width:8rem; text-align:right; }
+    .rc-botones { display:flex; flex-wrap:wrap; gap:var(--sp-2); }
+    .rc-lejos { border-top:1px solid var(--border-color); padding-top:var(--sp-3); }
+    .rc-decidido { font-size:var(--fs-lg); font-weight:600; color:var(--text-main); }
+    .rc-dicho { margin-top:var(--sp-2); font-size:var(--fs-sm); color:var(--text-main); }
+    .rc-falla { font-size:var(--fs-sm); color:var(--bad-soft-fg); }
+    .rc-antes { list-style:none; margin:0; padding:0; font-size:var(--fs-sm); }
 
     @media (max-width: 48rem) {
-      .rc-filters { gap: .4rem; }
-      .rc-sel, .rc-search input { min-width: 100%; }
-      .rc-count { margin-left: 0; }
-      .rc-dl { grid-template-columns: 1fr; gap: .1rem; }
-      .rc-dl dd { margin-bottom: .35rem; }
+      .rc-campo { flex:1 1 9rem; }
+      .rc-arriba app-metric-strip, .rc-buscar { flex:1 1 100%; max-width:none; }
+      .rc-sel { width:100%; min-width:0; }
+      .rc-cuantos { margin-left:0; }
+      .rc-botones > button { flex:1 1 auto; }
     }
-    @media (pointer: coarse) {
-      .rc-row > td { min-height: var(--tap-min, 44px); }
+    @media (max-width: 48rem), (pointer: coarse) {
+      .rc-acciones > button, .rc-botones > button, .rc-fila > button, .rc-liga { min-height:44px; }
     }
   `],
 })
@@ -438,272 +361,410 @@ export class ComprasReclamosComponent implements OnInit {
   private readonly api = inject(ReceivingClaimsService);
   private readonly comercial = inject(ComercialService);
   private readonly toast = inject(MessageService);
+  private readonly confirmar = inject(ConfirmationService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly perms = inject(PermissionsService);
+  private readonly doc = inject(DOCUMENT);
+  // `has()` ya pasa a los roles de plataforma: su JSONB no enumera las claves nuevas (GOTCHAS §4).
+  private readonly permisos = inject(PermissionsService);
+  readonly puedeDecidir = this.permisos.has(Permission.COMPRAS_COSTO_DECIDIR);
+  readonly puedeAsignar = this.permisos.has(Permission.COMMERCIAL_WAREHOUSES_GESTIONAR);
 
-  rows = signal<ReceivingClaim[]>([]);
-  total = signal(0);
-  kpis = signal<ReceivingClaimKpis | null>(null);
-  pendingOrigins = signal<TransferOriginPending[]>([]);
-  loading = signal(false);
-  error = signal<string | null>(null);
-  busy = signal(false);
-  peek = signal(false);
-  sel = signal<ReceivingClaim | null>(null);
-  whOpts = signal<Array<{ label: string; value: string }>>([]);
-  whError = signal<string | null>(null);
+  readonly textos = TEXTO_DE_LA_DECISION;
+  readonly estados = [...ESTADOS];
+  readonly tipos = [{ label: 'Todo', value: '' }, ...Object.entries(TEXTO_DEL_TIPO).map(([value, label]) => ({ label, value }))];
 
-  fStatus = 'abiertos';
-  fResp = '';
-  fKind = '';
-  fWh = '';
-  fSearch = '';
-  /** Llega desde /compras/proveedores ("ver los reclamos de este proveedor"). */
-  fSupplier = '';
-  qtyInput: number | null = null;
-  note = '';
-  channel = '';
-  originWh: string | null = null;
+  readonly estado = signal<Estado>('open');
+  readonly sucursal = signal('');
+  readonly tipo = signal('');
+  readonly rango = signal<Date[] | null>(null);
+  readonly busca = signal('');
+  /** Llegan desde Proveedores («ver los reclamos de este proveedor») o de un enlace guardado. */
+  readonly proveedor = signal('');
+  readonly deQuien = signal('');
+  /** Con qué filtros está la pantalla: si la dirección cambia a otros, fue un enlace de afuera. */
+  private enPantalla = '';
+  readonly teclea$ = new Subject<void>();
+  private readonly pedir$ = new Subject<void>();
 
-  readonly search$ = new Subject<string>();
+  readonly respuesta = signal<{ total: number; kpis: ReceivingClaimKpis; warehouses: string[] } | null>(null);
+  readonly filas = signal<ReclamoEnLista[]>([]);
+  readonly cargando = signal(false);
+  readonly exportando = signal(false);
+  readonly error = signal<string | null>(null);
 
-  statusOpts = [
-    { label: 'Abiertos', value: 'abiertos' },
-    { label: 'Todos', value: '' },
-    { label: 'Sin reclamar', value: 'open' },
-    { label: 'Reclamados', value: 'claimed' },
-    { label: 'Reconocidos', value: 'accepted' },
-    { label: 'No recuperados', value: 'written_off' },
-    { label: 'Error de conteo', value: 'discarded' },
-  ];
-  respOpts = [
-    { label: 'Todo responsable', value: '' },
-    { label: 'Proveedor', value: 'supplier' },
-    { label: 'Traspaso', value: 'branch' },
-  ];
-  kindOpts = [
-    { label: 'Todo tipo', value: '' },
-    { label: 'Faltante', value: 'faltante' },
-    { label: 'Dañado', value: 'dañado' },
-    { label: 'Producto incorrecto', value: 'producto_incorrecto' },
-    // `[CE.2.4]` Un rojo de caducidad que el supervisor rechazó en el andén.
-    { label: 'Caducidad corta', value: 'caducidad_corta' },
-  ];
-  channelOpts = [
-    { label: 'WhatsApp', value: 'whatsapp' },
-    { label: 'Teléfono', value: 'telefono' },
-    { label: 'Correo', value: 'correo' },
-    { label: 'En persona', value: 'en_persona' },
-  ];
+  readonly sel = signal<ReclamoEnLista | null>(null);
+  readonly decision = signal<DecisionDeReclamo | null>(null);
+  readonly nota = signal('');
+  readonly cambiando = signal(false);
+  /** Cómo se va a cerrar, mientras se escribe la nota. */
+  readonly cerrando = signal<Cierre | null>(null);
+  readonly ocupado = signal(false);
+  readonly falla = signal<string | null>(null);
+  readonly cantidadNueva = signal('');
+  readonly origen = signal<string | null>(null);
+  readonly almacenes = signal<Array<{ label: string; value: string }>>([]);
 
-  /** Almacenes que ya aparecen en la bandeja: filtro sin lookup extra (ni permiso extra). */
-  warehouseOpts = computed(() => {
-    const seen = new Map<string, string>();
-    for (const r of this.rows()) if (r.warehouse_code) seen.set(r.warehouse_code, r.warehouse_name || r.warehouse_code);
-    return [{ label: 'Todos los almacenes', value: '' },
-      ...Array.from(seen.entries()).map(([code, name]) => ({ label: `${code} · ${name}`, value: code }))];
-  });
+  readonly cantidad = cantidadDelReclamo;
+  readonly abierto = estaAbierto;
+  readonly cuales = cualesDelVale;
+  /** Las decisiones que ya no valen: la vigente se ve arriba. */
+  readonly anteriores = decisionesAnteriores;
+  readonly nombreDe = (codigo: string) => warehouseName(codigo);
 
-  filtered = computed(() => !!(this.fResp || this.fKind || this.fWh || this.fSearch || this.fSupplier || this.fStatus !== 'abiertos'));
-
-  kpiItems = computed<MetricStripItem[]>(() => {
-    const k = this.kpis();
+  readonly cifras = computed<MetricStripItem[]>(() => {
+    const k = this.respuesta()?.kpis;
+    const debajo = k ? [k.open_without_amount ? `falta sumar ${k.open_without_amount} sin costo` : '', k.open_amount_net ? `más ${this.pesos(k.open_amount_net)} sin impuestos` : ''].filter(Boolean).join(' · ') : '';
     return [
-      { label: 'Reclamos abiertos', value: k?.open_count ?? 0, format: 'number', tone: (k?.open_count ?? 0) > 0 ? 'warn' : 'ok' },
       {
-        label: 'Monto reclamado', value: k?.open_amount ?? 0, format: 'currency-short',
-        tone: (k?.open_amount ?? 0) > 0 ? 'bad' : 'default',
-        sub: k?.open_without_amount ? `${k.open_without_amount} sin costo del documento` : undefined,
+        label: 'Falta decidir', value: k?.undecided ?? '—', format: k ? 'number' : 'text', drill: 'open', drillLabel: 'Ver los que falta decidir',
+        sub: k?.undecided ? `${k.undecided === 1 ? 'es de' : 'el más viejo, de'} ${this.hace(k.oldest_undecided_days)}` : undefined,
       },
-      {
-        label: 'El más viejo', value: k?.oldest_days ?? 0, format: 'number', sub: 'días sin cerrar',
-        tone: (k?.oldest_days ?? 0) >= 15 ? 'bad' : (k?.oldest_days ?? 0) >= 7 ? 'warn' : 'default',
-      },
-      { label: 'Proveedores', value: k?.suppliers_open ?? 0, format: 'number', sub: 'con reclamo abierto' },
-      {
-        label: 'Traspasos', value: k?.transfer_open ?? 0, format: 'number',
-        sub: k?.transfer_without_owner ? `${k.transfer_without_owner} sin dueño` : 'merma de la casa',
-        tone: k?.transfer_without_owner ? 'warn' : 'default',
-      },
+      { label: 'Por reclamar, con impuestos', value: k?.open_amount ?? '—', format: k ? 'currency2' : 'text', sub: debajo || undefined, drill: 'abiertos', drillLabel: 'Ver los abiertos' },
     ];
   });
+  readonly sucursales = computed(() => [{ label: 'Todas', value: '' }, ...(this.respuesta()?.warehouses ?? []).map((c) => ({ label: warehouseName(c), value: c }))]);
+  readonly total = computed(() => totalDeReclamos(this.filas()));
+  readonly cuantos = computed(() => {
+    if (!this.respuesta() || this.error()) return '';
+    const total = this.respuesta()?.total ?? 0;
+    const a = this.filas().length;
+    if (total > a) return `${a.toLocaleString('es-MX')} de ${total.toLocaleString('es-MX')} reclamos`;
+    return a === 1 ? '1 reclamo' : `${a} reclamos`;
+  });
+  readonly hayFiltro = computed(() => !!(this.sucursal() || this.tipo() || this.rango() || this.busca().trim() || this.proveedor() || this.deQuien()));
+  /** Una lista vacía dice de qué está vacía, y a dónde ir si hay algo más. */
+  readonly vacio = computed<{ titulo: string; boton: string | null }>(() => {
+    if (this.hayFiltro()) return { titulo: 'Ningún reclamo con estos filtros', boton: 'Quitar filtros' };
+    const abiertos = this.respuesta()?.kpis.open_count ?? 0;
+    switch (this.estado()) {
+      case 'open': return { titulo: 'Nada por decidir', boton: abiertos ? `Ver ${abiertos === 1 ? 'el abierto' : `los ${abiertos} abiertos`}` : null };
+      case 'abiertos': return { titulo: 'Ningún reclamo abierto', boton: null };
+      case 'cerrados': return { titulo: 'Ningún reclamo cerrado', boton: null };
+      default: return { titulo: 'Ningún reclamo todavía', boton: null };
+    }
+  });
+  readonly nombreDelProveedor = computed(() => this.filas().find((c) => c.supplier_id === this.proveedor())?.supplier_name ?? null);
+  readonly faltaOrigen = (c: ReceivingClaim) => c.responsible_kind === 'branch' && !c.responsible_warehouse_id;
+  readonly sinOrigen = computed(() => this.respuesta()?.kpis.transfer_without_owner ?? 0);
+  readonly primeroSinOrigen = computed(() => (this.puedeAsignar ? this.filas().find((c) => this.faltaOrigen(c)) ?? null : null));
+
+  readonly opciones = computed(() => decisionesPara(this.sel()?.kind));
+  /** Al cambiar una ya tomada, sólo si algo cambia: la decisión, o una nota que agregar. */
+  readonly hayQueGuardar = computed(() => { const c = this.sel(); return !!c && !!this.decision() && (c.status === 'open' || this.decision() !== c.decision || !!this.nota().trim()); });
+  /** Los demás del mismo vale: sólo al decidir por primera vez, no al cambiar uno. */
+  readonly hermanos = computed(() => { const c = this.sel(); return c?.status === 'open' ? delMismoVale(c, this.filas()) : []; });
+  readonly sucio = computed(() => !!this.sel() && (!!this.nota().trim() || (!!this.decision() && this.decision() !== this.sel()!.decision)));
+  readonly subtitulo = computed(() => { const c = this.sel(); return c ? `Vale ${c.folio} · ${c.sucursal_t}` : null; });
+  /** «1,250.5» y «12.5» se entienden; vacío o cero no es una cantidad. */
+  readonly cantidadValida = computed(() => { const x = Number(this.cantidadNueva().replace(/,/g, '').trim()); return Number.isFinite(x) && x > 0 ? x : null; });
 
   ngOnInit(): void {
-    const q = this.route.snapshot.queryParamMap;
-    this.fStatus = q.get('status') ?? 'abiertos';
-    this.fResp = q.get('responsible_kind') ?? '';
-    this.fKind = q.get('kind') ?? '';
-    this.fWh = q.get('wh') ?? '';
-    this.fSearch = q.get('search') ?? '';
-    this.fSupplier = q.get('supplier_id') ?? '';
-    this.search$.pipe(debounceTime(280), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.onFilter());
-    this.reload();
-    if (this.canMapOrigin()) this.loadWarehouses();
-  }
-
-  // `has()` ya pasa a los roles de plataforma (isAdmin): sin eso un admin pierde el
-  // botón, porque su JSONB no enumera las claves nuevas (GOTCHAS §4).
-  canManage(): boolean { return this.perms.has(Permission.COMPRAS_HALLAZGOS_GESTIONAR); }
-  canMapOrigin(): boolean { return this.perms.has(Permission.COMMERCIAL_WAREHOUSES_GESTIONAR); }
-
-  loadWarehouses(): void {
-    this.whError.set(null);
-    this.comercial.listWarehouses(true).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (ws) => this.whOpts.set((ws || []).map((w: any) => ({ label: `${w.code} · ${w.name}`, value: w.id }))),
-      // Nunca tragar el error: "sin almacenes" y "sin permiso" no son lo mismo (GOTCHAS §4).
-      error: (e) => this.whError.set(e?.status === 403 ? 'sin permiso' : (e?.error?.message || 'error de red')),
+    this.teclea$.pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef)).subscribe(() => this.filtrar());
+    // La última petición gana: una respuesta vieja no pisa el filtro nuevo.
+    this.pedir$.pipe(
+      switchMap(() => this.traer().pipe(map((r) => ({ r, e: null })), catchError((x) => of({ r: null, e: this.motivo(x, 'cargar los reclamos') })))),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ r, e: falla }) => {
+      this.cargando.set(false);
+      this.error.set(falla);
+      // Sin respuesta, las cifras de arriba tampoco valen: se quedan en «—», no en las de antes.
+      this.respuesta.set(r ? { total: r.total, kpis: r.kpis, warehouses: r.warehouses } : null);
+      if (r) this.filas.set(r.data.map(reclamoEnLista));
     });
-  }
-
-  onFilter(): void {
-    this.router.navigate([], {
-      relativeTo: this.route, replaceUrl: true,
-      queryParams: {
-        status: this.fStatus || null, responsible_kind: this.fResp || null,
-        kind: this.fKind || null, wh: this.fWh || null, search: this.fSearch || null,
-        supplier_id: this.fSupplier || null,
-      },
-      queryParamsHandling: 'merge',
-    });
-    this.reload();
-  }
-
-  clearFilters(): void {
-    this.fStatus = 'abiertos'; this.fResp = ''; this.fKind = ''; this.fWh = ''; this.fSearch = ''; this.fSupplier = '';
-    this.onFilter();
-  }
-  clearSupplier(): void { this.fSupplier = ''; this.onFilter(); }
-
-  /** Nombre del proveedor filtrado, tomado de las propias filas (sin lookup extra). */
-  supplierName = computed(() => this.rows().find((r) => r.supplier_id === this.fSupplier)?.supplier_name || null);
-
-  reload(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.api.list({
-      status: this.fStatus || undefined,
-      responsible_kind: (this.fResp || undefined) as any,
-      kind: (this.fKind || undefined) as any,
-      search: this.fSearch || undefined,
-      supplier_id: this.fSupplier || undefined,
-      pageSize: 200,
-    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (r) => {
-        // El filtro por almacén se aplica sobre lo devuelto (sale de las propias filas).
-        const data = this.fWh ? r.data.filter((c) => c.warehouse_code === this.fWh) : r.data;
-        this.rows.set(data);
-        this.total.set(this.fWh ? data.length : r.total);
-        this.kpis.set(r.kpis);
-        this.loading.set(false);
-        if (r.kpis?.transfer_without_owner) this.loadPending();
-      },
-      error: (e) => {
-        this.loading.set(false);
-        this.error.set(e?.status === 403 ? 'No tienes permiso para ver la bandeja de reclamos.' : (e?.error?.message || 'Error de red'));
-      },
-    });
-  }
-
-  private loadPending(): void {
-    this.api.transferOrigins().pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (r) => this.pendingOrigins.set(r.pending || []), error: () => this.pendingOrigins.set([]) });
-  }
-
-  openFirstPending(): void {
-    const code = this.pendingOrigins()[0]?.code;
-    const row = this.rows().find((c) => c.responsible_code === code && !c.responsible_warehouse_id);
-    if (row) this.openPeek(row);
-  }
-
-  openPeek(c: ReceivingClaim): void {
-    this.sel.set(c);
-    this.qtyInput = c.qty_claimed;
-    this.note = '';
-    this.channel = '';
-    this.originWh = null;
-    this.peek.set(true);
-  }
-  onPeekChange(open: boolean): void {
-    this.peek.set(open);
-    if (!open) this.sel.set(null);
-  }
-
-  esAbierto(c: ReceivingClaim): boolean { return c.status === 'open' || c.status === 'claimed'; }
-  maxQty(c: ReceivingClaim): number { return Math.max(c.expected_qty, c.received_qty) || 999999; }
-  unidad(c: ReceivingClaim): string {
-    return c.qty_unit && c.qty_unit !== 'ambigua' ? ` ${c.qty_unit}` : '';
-  }
-
-  saveQty(c: ReceivingClaim): void {
-    const q = Number(this.qtyInput);
-    if (!(q > 0)) return;
-    this.busy.set(true);
-    this.api.setQty(c.id, q).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (upd) => { this.busy.set(false); this.applyUpdate(upd); this.toast.add({ severity: 'success', summary: 'Cantidad capturada', detail: `Se reclaman ${q}${this.unidad(upd)}.` }); },
-      error: (e) => { this.busy.set(false); this.toast.add({ severity: 'error', summary: 'No se pudo guardar', detail: e?.error?.message || 'Error' }); },
-    });
-  }
-
-  saveOrigin(c: ReceivingClaim): void {
-    if (!this.originWh || !c.responsible_code) return;
-    this.busy.set(true);
-    this.api.setTransferOrigin(c.responsible_code, this.originWh, this.note || undefined)
-      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: (r) => {
-          this.busy.set(false);
-          this.toast.add({
-            severity: 'success', summary: 'Dueño asignado',
-            detail: `${r.claims_reassigned} reclamo(s) de ${r.code} quedaron con responsable.`,
-          });
-          this.peek.set(false); this.sel.set(null); this.reload();
-        },
-        error: (e) => { this.busy.set(false); this.toast.add({ severity: 'error', summary: 'No se pudo asignar', detail: e?.error?.message || 'Error' }); },
+    // Un aviso de la campana abre esta misma pantalla con otros filtros, aunque ya esté abierta.
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => this.leerDireccion(q));
+    if (this.puedeAsignar) {
+      this.comercial.listWarehouses(true).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (ws) => this.almacenes.set((ws ?? []).map((w: { id: string; code: string }) => ({ label: warehouseName(w.code), value: w.id }))),
+        error: (x) => this.toast.add({ severity: 'warn', summary: 'No se cargaron las sucursales', detail: motivoHttp(x, 'cargar las sucursales') }),
       });
+    }
   }
 
-  act(c: ReceivingClaim, action: 'claim' | 'accepted' | 'discarded' | 'written_off'): void {
-    if (action === 'discarded' && !this.note.trim()) {
-      this.toast.add({ severity: 'warn', summary: 'Falta el motivo', detail: 'Para descartar hay que decir por qué era error de conteo: es lo único que saca al responsable de su cumplimiento.' });
-      return;
-    }
-    this.busy.set(true);
-    const call = action === 'claim'
-      ? this.api.markClaimed(c.id, { channel: this.channel || undefined, note: this.note || undefined })
-      : this.api.resolve(c.id, { resolution: action, note: this.note || undefined });
-    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (upd) => {
-        this.busy.set(false);
-        this.applyUpdate(upd);
-        this.toast.add({ severity: 'success', summary: this.statusLabel(upd.status), detail: `Vale ${upd.folio}.` });
-        if (!this.esAbierto(upd)) { this.peek.set(false); this.sel.set(null); }
-        this.reload();
-      },
-      error: (e) => { this.busy.set(false); this.toast.add({ severity: 'error', summary: 'No se pudo actualizar', detail: e?.error?.message || 'Error' }); },
+  private leerDireccion(q: ParamMap): void {
+    const nueva = EN_LA_DIRECCION.map((k) => q.get(k) ?? '').join('|');
+    if (nueva === this.enPantalla) return;
+    this.enPantalla = nueva;
+    if (this.sel() && !this.sucio()) this.cerrar();
+    this.sucursal.set(q.get('wh') ?? '');
+    this.tipo.set(q.get('kind') ?? '');
+    this.busca.set(q.get('search') ?? '');
+    this.proveedor.set(q.get('supplier_id') ?? '');
+    this.deQuien.set(q.get('responsible_kind') ?? '');
+    const desde = q.get('date_from');
+    this.rango.set(desde ? [fechaDeIso(desde), fechaDeIso(q.get('date_to') ?? desde)] : null);
+    const e = q.get('status');
+    // Un enlace que busca algo (el aviso de una recepción) lo enseña aunque ya esté decidido.
+    this.estado.set(ESTADOS.some((x) => x.value === e) ? (e as Estado) : this.busca() ? 'todos' : 'open');
+    this.cargar();
+  }
+
+  /** La primera página y, si hay más, las que siguen, hasta `PAGINAS`. */
+  private traer() {
+    return this.api.list(this.consulta(1)).pipe(
+      expand((r) => (r.page < PAGINAS && r.page * POR_PAGINA < r.total ? this.api.list(this.consulta(r.page + 1)) : EMPTY)),
+      reduce((todo, r) => ({ ...todo, data: [...todo.data, ...r.data] })),
+    );
+  }
+
+  /** «No tienes permiso» aquí quiere decir otra cosa que en el almacén: decide sólo Compras. */
+  private motivo(x: ErrorHttpLike, que: string): string {
+    return x?.status === 403 ? 'Tu usuario no tiene permiso para esto: lo que no cuadra lo decide Compras.' : motivoHttp(x, que);
+  }
+
+  private consulta(page: number): ClaimsQuery {
+    const r = this.rango();
+    return {
+      status: this.estado() === 'todos' ? undefined : this.estado(),
+      responsible_kind: (this.deQuien() || undefined) as ClaimsQuery['responsible_kind'],
+      kind: (this.tipo() || undefined) as ClaimsQuery['kind'],
+      warehouse_code: this.sucursal() || undefined,
+      supplier_id: this.proveedor() || undefined,
+      date_from: r?.[0] ? isoDeFechaLocal(r[0]) : undefined,
+      date_to: r?.[1] ? isoDeFechaLocal(r[1]) : undefined,
+      search: this.busca().trim() || undefined,
+      page, pageSize: POR_PAGINA,
+    };
+  }
+
+  cargar(): void {
+    this.cargando.set(true);
+    this.pedir$.next();
+  }
+
+  filtrar(): void {
+    const q = this.consulta(1);
+    const queryParams: Record<(typeof EN_LA_DIRECCION)[number], string | null> = {
+      status: this.estado(), kind: q.kind ?? null, wh: q.warehouse_code ?? null, search: q.search ?? null, supplier_id: q.supplier_id ?? null,
+      responsible_kind: q.responsible_kind ?? null, date_from: q.date_from ?? null, date_to: q.date_to ?? null,
+    };
+    this.enPantalla = EN_LA_DIRECCION.map((k) => queryParams[k] ?? '').join('|');
+    void this.router.navigate([], { relativeTo: this.route, replaceUrl: true, queryParams, queryParamsHandling: 'merge' });
+    this.cargar();
+  }
+
+  ponerEstado(v: string): void { this.estado.set(v as Estado); this.filtrar(); }
+  cambiarRango(r: Date[] | null): void {
+    this.rango.set(r?.[0] ? r : null);
+    if (!r?.[0] || r[1]) this.filtrar();
+  }
+  /** Un solo día escogido es un rango de un día. */
+  alCerrarRango(): void {
+    const r = this.rango();
+    if (r?.[0] && !r[1]) this.cambiarRango([r[0], r[0]]);
+  }
+  quitarProveedor(): void { this.proveedor.set(''); this.deQuien.set(''); this.filtrar(); }
+  quitarFiltros(): void {
+    this.sucursal.set(''); this.tipo.set(''); this.rango.set(null); this.busca.set(''); this.proveedor.set(''); this.deQuien.set('');
+    this.filtrar();
+  }
+
+  abrir(c: ReclamoEnLista | null): void {
+    if (!c) return;
+    this.sel.set(c);
+    this.regresar();
+    this.cantidadNueva.set('');
+    this.origen.set(null);
+  }
+  cerrar(): void { this.sel.set(null); }
+  cambiar(c: ReclamoEnLista): void { this.cambiando.set(true); this.decision.set(c.decision); this.falla.set(null); }
+  /** Al estado en que se abrió el panel: sin decisión nueva, sin cierre a medias y sin nota. */
+  regresar(): void { this.cambiando.set(false); this.cerrando.set(null); this.decision.set(null); this.nota.set(''); this.falla.set(null); }
+
+  /** La misma decisión en uno o en todos los de la recepción. Las que cierran preguntan antes: un reclamo cerrado no se reabre. */
+  guardar(cuales: readonly ReclamoEnLista[]): void {
+    const d = this.decision();
+    if (!d || !cuales.length || this.ocupado()) return;
+    if (['open', 'claimed'].includes(estadoDeLaDecision(d))) { this.mandar(d, cuales); return; }
+    const varios = cuales.length > 1;
+    this.confirmar.confirm({
+      header: TEXTO_DE_LA_DECISION[d],
+      message: varios ? `Se cierran ${cuales.length} productos del vale ${cuales[0].folio} y ya no se pueden cambiar.` : `Se cierra el reclamo de ${cuales[0].producto_t} y ya no se puede cambiar.`,
+      acceptLabel: varios ? `Cerrar los ${cuales.length}` : 'Cerrar reclamo', rejectLabel: 'Regresar', rejectButtonProps: { severity: 'secondary', outlined: true },
+      accept: () => this.mandar(d, cuales),
     });
   }
 
-  /** Optimista local: la fila y el panel reflejan el cambio sin esperar el reload. */
-  private applyUpdate(upd: ReceivingClaim): void {
-    this.rows.update((rs) => rs.map((r) => (r.id === upd.id ? { ...r, ...upd } : r)));
-    if (this.sel()?.id === upd.id) this.sel.set({ ...this.sel()!, ...upd });
+  /** Lo que falla se queda abierto y se dice cuál fue. */
+  private mandar(d: DecisionDeReclamo, cuales: readonly ReclamoEnLista[]): void {
+    if (this.ocupado()) return;
+    const note = this.nota().trim() || undefined;
+    this.ocupado.set(true);
+    this.falla.set(null);
+    from(cuales).pipe(
+      concatMap((c) => this.api.decide(c.id, { decision: d, note, seen_decision: c.decision }).pipe(
+        map((r) => ({ c, r, e: '', choque: false })),
+        catchError((x: ErrorHttpLike) => of({ c, r: null, e: this.motivo(x, 'guardar la decisión'), choque: x?.status === 409 })))),
+      toArray(), takeUntilDestroyed(this.destroyRef),
+    ).subscribe((hechos) => {
+      this.ocupado.set(false);
+      const bien = hechos.filter((h) => h.r);
+      const mal = hechos.filter((h) => !h.r);
+      for (const h of bien) this.poner(h.r!);
+      if (bien.length) this.avisar(TEXTO_DE_LA_DECISION[d], bien.length === 1 ? bien[0].c.producto_t : `${bien.length} productos del vale ${bien[0].c.folio}`);
+      if (mal.length) {
+        if (!mal.some((m) => m.c.id === this.sel()?.id)) this.sel.set(this.filas().find((x) => x.id === mal[0].c.id) ?? null);
+        this.falla.set(mal.length === 1 ? `${mal[0].c.producto_t}: ${mal[0].e}` : `Faltaron ${mal.length} productos. ${mal[0].e}`);
+        if (mal.some((m) => m.choque)) this.releer();
+        else if (bien.length) this.cargar();
+        return;
+      }
+      this.seguir(new Set(bien.map((h) => h.c.id)));
+    });
   }
 
-  statusLabel(s: string): string {
-    return ({ open: 'Sin reclamar', claimed: 'Reclamado', accepted: 'Lo reconoció', discarded: 'Error de conteo', written_off: 'No se recupera' } as Record<string, string>)[s] || s;
+  textoDeCerrar(c: ReclamoEnLista, x: Cierre): string {
+    return x === 'written_off' ? 'No se recupera' : x === 'discarded' ? 'Fue error de conteo' : textoDeCumplido(c.decision);
   }
-  statusSev(s: string): Sev {
-    return ({ open: 'warn', claimed: 'info', accepted: 'success', discarded: 'secondary', written_off: 'danger' } as Record<string, Sev>)[s] || 'secondary';
+
+  /** El segundo paso, en el mismo panel: dice que ya no se cambia y pide la nota de ese cierre. */
+  pedirCierre(x: Cierre): void {
+    this.regresar();
+    this.cerrando.set(x);
+    this.enfocar('rc-nota');
   }
-  kindLabel(k: string): string {
-    return ({ faltante: 'Faltante', 'dañado': 'Dañado', producto_incorrecto: 'Producto incorrecto', caducidad_corta: 'Caducidad corta' } as Record<string, string>)[k] || k;
+
+  /** Cierra el reclamo (no se reabre, ADR-053). Si estaba sin decidir, sigue el siguiente; si ya se había decidido, se queda en la lista. */
+  cerrarReclamo(c: ReclamoEnLista, resolution: Cierre): void {
+    const note = this.nota().trim() || undefined;
+    if (this.ocupado() || (resolution === 'discarded' && !note)) return;
+    const sinDecidir = c.status === 'open';
+    const texto = this.textoDeCerrar(c, resolution);
+    this.ocupado.set(true);
+    this.falla.set(null);
+    this.api.resolve(c.id, { resolution, note, seen_decision: c.decision }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.ocupado.set(false);
+        this.poner(r);
+        this.avisar(texto, c.producto_t);
+        if (sinDecidir) this.seguir(new Set([c.id])); else { this.cerrar(); this.cargar(); }
+      },
+      error: (x: ErrorHttpLike) => {
+        this.ocupado.set(false);
+        this.falla.set(this.motivo(x, 'cerrar el reclamo'));
+        if (x?.status === 409) this.releer();
+      },
+    });
   }
-  kindIcon(k: string): string {
-    return ({ faltante: 'pi-minus-circle', 'dañado': 'pi-exclamation-triangle', producto_incorrecto: 'pi-replay', caducidad_corta: 'pi-calendar-times' } as Record<string, string>)[k] || 'pi-circle';
+
+  /** Alguien más lo cambió: la lista y el panel enseñan cómo quedó, con el motivo a la vista. */
+  private releer(): void {
+    const id = this.sel()?.id;
+    this.cerrando.set(null);
+    this.cambiando.set(false);
+    this.cargar();
+    if (id) this.api.detail(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => { if (r.status !== 'open') this.decision.set(null); this.poner(r); },
+      error: () => undefined,
+    });
   }
-  /** GOTCHAS §6 — los numeric llegan como string: coercionar antes de formatear. */
-  money(v: unknown): string {
-    return (Number(v ?? 0) || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 2 });
+
+  guardarCantidad(c: ReclamoEnLista): void {
+    const cuanto = this.cantidadValida();
+    if (!cuanto || this.ocupado()) return;
+    this.ocupado.set(true);
+    this.falla.set(null);
+    this.api.setQty(c.id, cuanto).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => { this.ocupado.set(false); this.poner(r); this.avisar('Cantidad guardada', c.producto_t); this.cargar(); },
+      error: (x) => { this.ocupado.set(false); this.falla.set(this.motivo(x, 'guardar la cantidad')); },
+    });
   }
+
+  guardarOrigen(c: ReclamoEnLista): void {
+    const almacen = this.origen();
+    if (!almacen || !c.responsible_code || this.ocupado()) return;
+    this.ocupado.set(true);
+    this.falla.set(null);
+    this.api.setTransferOrigin(c.responsible_code, almacen).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => { this.ocupado.set(false); this.avisar('Sucursal asignada', r.claims_reassigned === 1 ? '1 reclamo' : `${r.claims_reassigned} reclamos`); this.cerrar(); this.cargar(); },
+      error: (x) => { this.ocupado.set(false); this.falla.set(motivoHttp(x, 'asignar la sucursal')); },
+    });
+  }
+
+  /** El que sigue por decidir se abre solo, listo para escoger; si ya no queda, se cierra el panel. */
+  private seguir(resueltos: ReadonlySet<string>): void {
+    const sig = siguientePorDecidir(this.filas(), resueltos);
+    if (sig) { this.abrir(sig); this.enfocar(`rc-d-${decisionesPara(sig.kind)[0]}`); } else this.cerrar();
+    this.cargar();
+  }
+  private poner(r: ReceivingClaim): void {
+    this.filas.update((fs) => fs.map((x) => (x.id === r.id ? reclamoEnLista({ ...x, ...r }) : x)));
+    // El abierto se queda abierto aunque la lista nueva ya no lo traiga: lo que otra persona decidió sale de «Falta decidir».
+    this.sel.update((s) => (s?.id === r.id ? reclamoEnLista({ ...s, ...r }) : s));
+  }
+  private avisar(summary: string, detail: string): void { this.toast.add({ severity: 'success', summary, detail }); }
+  private enfocar(id: string): void { setTimeout(() => this.doc.getElementById(id)?.focus()); }
+
+  quienDecidio(c: ReclamoEnLista): string {
+    const quien = c.resolved_at ? c.resolved_by_username : c.claimed_by_username;
+    const cuando = c.resolved_at ?? c.claimed_at;
+    if (!cuando) return '';
+    const f = new Date(cuando).toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+    return quien ? `${quien} · ${f}` : f;
+  }
+
+  /** Todo lo que cumple el filtro, no sólo lo que cabe en la pantalla. */
+  async exportar(): Promise<void> {
+    if (this.exportando()) return;
+    this.exportando.set(true);
+    try {
+      const todas = [...this.filas()];
+      for (let p = Math.ceil(todas.length / POR_PAGINA) + 1; todas.length < (this.respuesta()?.total ?? 0); p++) {
+        const r = await firstValueFrom(this.api.list(this.consulta(p)));
+        if (!r.data.length) break;
+        todas.push(...r.data.map(reclamoEnLista));
+      }
+      const cols: XlsxCol<ReclamoEnLista>[] = [
+        { header: 'Cierre de la recepción', get: (c) => isoDeFechaLocal(new Date(c.opened_at)), type: 'date', width: 16 },
+        { header: 'Sucursal', get: (c) => c.sucursal_t, width: 20 },
+        { header: 'Vale', get: (c) => c.folio },
+        { header: 'Orden de compra', get: (c) => c.oc_folio ?? '' },
+        { header: 'Proveedor', get: (c) => c.proveedor_t, width: 32 },
+        { header: 'SKU', get: (c) => c.sku ?? '' },
+        { header: 'Producto', get: (c) => c.product_name ?? '', width: 40 },
+        { header: 'Qué pasó', get: (c) => TEXTO_DEL_TIPO[c.kind], width: 18 },
+        { header: 'En el vale', get: (c) => c.expected_qty, type: 'decimal' },
+        { header: 'Llegó', get: (c) => c.received_qty, type: 'decimal' },
+        { header: 'Diferencia', get: (c) => (c.qty_claimed == null ? null : c.diferencia_n), type: 'decimal' },
+        { header: 'Unidad', get: (c) => this.unidad(c) },
+        { header: 'En cajas', get: (c) => (c.entry_write_id ? c.notes ?? '' : ''), width: 26 },
+        { header: 'Faltó, con impuestos', get: (c) => (c.amount_source === 'con_impuesto' && c.kind !== 'sobrante' ? c.amount : null), type: 'money', width: 18, total: true },
+        { header: 'Llegó de más, con impuestos', get: (c) => (c.amount_source === 'con_impuesto' && c.kind === 'sobrante' ? c.amount : null), type: 'money', width: 18, total: true },
+        ...(todas.some((c) => c.amount != null && c.amount_source !== 'con_impuesto')
+          ? [{ header: 'Importe, sin impuestos', get: (c: ReclamoEnLista) => (c.amount_source === 'con_impuesto' ? null : c.amount), type: 'money' as const, width: 18, total: true }] : []),
+        { header: 'Decisión', get: (c) => c.decision_t, width: 20 },
+        { header: 'Nota', get: (c) => c.resolution_note ?? '', width: 32 },
+        { header: 'Se cerró', get: (c) => (c.resolved_at ? isoDeFechaLocal(new Date(c.resolved_at)) : null), type: 'date' },
+        { header: 'Contó', get: (c) => c.counted_by ?? '', width: 18 },
+        { header: 'Cerró la recepción', get: (c) => c.closed_by ?? '', width: 18 },
+      ];
+      await exportXlsx(`reclamos-de-recepcion-${isoDeFechaLocal(new Date())}`, [
+        { name: 'Reclamos de recepción', title: 'Lo que no cuadró al recibir', subtitle: this.alcance(), rows: todas, cols },
+      ]);
+    } catch (x) {
+      this.toast.add({ severity: 'error', summary: 'No se exportó el reporte', detail: this.motivo(x as ErrorHttpLike, 'exportar el reporte') });
+    } finally {
+      this.exportando.set(false);
+    }
+  }
+  /** Con qué filtros salió el reporte. */
+  private alcance(): string {
+    const r = this.rango();
+    const f = (d: Date) => d.toLocaleDateString('es-MX');
+    return [
+      ESTADOS.find((e) => e.value === this.estado())!.label,
+      this.sucursal() ? warehouseName(this.sucursal()) : 'Todas las sucursales',
+      this.tipo() ? TEXTO_DEL_TIPO[this.tipo() as keyof typeof TEXTO_DEL_TIPO] : '',
+      this.proveedor() ? `Proveedor: ${this.nombreDelProveedor() ?? 'el del enlace'}` : '',
+      this.deQuien() ? (this.deQuien() === 'branch' ? 'Sólo traspasos' : 'Sólo proveedores') : '',
+      r?.[0] ? `Del ${f(r[0])} al ${f(r[1] ?? r[0])}` : '',
+      this.busca().trim() ? `Busca: ${this.busca().trim()}` : '',
+    ].filter(Boolean).join(' · ');
+  }
+  private unidad(c: ReclamoEnLista): string { return c.qty_unit === 'ambigua' ? '' : cantidadDelReclamo(1, c.qty_unit).replace(/^1\s*/, ''); }
+
+  hace(dias: number): string { return dias === 0 ? 'hoy' : dias === 1 ? 'hace 1 día' : `hace ${dias} días`; }
+  pesos(v: number): string { return v.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' }); }
 }

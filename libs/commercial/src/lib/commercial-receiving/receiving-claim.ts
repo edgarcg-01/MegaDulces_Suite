@@ -1,3 +1,4 @@
+import type { EstadoDeReclamo, TipoDeReclamo } from '@megadulces/contracts';
 import type { ReceivingOrigin } from './receiving-origin';
 
 /**
@@ -16,12 +17,13 @@ import type { ReceivingOrigin } from './receiving-origin';
 /**
  * Lo que se le reclama a alguien. Los tres primeros salen de la discrepancia del renglón al cerrar
  * el vale; `caducidad_corta` sale de una captura de caducidad ROJA que un supervisor rechazó
- * (`[CE.2.4]`): la mercancía llegó, pero vencida o con menos vida que la mínima.
+ * (`[CE.2.4]`): la mercancía llegó, pero vencida o con menos vida que la mínima. `sobrante` sale sólo del cierre de una OC
+ * (`[PQ.112.19]`): Compras decide si se devuelve o se queda; no es algo que se le cobre a nadie.
  */
-export type ReceivingClaimKind = 'faltante' | 'dañado' | 'producto_incorrecto' | 'caducidad_corta';
+export type ReceivingClaimKind = TipoDeReclamo;
 
 /** `[CE.2.4]` Todos los tipos de reclamo, para filtrar la bandeja. */
-export const CLAIM_KINDS: readonly ReceivingClaimKind[] = ['faltante', 'dañado', 'producto_incorrecto', 'caducidad_corta'];
+export const CLAIM_KINDS: readonly ReceivingClaimKind[] = ['faltante', 'dañado', 'producto_incorrecto', 'caducidad_corta', 'sobrante'];
 
 /** `[CE.2.4]` Reglas del semáforo que, al rechazarse la mercancía, son culpa de quien la mandó. */
 export const RULES_CADUCIDAD_CORTA: readonly string[] = ['expired', 'min_shelf_life', 'older_than_existing'];
@@ -31,7 +33,7 @@ export function claimDedupKeyCaptura(captureId: string): string {
   return `recv-capture:${captureId}`;
 }
 
-export type ReceivingClaimStatus = 'open' | 'claimed' | 'accepted' | 'discarded' | 'written_off';
+export type ReceivingClaimStatus = EstadoDeReclamo;
 
 /** `supplier` = proveedor externo · `branch` = la sucursal que embarcó el traspaso. */
 export type ReceivingResponsibleKind = 'supplier' | 'branch';

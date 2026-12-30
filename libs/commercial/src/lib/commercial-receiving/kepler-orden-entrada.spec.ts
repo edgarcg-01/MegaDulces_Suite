@@ -39,6 +39,13 @@ describe('diferenciasConElVale (DR31: sólo se escribe lo que cuadra con el vale
     expect(d).toContain('el renglón 3 no está en el vale');
   });
 
+  it('un renglón en cero sin recibir no es diferencia; recibir algo de él sí', () => {
+    const vale = [...VALE, { renglon: 3, sku: '59082', cantidad: 0, unidad: 'PZA', almacen: '1' }, { renglon: 4, sku: '', cantidad: 0, unidad: '', almacen: '0' }];
+    const completo = [{ renglon: 1, cantidad: 1470 }, { renglon: 2, cantidad: 12.5 }];
+    expect(diferenciasConElVale(vale, completo)).toEqual([]);
+    expect(diferenciasConElVale(vale, [...completo, { renglon: 3, cantidad: 4 }])).toEqual(['59082: el vale trae 0 PZA y se recibieron 4']);
+  });
+
   it('nada recibido contra un vale con renglones: no cuadra', () => {
     expect(diferenciasConElVale(VALE, [])).toHaveLength(2);
   });

@@ -118,11 +118,12 @@ SELECT r.sucursal || '/' || r.folio AS clave, r.folio::text AS folio, COALESCE(N
  ORDER BY r.receipt_date, r.folio
  LIMIT ${LIM}`;
 
+/** Sin lo de una OC recibida en la Suite (`entry_write_id`): eso lo decide Compras, no la sucursal (`[PQ.112.19]`). */
 export const SQL_RECLAMOS = `
 SELECT c.id::text AS clave, COALESCE(c.folio, c.source_ref, '')::text AS folio, COALESCE(c.product_name, c.sku) AS detalle,
        c.created_at::date AS fecha, c.amount AS monto, count(*) OVER()::int AS total
   FROM commercial.receiving_claims c
- WHERE c.tenant_id = :t AND c.status IN ('open', 'claimed')
+ WHERE c.tenant_id = :t AND c.status IN ('open', 'claimed') AND c.entry_write_id IS NULL
    AND (c.warehouse_id = :wh OR c.responsible_warehouse_id = :wh)
  ORDER BY c.created_at
  LIMIT ${LIM}`;

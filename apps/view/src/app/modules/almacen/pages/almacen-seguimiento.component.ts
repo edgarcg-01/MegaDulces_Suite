@@ -1,11 +1,13 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import type { Subscription } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TableModule } from 'primeng/table';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
+import { DatePickerModule } from 'primeng/datepicker';
 import { DialogModule } from 'primeng/dialog';
 import { CheckboxModule } from 'primeng/checkbox';
 import { ToastModule } from 'primeng/toast';
@@ -20,12 +22,24 @@ import { SegmentedComponent, type SegOption } from '../../../shared/components/s
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { motivoHttp } from '../shared/http-motivo';
 import {
-  SeguimientoApi, type FollowUpCandidate, type FollowUpInbox, type FollowUpItem, type FollowUpList, type FollowUpRow,
+  SeguimientoApi, type FollowUpCandidate, type FollowUpInbox, type FollowUpItem, type FollowUpList, type FollowUpNegatives, type FollowUpRow,
 } from '../seguimiento/seguimiento.api';
 import {
   avisoDelPulso, cantidad, cantidadConSigno, coincide, colaDeLaOpcion, conteos, diaYHora, dinero, filtrar, lineaDeHistoria, lineaDePersona, nombreDeUnidad, personas, porQueNoSeRectifica,
   rectificable, resultado, resumen, sePuedeVolverAContar, sinFichaPorContar, textoDeRectificada, textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
+  aplicaExtras, hayExtras, keplerParaFiltro, motivosParaFiltro, ordenar, personasParaFiltro, SIN_EXTRAS,
+  type Direccion, type FiltrosExtra, type OpcionDeFiltro, type Orden,
 } from '../seguimiento/seguimiento.logic';
+
+/** El día que se eligió en el calendario, como `YYYY-MM-DD` y sin pasar por UTC. */
+function diaISO(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** «Ana (12)»: el filtro dice cuántas filas te va a dejar antes de que lo elijas. */
+function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }[] {
+  return opciones.map((o) => ({ value: o.value, texto: `${o.label} (${o.count})` }));
+}
 
 /**
  * ⭐⭐ `[ICR.SEG.4]` **Seguimiento del inventario — la pantalla de Prevención** (C3 del plan del seguimiento; tipo
@@ -46,7 +60,7 @@ import {
 @Component({
   selector: 'app-almacen-seguimiento',
   standalone: true,
-  imports: [FormsModule, RouterLink, TableModule, ButtonModule, SelectModule, InputTextModule, DialogModule, CheckboxModule, ToastModule,
+  imports: [FormsModule, RouterLink, TableModule, ButtonModule, SelectModule, InputTextModule, DatePickerModule, DialogModule, CheckboxModule, ToastModule,
     LoadStateComponent, FreshnessPillComponent, SegmentedComponent, SidePeekComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -105,12 +119,20 @@ import {
               <li class="sg-tenue">Nadie designado todavía.</li>
             }
           </ul>
-          @if (puedeGestionar() && l.list.status === 'abierta') {
-            <button pButton type="button" [severity]="l.list.assignees.length ? 'secondary' : undefined" [outlined]="!!l.list.assignees.length"
-                    (click)="abrirDesignar()">
-              <span class="p-button-icon p-button-icon-left pi pi-users" aria-hidden="true"></span>
-              <span class="p-button-label">{{ l.list.assignees.length ? 'Cambiar personas' : 'Designar personas' }}</span>
-            </button>
+          @if (puedeGestionar()) {
+            <div class="sg-acciones">
+              <!-- [ICR.SEG.29] También con la lista terminada: mandarlos la vuelve a abrir. -->
+              <button pButton type="button" severity="secondary" [outlined]="true" (click)="abrirNegativos()">
+                <span class="p-button-label">Mandar negativos a contar</span>
+              </button>
+              @if (l.list.status === 'abierta') {
+                <button pButton type="button" [severity]="l.list.assignees.length ? 'secondary' : undefined" [outlined]="!!l.list.assignees.length"
+                        (click)="abrirDesignar()">
+                  <span class="p-button-icon p-button-icon-left pi pi-users" aria-hidden="true"></span>
+                  <span class="p-button-label">{{ l.list.assignees.length ? 'Cambiar personas' : 'Designar personas' }}</span>
+                </button>
+              }
+            </div>
           }
         </div>
 
@@ -120,21 +142,57 @@ import {
                  placeholder="SKU o nombre" aria-label="Buscar producto" enterkeyhint="search" autocomplete="off" />
         </div>
 
+        <!-- Cada filtro se ofrece sólo si esta lista tiene de dónde elegir: uno siempre vacío es ruido. -->
+        <div class="sg-filtros sg-filtros--extra">
+          @if (opcPersonas().length > 1) {
+            <p-select class="sg-sel" [options]="opcPersonas()" [ngModel]="extras().persona" (ngModelChange)="ponerExtra('persona', $event)"
+                      optionLabel="texto" optionValue="value" [showClear]="true" placeholder="Quién lo contó"
+                      ariaLabel="Filtrar por quién lo contó" appendTo="body"></p-select>
+          }
+          @if (opcMotivos().length > 1) {
+            <p-select class="sg-sel" [options]="opcMotivos()" [ngModel]="extras().motivo" (ngModelChange)="ponerExtra('motivo', $event)"
+                      optionLabel="texto" optionValue="value" [showClear]="true" placeholder="Motivo de cierre"
+                      ariaLabel="Filtrar por motivo de cierre" appendTo="body"></p-select>
+          }
+          @if (opcKepler().length > 1) {
+            <p-select class="sg-sel" [options]="opcKepler()" [ngModel]="extras().kepler" (ngModelChange)="ponerExtra('kepler', $event)"
+                      optionLabel="texto" optionValue="value" [showClear]="true" placeholder="Enviado a Kepler"
+                      ariaLabel="Filtrar por si ya se envió a Kepler" appendTo="body"></p-select>
+          }
+          <input pInputText type="number" inputmode="decimal" class="sg-monto" min="0" step="100"
+                 [ngModel]="extras().montoMinimo" (ngModelChange)="ponerExtra('montoMinimo', $event)"
+                 placeholder="Desde $ (sin IVA)" aria-label="Ver sólo diferencias desde este monto, sin IVA" />
+          @if (hayFiltrosExtra()) {
+            <button pButton type="button" [text]="true" size="small" (click)="limpiarExtras()">
+              <span class="p-button-icon p-button-icon-left pi pi-filter-slash" aria-hidden="true"></span>
+              <span class="p-button-label">Quitar filtros</span>
+            </button>
+          }
+        </div>
+
         <!-- [ICR.SEG.9] Sin .dt-scope la consulta de contenedor no tiene qué medir y .dt-stack no apilaba a 390 px. -->
         <div class="dt-scope">
         <p-table [value]="visibles()" selectionMode="single" dataKey="task_id" size="small" [rowHover]="true"
-                 [paginator]="visibles().length > tam" [rows]="tam"
+                 [paginator]="visibles().length > tam" [rows]="tam" [customSort]="true" removableSort (sortFunction)="alOrdenar($any($event))"
                  class="surf-table surf-table--plain surf-table--sticky dt-stack dt-aire" (onRowSelect)="abrir($any($event).data)" (onRowUnselect)="abrir($any($event).data)">
           <ng-template #header>
             <tr>
-              <th>Producto</th>
-              <th class="comm-num">UxC</th>
-              <th class="comm-num">Sistema</th>
-              <th class="comm-num">Conteo</th>
-              <th class="comm-num">Encontró</th>
-              <th class="comm-num">Diferencia</th>
-              <th class="comm-num">Rectificación</th>
-              <th>Resultado</th>
+              <th scope="col" pSortableColumn="producto">Producto <p-sort-icon field="producto" /></th>
+              <th scope="col" class="comm-num">UxC</th>
+              <!-- Sistema, Conteo y Encontró NO se ordenan: cada fila trae su propia unidad (paq, pz, kg) y
+                   el número crudo no se puede comparar entre productos. El rótulo lo dice. -->
+              <th scope="col" class="comm-num" title="Cada producto en su unidad: no se puede ordenar">Sistema</th>
+              <th scope="col" class="comm-num" title="Cada producto en su unidad: no se puede ordenar">Conteo</th>
+              <th scope="col" class="comm-num" title="Cada producto en su unidad: no se puede ordenar">Encontró</th>
+              <!-- Existencia final = la cantidad con la que el CIERRE se quedó, que no siempre es el conteo:
+                   en el folio INV-2026-00034, 294 renglones cerraron con una cantidad distinta de la contada
+                   (CHOC EST SUIZO: contó 23,936 y cerró en 23,336). Hoy la pantalla no la muestra en ningún
+                   lado, así que ese ajuste del cierre no se ve. Sale de la MISMA expresión que Diferencia. -->
+              <th scope="col" class="comm-num"
+                  title="La cantidad con la que cerró el inventario, que no siempre es la contada. Cada producto en su unidad: no se puede ordenar">Existencia final</th>
+              <th scope="col" class="comm-num" pSortableColumn="diferencia">Diferencia <p-sort-icon field="diferencia" /></th>
+              <th scope="col" class="comm-num" pSortableColumn="rectificacion">Rectificación <p-sort-icon field="rectificacion" /></th>
+              <th scope="col" pSortableColumn="resultado">Resultado <p-sort-icon field="resultado" /></th>
             </tr>
           </ng-template>
           <ng-template #body let-r>
@@ -148,6 +206,8 @@ import {
               <td class="comm-num dt-num" data-label="Sistema" role="cell">{{ cant(r.expected_qty, r.unit_base) }}</td>
               <td class="comm-num dt-num" data-label="Conteo" role="cell">{{ cant(r.counted_qty, r.unit_base) }}</td>
               <td class="comm-num dt-num sg-fuerte" data-label="Encontró" role="cell">{{ cant(r.recount?.quantity, r.unit_base) }}</td>
+              <!-- La existencia que quedó buena al cerrar el conteo, en la unidad base de la ficha. -->
+              <td class="comm-num dt-num" data-label="Existencia final" role="cell">{{ cant(r.final_qty, r.unit_base) }}</td>
               <td class="comm-num dt-num" data-label="Diferencia" role="cell"><div>
                 <span>{{ signo(r.variance_qty, r.unit_base) }}</span>
                 <span class="sg-tenue sg-bloque">{{ pesos(r.variance_value) }}</span>
@@ -173,11 +233,11 @@ import {
             </tr>
           </ng-template>
           <ng-template #emptymessage>
-            <tr><td colspan="8" class="sg-tenue">Ningún producto con este filtro.</td></tr>
+            <tr><td colspan="9" class="sg-tenue">Ningún producto con este filtro.</td></tr>
           </ng-template>
         </p-table>
         </div>
-        <p class="sg-pie">Mostrando {{ visibles().length }} de {{ cuantos().todos }} productos, de mayor a menor valor de la diferencia del inventario. Montos sin IVA.</p>
+        <p class="sg-pie">Mostrando {{ visibles().length }} de {{ cuantos().todos }} productos, {{ comoEstaOrdenado() }}. Montos sin IVA; cada cantidad, en la unidad de su producto.</p>
       }
     </app-load-state>
 
@@ -227,6 +287,9 @@ import {
             <dt>Inventario</dt><dd>{{ cant(r.counted_qty, r.unit_base) }}</dd>
             <dt>Encontró la sucursal</dt><dd>{{ cant(r.recount?.quantity, r.unit_base) }}</dd>
             <dt>Kepler al recontar</dt><dd>{{ cant(r.recount?.kepler_at_recount, r.unit_base) }}</dd>
+            <!-- Va antes de la diferencia porque es de donde sale: cuando no coincide con «Inventario», el
+                 cierre movió la cantidad, y ésta es la única vista donde eso se ve renglón por renglón. -->
+            <dt>Con la que cerró</dt><dd>{{ cant(r.final_qty, r.unit_base) }}</dd>
             <dt>Diferencia del inventario</dt><dd>{{ signo(r.variance_qty, r.unit_base) }} · {{ pesos(r.variance_value) }}</dd>
             <dt>Rectificación</dt><dd>{{ signo(r.rectification, r.unit_base) }}@if (r.rectification_value != null) { · {{ pesos(r.rectification_value) }} }</dd>
             <dt>Costo unitario sin IVA</dt><dd>{{ pesos2(r.unit_cost) }}</dd>
@@ -344,6 +407,29 @@ import {
         </button>
       </ng-template>
     </p-dialog>
+
+    <!-- [ICR.SEG.29] Se dice cuántos son antes de mandarlos: es trabajo para la sucursal. -->
+    <p-dialog [visible]="verNegativos()" (visibleChange)="$event || cerrarNegativos()" [modal]="true" header="Mandar negativos a contar"
+              [style]="{ width: '30rem', maxWidth: '96vw' }" [dismissableMask]="!mandando()" [closable]="!mandando()" [closeOnEscape]="!mandando()">
+      <p>Productos de este inventario con existencia negativa en Kepler que no están en la lista.</p>
+      <label class="sg-campo" for="sg-neg-desde">Con salida desde</label>
+      <p-datepicker inputId="sg-neg-desde" [ngModel]="negDesde()" (ngModelChange)="leerNegativos($event)" [maxDate]="hoy" [readonlyInput]="true"
+                    [disabled]="mandando()" dateFormat="dd/mm/yy" [showIcon]="true" appendTo="body"></p-datepicker>
+      <app-load-state [loading]="leyendoNegativos()" [error]="errorNegativos()" (retry)="leerNegativos(negDesde())">
+        @if (negativos(); as n) {
+          <p role="status"><b>{{ textoNegativos(n) }}</b></p>
+          @if (n.without_unit) { <p class="sg-tenue">{{ n.without_unit }} más sin ficha de Kepler en la sucursal: no se mandan.</p> }
+          @if (n.total && n.list_closed) { <p>La lista ya terminó: se vuelve a abrir.</p> }
+        }
+      </app-load-state>
+      @if (errorMandar(); as e) { <p class="sg-error" role="alert">{{ e }}</p> }
+      <ng-template #footer>
+        <button pButton type="button" [text]="true" severity="secondary" [disabled]="mandando()" (click)="cerrarNegativos()"><span class="p-button-label">Cancelar</span></button>
+        <button pButton type="button" [disabled]="!negativos()?.total || leyendoNegativos() || mandando()" [loading]="mandando()" (click)="mandarNegativos()">
+          <span class="p-button-label">{{ negativos()?.total ? 'Mandar ' + negativos()!.total + ' a contar' : 'Mandar a contar' }}</span>
+        </button>
+      </ng-template>
+    </p-dialog>
   `,
   styles: [`
     :host { display: block; }
@@ -359,6 +445,7 @@ import {
     .sg-pulso--ambar { background: var(--warn-soft-bg); color: var(--warn-soft-fg); border-color: transparent; }
     .sg-resumen { margin: 0 0 var(--sp-3); font-size: var(--fs-lg); font-weight: 600; color: var(--text-main); font-variant-numeric: tabular-nums; }
     .sg-personas { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-4); }
+    .sg-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
     .sg-personas ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-main); }
     .sg-personas li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
     .sg-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }
@@ -414,6 +501,11 @@ export class AlmacenSeguimientoComponent {
   readonly filtro = signal<Filtro>('todos');
   readonly busqueda = signal('');
 
+  /** Los filtros que no son el segmentado, y el orden que eligió quien mira. */
+  readonly extras = signal<FiltrosExtra>(SIN_EXTRAS);
+  readonly ordenCampo = signal<Orden | null>(null);
+  readonly ordenDir = signal<Direccion>('desc');
+
   readonly sembrando = signal<string | null>(null);
   readonly avisoSiembra = signal<{ texto: string; reglas: boolean } | null>(null);
 
@@ -440,6 +532,17 @@ export class AlmacenSeguimientoComponent {
   readonly motivoRepetir = signal('');
   readonly repitiendo = signal(false);
   readonly errorRepetir = signal<string | null>(null);
+  /** `[ICR.SEG.29]` Los negativos que se mandarían a contar, y desde qué día de salida. */
+  readonly verNegativos = signal(false);
+  readonly negativos = signal<FollowUpNegatives | null>(null);
+  readonly negDesde = signal<Date | null>(null);
+  readonly leyendoNegativos = signal(false);
+  readonly errorNegativos = signal<string | null>(null);
+  readonly mandando = signal(false);
+  readonly errorMandar = signal<string | null>(null);
+  readonly hoy = new Date();
+  /** La última consulta manda: al cambiar la fecha dos veces, la respuesta vieja no pisa a la nueva. */
+  private lecturaDeNegativos?: Subscription;
   readonly uid = computed(() => this.auth.user()?.sub ?? null);
 
   readonly opcionesDeLista = computed(() =>
@@ -449,7 +552,31 @@ export class AlmacenSeguimientoComponent {
   readonly cuantos = computed(() => conteos(this.filas()));
   readonly visibles = computed(() => {
     const q = this.busqueda();
-    return filtrar(this.filas(), this.filtro()).filter((r) => coincide(r, q));
+    const x = this.extras();
+    const base = filtrar(this.filas(), this.filtro()).filter((r) => coincide(r, q) && aplicaExtras(r, x));
+    // El orden se hace acá, no en la tabla: así lo no medido queda arriba mire a donde mire (ley 12).
+    return ordenar(base, this.ordenCampo(), this.ordenDir());
+  });
+
+  /** Las opciones de cada filtro salen de las filas de ESTA lista, nunca de un catálogo fijo. */
+  readonly opcPersonas = computed(() => conCuenta(personasParaFiltro(this.filas())));
+  readonly opcMotivos = computed(() => conCuenta(motivosParaFiltro(this.filas())));
+  readonly opcKepler = computed(() => conCuenta(keplerParaFiltro(this.filas())));
+  readonly hayFiltrosExtra = computed(() => hayExtras(this.extras()));
+
+  /** El pie dice por qué está ordenado así: un orden que no se declara es un orden que engaña. */
+  readonly comoEstaOrdenado = computed(() => {
+    const campo = this.ordenCampo();
+    if (!campo) return 'de mayor a menor valor de la diferencia del inventario';
+    const sube = this.ordenDir() === 'asc';
+    switch (campo) {
+      case 'producto': return sube ? 'por producto, de la A a la Z' : 'por producto, de la Z a la A';
+      case 'resultado': return sube ? 'por resultado, de la A a la Z' : 'por resultado, de la Z a la A';
+      case 'rectificacion':
+        return sube ? 'de menor a mayor valor de la rectificación' : 'de mayor a menor valor de la rectificación';
+      default:
+        return sube ? 'de menor a mayor valor de la diferencia' : 'de mayor a menor valor de la diferencia';
+    }
   });
   readonly filtros = computed<SegOption[]>(() => {
     const c = this.cuantos();
@@ -508,6 +635,28 @@ export class AlmacenSeguimientoComponent {
       if (id && id !== this.countId()) this.countId.set(id);
     });
     this.recargar();
+  }
+
+  /** Cambia un filtro dejando los otros como están. Un valor vacío lo apaga, no lo pone en cero. */
+  ponerExtra(cual: keyof FiltrosExtra, valor: unknown): void {
+    const limpio = valor === '' || valor === undefined || valor === null || (typeof valor === 'number' && !isFinite(valor))
+      ? null
+      : valor;
+    this.extras.update((x) => ({ ...x, [cual]: limpio }) as FiltrosExtra);
+  }
+
+  limpiarExtras(): void {
+    this.extras.set(SIN_EXTRAS);
+  }
+
+  /**
+   * La tabla avisa qué columna tocaron; el orden lo hace `visibles()`.
+   * Al tercer clic PrimeNG manda el campo vacío y se vuelve al orden del servidor.
+   */
+  alOrdenar(e: { field?: string | null; order?: number }): void {
+    const campo = (e.field ?? null) as Orden | null;
+    this.ordenCampo.set(campo);
+    this.ordenDir.set(e.order === 1 ? 'asc' : 'desc');
   }
 
   recargar(): void {
@@ -700,6 +849,64 @@ export class AlmacenSeguimientoComponent {
       error: (e) => {
         this.repitiendo.set(false);
         this.errorRepetir.set(motivoHttp(e, 'pedir que se vuelva a contar'));
+      },
+    });
+  }
+
+  abrirNegativos(): void {
+    this.errorMandar.set(null);
+    this.negDesde.set(null);
+    this.verNegativos.set(true);
+    this.leerNegativos(null);
+  }
+
+  cerrarNegativos(): void {
+    if (this.mandando()) return;
+    this.lecturaDeNegativos?.unsubscribe();
+    this.verNegativos.set(false);
+  }
+
+  leerNegativos(desde: Date | null): void {
+    const id = this.countId();
+    if (!id) return;
+    this.lecturaDeNegativos?.unsubscribe();
+    this.negativos.set(null);
+    this.errorNegativos.set(null);
+    this.errorMandar.set(null);
+    this.leyendoNegativos.set(true);
+    if (desde) this.negDesde.set(desde);
+    this.lecturaDeNegativos = this.api.negativos(id, desde ? diaISO(desde) : null).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (n) => {
+        this.negativos.set(n);
+        this.negDesde.set(new Date(`${n.since}T12:00:00`));
+        this.leyendoNegativos.set(false);
+      },
+      error: (e) => {
+        this.leyendoNegativos.set(false);
+        this.errorNegativos.set(motivoHttp(e, 'leer los negativos'));
+      },
+    });
+  }
+
+  readonly textoNegativos = (n: FollowUpNegatives): string =>
+    !n.total ? 'No hay negativos por mandar.' : n.total === 1 ? '1 producto por contar.' : `${n.total.toLocaleString('es-MX')} productos por contar.`;
+
+  mandarNegativos(): void {
+    const id = this.countId();
+    const n = this.negativos();
+    if (!id || !n?.total || this.mandando()) return;
+    this.mandando.set(true);
+    this.errorMandar.set(null);
+    this.api.mandarNegativos(id, n.since).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.mandando.set(false);
+        this.verNegativos.set(false);
+        this.toast.add({ severity: 'success', summary: r.sent === 1 ? '1 producto quedó por contar.' : `${r.sent.toLocaleString('es-MX')} productos quedaron por contar.` });
+        this.recargar();
+      },
+      error: (e) => {
+        this.mandando.set(false);
+        this.errorMandar.set(motivoHttp(e, 'mandarlos a contar'));
       },
     });
   }

@@ -11,6 +11,8 @@ import type { DepositoClase, DepositoCobro, DepositoCuentaSinDescarga, Depositos
  */
 
 export type FiltroClase = DepositoClase | 'todos';
+/** `[CAU.8.6]` Quién escribió el cobro en Kepler: el filtro de la pantalla. */
+export type FiltroKepler = 'todos' | 'suite' | 'mano';
 
 export const ETIQUETA_CLASE: Record<DepositoClase, string> = {
   falta_depositar: 'Falta depositar',
@@ -107,10 +109,38 @@ export function opcionesSucursal(cobros: ReadonlyArray<DepositoCobro>, clase: Fi
 export interface Filtros {
   clase: FiltroClase;
   sucursal: string | null;
+  /** `[CAU.8.6]` Acota, igual que la sucursal, toda la pantalla. Sin él, todos. */
+  kepler?: FiltroKepler;
 }
 
 export function filtrar(cobros: ReadonlyArray<DepositoCobro>, f: Filtros): DepositoCobro[] {
-  return cobros.filter((c) => (f.clase === 'todos' || c.clase === f.clase) && (!f.sucursal || c.sucursal === f.sucursal));
+  return cobros.filter((c) => (f.clase === 'todos' || c.clase === f.clase) && (!f.sucursal || c.sucursal === f.sucursal)
+    && (!f.kepler || f.kepler === 'todos' || c.escrito_por === f.kepler));
+}
+
+/**
+ * `[CAU.8.6]` Las opciones del filtro «Quién lo escribió en Kepler», con cuántos cobros da cada una sobre la lista de la pantalla
+ * (la clase y la sucursal elegidas): el número es el que la lista va a mostrar. Un cobro sin dato sólo cuenta en «Todos».
+ */
+export function opcionesKepler(cobros: ReadonlyArray<DepositoCobro>): Array<{ value: string; label: string; count: number }> {
+  const suite = cobros.filter((c) => c.escrito_por === 'suite').length;
+  const mano = cobros.filter((c) => c.escrito_por === 'mano').length;
+  return [{ value: '', label: 'Todos', count: cobros.length }, { value: 'suite', label: 'La Suite', count: suite }, { value: 'mano', label: 'A mano', count: mano }];
+}
+
+/** `[CAU.8.6]` Lo que dice el Excel en «En Kepler». Sin dato no es «a mano». */
+export function textoKepler(c: Pick<DepositoCobro, 'escrito_por'>): string {
+  return c.escrito_por === 'suite' ? 'Lo escribió la Suite' : c.escrito_por === 'mano' ? 'Capturado a mano' : 'Sin dato';
+}
+
+/**
+ * `[CAU.8.6]` El aviso de un cobro capturado a mano que podría repetir uno de la Suite. Es un posible: el importe solo no identifica
+ * a nadie, así que dice qué revisar y no qué hacer en Kepler.
+ */
+export function textoDuplicado(c: Pick<DepositoCobro, 'duplica_a'>): string | null {
+  return c.duplica_a
+    ? `Podría repetir el cobro ${c.duplica_a}, que escribió la Suite: mismo importe y fechas cercanas. Revisa si es el mismo depósito.`
+    : null;
 }
 
 /** Los campos que encuentra el buscador: cliente (nombre y clave), folio, vendedor, la sucursal por su nombre y su código, y la cuenta. */
@@ -165,9 +195,12 @@ export function respuesta(r: Resumen, desde: string, hoy: string): string {
 }
 
 /** El universo del número (regla 15 de la hoja): periodo, sucursales y base, y desde cuándo cuenta «lo de antes». */
-export function universo(resp: Pick<DepositosRespuesta, 'desde' | 'hasta' | 'hoy' | 'conciliacion_desde'>, sucursal: string | null): string {
+export function universo(
+  resp: Pick<DepositosRespuesta, 'desde' | 'hasta' | 'hoy' | 'conciliacion_desde'>, sucursal: string | null, kepler: FiltroKepler = 'todos',
+): string {
   const donde = sucursal ? warehouseName(sucursal) : 'todas las sucursales';
-  return `Cobros de crédito del ${fechaCorta(resp.desde, resp.hoy)} al ${fechaCorta(resp.hasta, resp.hoy)}, ${donde}, con impuestos. `
+  const quien = kepler === 'suite' ? ' que escribió la Suite en Kepler' : kepler === 'mano' ? ' capturados a mano en Kepler' : '';
+  return `Cobros de crédito${quien} del ${fechaCorta(resp.desde, resp.hoy)} al ${fechaCorta(resp.hasta, resp.hoy)}, ${donde}, con impuestos. `
     + `Incluye los de antes (desde el ${fechaCorta(resp.conciliacion_desde, resp.hoy)}) que todavía no están confirmados en el banco.`;
 }
 
@@ -200,6 +233,7 @@ export function cobrosDeCuentaSinBanco(cobros: ReadonlyArray<DepositoCobro>, cue
 export function avisosNoMedido(noMedido: ReadonlyArray<string> | null | undefined): string[] {
   const out: string[] = [];
   if (noMedido?.includes('vendedores')) out.push('No se pudo leer el vendedor de cada cliente: la columna dice «Sin dato».');
+  if (noMedido?.includes('escritos')) out.push('No se pudo leer qué cobros escribió la Suite en Kepler: la columna «En Kepler» dice «Sin dato».');
   if (noMedido?.includes('posibles')) out.push('No se pudieron buscar depósitos del mismo importe: algunos de «Falta depositar» podrían ser sólo «Falta ligar».');
   return out;
 }
@@ -270,13 +304,14 @@ export function vacio(clase: FiltroClase, q: string, r: Resumen): { texto: strin
 }
 
 /** Los filtros en la dirección (T.5): un enlace compartido abre lo mismo. */
-export function aParametros(p: { desde: string | null; hasta: string | null; clase: FiltroClase; sucursal: string | null; q: string }): Record<string, string> {
+export function aParametros(p: { desde: string | null; hasta: string | null; clase: FiltroClase; sucursal: string | null; q: string; kepler?: FiltroKepler }): Record<string, string> {
   const out: Record<string, string> = {};
   if (p.desde) out['desde'] = p.desde;
   if (p.hasta) out['hasta'] = p.hasta;
   if (p.clase !== 'falta_depositar') out['clase'] = p.clase;
   if (p.sucursal) out['sucursal'] = p.sucursal;
   if (p.q.trim()) out['q'] = p.q.trim();
+  if (p.kepler && p.kepler !== 'todos') out['kepler'] = p.kepler;
   return out;
 }
 
@@ -294,6 +329,12 @@ export function deParametros(q: { get(k: string): string | null }): { desde: str
     sucursal: /^\d{2}$/.test(q.get('sucursal') ?? '') ? q.get('sucursal') : null,
     q: q.get('q') ?? '',
   };
+}
+
+/** `[CAU.8.6]` El filtro de Kepler de la dirección; cualquier otro valor, todos. */
+export function keplerDeParametros(q: { get(k: string): string | null }): FiltroKepler {
+  const k = q.get('kepler');
+  return k === 'suite' || k === 'mano' ? k : 'todos';
 }
 
 export function isoDeFecha(d: Date): string {

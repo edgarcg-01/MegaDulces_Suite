@@ -34,7 +34,7 @@ import {
 } from '@megadulces/contracts';
 import { atribuirDeposito, esVecinal } from '../caos/caos-deposito-grano';
 import { efectoDeTipo } from '../caos/caos-saldo';
-import { identidadDeCaos, identidadDeCobroKepler, identidadDeSemanaDeAhorro, identidadDeEnvioAlFondo, identidadDeEntregaDeAhorro, piezasQueEntranALaMaquina, type MovimientoCaos } from './identidad';
+import { identidadDeCaos, identidadDeCobroKepler, identidadDeSemanaDeAhorro, identidadDeEnvioAlFondo, identidadDeEntregaDeAhorro, identidadDePrestamoDeCajaAhorro, identidadDeRetiroDeCajaAhorro, identidadDeEfectivoDeCajaAhorro, identidadDeCierreDeCajaAhorro, identidadDeRegresoDelFondo, identidadDeEntregaDelCierre, piezasQueEntranALaMaquina, type MovimientoCaos } from './identidad';
 
 /** Cambia cada vez que cambie QUÉ asiento produce un hecho. Va en cada asiento (B22). */
 export const REGLAS_VERSION = 'le2-2026-10-27.2';
@@ -275,27 +275,46 @@ export function semanaDeCajaDeAhorro(
  *
  * La cuenta de banco **viaja en el acto**, no es una constante del código (ley 5): quien registra
  * el envío dice de cuál salió, y el estado de cuenta de ÉSA es el testigo.
+ *
+ * `[CAH.1.4f]` **El envío descuenta lo que el fondo le debe a la empresa** (Edgar, 2026-12-29). El
+ * fondo recibe igual todo el ahorro de la semana (`centavos`): una parte sale del banco y la otra
+ * (`reembolso`) se la cobra la empresa contra `FONDO_CAJA_AHORRO_DEBE`, los préstamos que adelantó.
+ * Un solo asiento: deshacer el envío deshace también el descuento. Si el descuento cubre todo, no
+ * hay línea de banco ni movimiento. La deuda nunca queda negativa: la cuenta no lo admite.
  */
 export function envioAlFondoDeCajaAhorro(
-  h: { semana: string; cuentaBanco: string; centavos: string | bigint; referencia?: string; movimiento?: string; version?: number },
+  h: { semana: string; cuentaBanco: string; centavos: string | bigint; referencia?: string; movimiento?: string; reembolso?: string | bigint; version?: number },
   ctx: Contexto,
 ): Propuesta {
   const m = positivo(h.centavos, 'envio_fondo_ahorro');
+  const r = h.reembolso === undefined ? 0n : centavos(h.reembolso);
+  if (r < 0n || r > m) {
+    throw new ReglaInvalida('cashbook_monto_invalido', `envio_fondo_ahorro: lo que se descuenta de la deuda (${r}) no cabe en el ahorro de la semana (${m})`);
+  }
+  const salio = m - r;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(h.semana)) {
     throw new ReglaInvalida('cashbook_evento_invalido', `envio_fondo_ahorro: «${h.semana}» no es una fecha de semana (YYYY-MM-DD)`);
   }
-  if (!h.cuentaBanco?.trim()) {
+  if (salio > 0n && !h.cuentaBanco?.trim()) {
     throw new ReglaInvalida('cashbook_evento_invalido', 'envio_fondo_ahorro: el envío no dice de qué cuenta de banco salió, y sin eso no tiene testigo');
   }
-  const id = identidadDeEnvioAlFondo({ semana: h.semana, centavos: centavosATexto(m), ...(h.movimiento ? { movimiento: h.movimiento } : {}) });
+  if (salio > 0n && r > 0n && !h.movimiento) {
+    throw new ReglaInvalida('cashbook_evento_invalido', 'envio_fondo_ahorro: un envío con descuento dice qué salida del banco fue, y sin eso no tiene testigo');
+  }
+  const id = identidadDeEnvioAlFondo({
+    semana: h.semana, centavos: centavosATexto(m), ...(h.movimiento ? { movimiento: h.movimiento } : {}),
+    ...(r > 0n ? { reembolso: centavosATexto(r) } : {}),
+  });
   return armar('envio_fondo_ahorro', ctx, [
     { cuenta: CUENTA.fondoDeCajaAhorro(), monto: m },
-    { cuenta: CUENTA.banco(h.cuentaBanco), monto: -m },
+    ...(salio > 0n ? [{ cuenta: CUENTA.banco(h.cuentaBanco), monto: -salio }] : []),
+    ...(r > 0n ? [{ cuenta: CUENTA.deudaDelFondoDeCajaAhorro(), monto: -r }] : []),
   ], {
     ...id,
     event_version: h.version ?? 1,
     meta: {
-      origen: 'banco', grano: `${h.semana}|${h.cuentaBanco}`,
+      origen: salio > 0n ? 'banco' : 'reembolso', grano: `${h.semana}|${salio > 0n ? h.cuentaBanco : CUENTA.deudaDelFondoDeCajaAhorro().code}`,
+      ...(r > 0n ? { reembolso: centavosATexto(r) } : {}),
       ...(h.referencia ? { folio: h.referencia } : {}),
       // `[CAH.1.1b]` R1 · el movimiento del estado de cuenta que lo atestigua: una salida del banco
       // se une a UNA sola semana, y quien lo verifica lo busca por aquí.
@@ -341,6 +360,356 @@ export function entregaDeCajaDeAhorro(
     meta: { origen: 'baja', grano: `${h.empleado}|${h.fecha}` },
   });
 }
+// ── `[CAH.1.4c]` · La entrega de un préstamo: la empresa adelanta y el fondo le queda debiendo ──
+
+/**
+ * **La empresa transfiere el préstamo desde su cuenta, y el fondo le queda debiendo ese importe**
+ * (Edgar, 2026-12-28). Sale del banco (negativo, como en `envioAlFondoDeCajaAhorro`) y entra a lo que
+ * el fondo debe a la empresa (positivo = debe).
+ *
+ * ⛔ Lo que este asiento **no** toca: las cuentas de la persona. `PRESTAMO_AHORRO:` acumula lo que el
+ * recibo RETUVO por el concepto `057` (`semanaDeCajaDeAhorro`); meterle el importe prestado
+ * mezclaría lo prestado con lo abonado. Cuánto debe cada persona lo lleva su préstamo
+ * (`hr.savings_loans`), que es el documento.
+ *
+ * El movimiento del estado de cuenta se liga después (opción A, 2026-12-27) y vive en el préstamo:
+ * un asiento no se edita, y esperar la descarga para asentar dejaría al fondo prestando dos veces.
+ */
+export function prestamoDeCajaDeAhorro(
+  h: { folio: string; empleado: string; cuentaBanco: string; centavos: string | bigint; referencia: string },
+  ctx: Contexto,
+): Propuesta {
+  const m = positivo(h.centavos, 'prestamo_caja_ahorro');
+  if (!h.folio?.trim()) throw new ReglaInvalida('cashbook_evento_invalido', 'prestamo_caja_ahorro: sin folio no hay préstamo');
+  if (!h.cuentaBanco?.trim()) {
+    throw new ReglaInvalida('cashbook_evento_invalido', 'prestamo_caja_ahorro: la entrega no dice de qué cuenta de la empresa salió, y sin eso no tiene testigo');
+  }
+  if (!h.referencia?.trim()) {
+    throw new ReglaInvalida('cashbook_evento_invalido', 'prestamo_caja_ahorro: la transferencia no trae su referencia del banco');
+  }
+  const id = identidadDePrestamoDeCajaAhorro({ folio: h.folio, cuentaBanco: h.cuentaBanco, centavos: centavosATexto(m) });
+  return armar('prestamo_caja_ahorro', ctx, [
+    { cuenta: CUENTA.deudaDelFondoDeCajaAhorro(), monto: m },
+    { cuenta: CUENTA.banco(h.cuentaBanco), monto: -m },
+  ], {
+    ...id,
+    event_version: 1,
+    meta: { origen: 'prestamo', grano: h.folio, folio: h.referencia, empleado: h.empleado },
+  });
+}
+
+// ── `[CAH.1.4e]` · La caja de efectivo de la caja de ahorro: aparte de Caja General ─────────────
+
+/**
+ * `[CAH.1.1c]` **La liquidación de quien se da de baja** (Edgar, 2026-12-29), en UN asiento:
+ *
+ * - lo que se cobró de su ahorro para su préstamo: sale de `AHORRO:` y entra a `PRESTAMO_AHORRO:`
+ *   como un abono más (no mueve dinero: su ahorro paga su deuda);
+ * - lo que se le transfiere: sale de `AHORRO:` contra el fondo (como `entregaDeCajaDeAhorro`), y el
+ *   dinero sale de la cuenta de la EMPRESA, así que el fondo le queda debiendo ese importe (como
+ *   `prestamoDeCajaDeAhorro`), y se descuenta del siguiente envío.
+ *
+ * Sin intereses: quien sale antes del cierre recibe sólo lo ahorrado. Lo que su ahorro no alcanzó a
+ * cubrir NO se asienta aquí: lo descuenta Nóminas del finiquito (y, si no alcanza, al aval), y llega
+ * por el recibo como cualquier abono.
+ */
+export function retiroDeCajaDeAhorro(
+  h: {
+    folio: string; empleado: string; nombre: string;
+    compensado: string | bigint; entregado: string | bigint;
+    cuentaBanco?: string; referencia?: string;
+    /** `[CAH.1.7]` En efectivo: lo que sale de la caja de la caja de ahorro, contado por pieza (en lugar del banco). */
+    efectivo?: PiezasTexto;
+  },
+  ctx: Contexto,
+): Propuesta {
+  const c = centavos(h.compensado);
+  const e = centavos(h.entregado);
+  if (c < 0n || e < 0n) throw new ReglaInvalida('cashbook_monto_invalido', 'retiro_caja_ahorro: lo cobrado y lo entregado no pueden ser negativos');
+  if (c + e === 0n) throw new ReglaInvalida('cashbook_monto_invalido', 'retiro_caja_ahorro: sin ahorro no hay nada que asentar');
+  if (!h.folio?.trim()) throw new ReglaInvalida('cashbook_evento_invalido', 'retiro_caja_ahorro: sin folio no hay baja');
+  const salida = salidaDeLaEntrega('retiro_caja_ahorro', e, h);
+  const lineas: Pierna[] = [
+    { cuenta: CUENTA.cajaDeAhorro(h.empleado, h.nombre), monto: -(c + e) },
+  ];
+  if (c > 0n) lineas.push({ cuenta: CUENTA.prestamoDeCajaDeAhorro(h.empleado, h.nombre), monto: c });
+  if (salida) {
+    lineas.push(
+      { cuenta: CUENTA.fondoDeCajaAhorro(), monto: e },
+      salida.pierna,
+      { cuenta: CUENTA.deudaDelFondoDeCajaAhorro(), monto: e },
+    );
+  }
+  const id = identidadDeRetiroDeCajaAhorro({
+    folio: h.folio, cuentaBanco: salida?.cuenta ?? '', compensado: centavosATexto(c), entregado: centavosATexto(e),
+  });
+  return armar('retiro_caja_ahorro', ctx, lineas, {
+    ...id,
+    event_version: 1,
+    meta: { origen: 'baja', grano: h.folio, ...(salida ? { folio: salida.folio } : {}), empleado: h.empleado, compensado: centavosATexto(c), entregado: centavosATexto(e) },
+  });
+}
+
+/**
+ * `[CAH.1.7]` **De dónde sale lo que se le entrega a un socio** al darse de baja o en el cierre: del banco
+ * de la empresa (transferencia, con su cuenta y su referencia) o de la caja de la caja de ahorro (efectivo,
+ * contado por pieza, que tiene que sumar exactamente lo entregado). `null` si no se entrega dinero.
+ */
+function salidaDeLaEntrega(
+  kind: string, e: bigint, h: { cuentaBanco?: string; referencia?: string; efectivo?: PiezasTexto },
+): { pierna: Pierna; cuenta: string; folio: string } | null {
+  if (e === 0n) {
+    if (h.efectivo && Object.keys(h.efectivo).length) throw new ReglaInvalida('cashbook_evento_invalido', `${kind}: no se entrega dinero, y sin dinero no salen piezas`);
+    return null;
+  }
+  if (h.efectivo) {
+    if (h.cuentaBanco?.trim() || h.referencia?.trim()) {
+      throw new ReglaInvalida('cashbook_evento_invalido', `${kind}: se entrega en efectivo o por transferencia, no por los dos`);
+    }
+    const piezas = piezasValidas(h.efectivo, kind);
+    for (const v of Object.values(piezas)) {
+      if (centavos(v) < 0n) throw new ReglaInvalida('cashbook_monto_invalido', `${kind}: se cuentan piezas, no negativas`);
+    }
+    const contado = montoDe(piezas);
+    if (contado !== e) throw new ReglaInvalida('cashbook_piezas_no_suman', `${kind}: lo contado (${contado}) no es lo que se entrega (${e})`);
+    const caja = CUENTA.efectivoDeCajaAhorro();
+    return { pierna: { cuenta: caja, monto: -e, piezas: negarPiezas(piezas) }, cuenta: caja.code, folio: 'efectivo' };
+  }
+  if (!h.cuentaBanco?.trim()) {
+    throw new ReglaInvalida('cashbook_evento_invalido', `${kind}: la entrega no dice de qué cuenta de la empresa salió, y sin eso no tiene testigo`);
+  }
+  if (!h.referencia?.trim()) throw new ReglaInvalida('cashbook_evento_invalido', `${kind}: la transferencia no trae su referencia del banco`);
+  return { pierna: { cuenta: CUENTA.banco(h.cuentaBanco), monto: -e }, cuenta: h.cuentaBanco, folio: h.referencia };
+}
+
+// ── `[CAH.1.5]` · El cierre del ciclo: reparto, regreso del fondo y entrega ─────────────────────
+
+/**
+ * `[CAH.1.5]` **El rendimiento del ciclo entra a la cuenta de cada socio** (Edgar, 2026-12-29: lo
+ * que se reparte lo manda el banco del fondo). Su parte sube su `AHORRO:` y el fondo, que es el espejo
+ * de todas las personas, baja lo mismo: la suma cero del libro sigue valiendo sin excepción.
+ *
+ * Un solo asiento por ciclo, con una línea por socio que recibe algo. Las partes las calcula
+ * `calcularCierre` (residuo mayor, al centavo); aquí sólo se exige que no haya negativos ni repetidos.
+ */
+export function cierreDeCajaDeAhorro(
+  h: { folio: string; partes: readonly { empleado: string; nombre: string; parte: string | bigint }[] }, ctx: Contexto,
+): Propuesta {
+  if (!h.folio?.trim()) throw new ReglaInvalida('cashbook_evento_invalido', 'cierre_caja_ahorro: sin folio no hay cierre');
+  const vistos = new Set<string>();
+  const lineas: Pierna[] = [];
+  let total = 0n;
+  for (const p of h.partes) {
+    if (vistos.has(p.empleado)) throw new ReglaInvalida('cashbook_evento_invalido', `cierre_caja_ahorro: ${p.empleado} viene dos veces`);
+    vistos.add(p.empleado);
+    const m = centavos(p.parte);
+    if (m < 0n) throw new ReglaInvalida('cashbook_monto_invalido', `cierre_caja_ahorro: la parte de ${p.empleado} es negativa`);
+    if (m === 0n) continue;
+    total += m;
+    lineas.push({ cuenta: CUENTA.cajaDeAhorro(p.empleado, p.nombre), monto: m });
+  }
+  if (total === 0n) throw new ReglaInvalida('cashbook_monto_invalido', 'cierre_caja_ahorro: no hay rendimiento que asentar');
+  lineas.push({ cuenta: CUENTA.fondoDeCajaAhorro(), monto: -total });
+  const partes = [...h.partes].filter((p) => centavos(p.parte) > 0n)
+    .map((p) => `${p.empleado}=${centavosATexto(centavos(p.parte))}`).sort().join(',');
+  return armar('cierre_caja_ahorro', ctx, lineas, {
+    ...identidadDeCierreDeCajaAhorro({ folio: h.folio, partes }),
+    event_version: 1,
+    meta: { origen: 'cierre', grano: h.folio, repartido: centavosATexto(total) },
+  });
+}
+
+/**
+ * `[CAH.1.5]` **El fondo regresa a la cuenta de la empresa lo que hay que entregar** (Edgar, 2026-12-29),
+ * en UNA transferencia que nuestro estado de cuenta atestigua. Con ella el fondo también le paga lo
+ * que le debía por préstamos y bajas adelantados (`FONDO_CAJA_AHORRO_DEBE` baja a cero), y el resto
+ * queda como dinero del fondo en manos de la empresa (`FONDO_CAJA_AHORRO_REGRESO`), que cada entrega va
+ * gastando. El fondo (el espejo de las personas) no se toca: no cambió lo que se le debe a nadie.
+ */
+export function regresoDelFondoDeCajaAhorro(
+  h: { folio: string; cuentaBanco: string; centavos: string | bigint; deuda: string | bigint; referencia: string }, ctx: Contexto,
+): Propuesta {
+  const m = centavos(h.centavos);
+  const d = centavos(h.deuda);
+  if (m < 0n || d < 0n) throw new ReglaInvalida('cashbook_monto_invalido', `regreso_fondo_ahorro: lo que regresa (${m}) y lo que el fondo debe (${d}) no pueden ser negativos`);
+  if (m + d === 0n) throw new ReglaInvalida('cashbook_monto_invalido', 'regreso_fondo_ahorro: sin regreso ni deuda no hay nada que asentar');
+  if (!h.folio?.trim()) throw new ReglaInvalida('cashbook_evento_invalido', 'regreso_fondo_ahorro: sin folio no hay cierre');
+  if (m > 0n && !h.cuentaBanco?.trim()) throw new ReglaInvalida('cashbook_evento_invalido', 'regreso_fondo_ahorro: no dice a qué cuenta de la empresa llegó, y sin eso no tiene testigo');
+  if (m > 0n && !h.referencia?.trim()) throw new ReglaInvalida('cashbook_evento_invalido', 'regreso_fondo_ahorro: la transferencia no trae su referencia del banco');
+  // Lo que el fondo debe se salda completo. Si la empresa le retuvo más de lo que hay que entregar, el
+  // fondo regresa MENOS que su deuda: la diferencia la cubre lo retenido, y REGRESO queda a favor del fondo
+  // hasta que las entregas la consuman.
+  const lineas: Pierna[] = [];
+  if (m > 0n) lineas.push({ cuenta: CUENTA.banco(h.cuentaBanco), monto: m });
+  if (d > 0n) lineas.push({ cuenta: CUENTA.deudaDelFondoDeCajaAhorro(), monto: -d });
+  if (m !== d) lineas.push({ cuenta: CUENTA.regresoDelFondoDeCajaAhorro(), monto: -(m - d) });
+  return armar('regreso_fondo_ahorro', ctx, lineas, {
+    ...identidadDeRegresoDelFondo({ folio: h.folio, cuentaBanco: h.cuentaBanco, centavos: centavosATexto(m), deuda: centavosATexto(d) }),
+    event_version: 1,
+    meta: { origen: 'cierre', grano: h.folio, folio: h.referencia.trim(), deuda: centavosATexto(d) },
+  });
+}
+
+/**
+ * `[CAH.1.5]` **Lo que se le entrega a un socio en el cierre**, como la baja pero sin deuda del fondo
+ * con la empresa: el dinero ya lo regresó el fondo. Lo que se cobra de su cuenta para su préstamo pasa a
+ * `PRESTAMO_AHORRO:`; lo que se le transfiere sale del banco de la empresa y gasta lo que el fondo regresó.
+ */
+export function entregaDelCierreDeCajaDeAhorro(
+  h: {
+    folio: string; empleado: string; nombre: string; compensado: string | bigint; entregado: string | bigint; cuentaBanco?: string; referencia?: string;
+    /** `[CAH.1.7]` En efectivo: lo que sale de la caja de la caja de ahorro, contado por pieza (en lugar del banco). */
+    efectivo?: PiezasTexto;
+  },
+  ctx: Contexto,
+): Propuesta {
+  const c = centavos(h.compensado);
+  const e = centavos(h.entregado);
+  if (c < 0n || e < 0n) throw new ReglaInvalida('cashbook_monto_invalido', 'entrega_cierre_ahorro: lo cobrado y lo entregado no pueden ser negativos');
+  if (c + e === 0n) throw new ReglaInvalida('cashbook_monto_invalido', 'entrega_cierre_ahorro: sin ahorro no hay nada que asentar');
+  if (!h.folio?.trim()) throw new ReglaInvalida('cashbook_evento_invalido', 'entrega_cierre_ahorro: sin folio no hay cierre');
+  const salida = salidaDeLaEntrega('entrega_cierre_ahorro', e, h);
+  const lineas: Pierna[] = [{ cuenta: CUENTA.cajaDeAhorro(h.empleado, h.nombre), monto: -(c + e) }];
+  if (c > 0n) lineas.push({ cuenta: CUENTA.prestamoDeCajaDeAhorro(h.empleado, h.nombre), monto: c });
+  if (salida) {
+    lineas.push(
+      { cuenta: CUENTA.fondoDeCajaAhorro(), monto: e },
+      salida.pierna,
+      { cuenta: CUENTA.regresoDelFondoDeCajaAhorro(), monto: e },
+    );
+  }
+  return armar('entrega_cierre_ahorro', ctx, lineas, {
+    ...identidadDeEntregaDelCierre({
+      folio: h.folio, empleado: h.empleado, cuentaBanco: salida?.cuenta ?? '', compensado: centavosATexto(c), entregado: centavosATexto(e),
+    }),
+    event_version: 1,
+    meta: {
+      origen: 'cierre', grano: `${h.folio}|${h.empleado}`, ...(salida ? { folio: salida.folio } : {}),
+      empleado: h.empleado, compensado: centavosATexto(c), entregado: centavosATexto(e),
+    },
+  });
+}
+
+const CLAVE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * `[CAH.1.7]` Lo que no es un préstamo y también se entrega en efectivo: una baja (`baja:<folio>`) o lo de un
+ * socio en el cierre (`cierre:<folio>|<empleado>`), con el importe que cubre el cheque. A diferencia del
+ * préstamo, su importe no vive fijo en otra tabla hasta entregarse, así que el cheque lo guarda.
+ */
+export type LiquidacionEnEfectivo = { clave: string; centavos: string | bigint };
+
+const CLAVE_DE_LIQUIDACION = /^(baja:[^,=|]+|cierre:[^,=|]+\|[^,=|]+)$/;
+
+function liquidacionesDelMeta(kind: string, xs: readonly LiquidacionEnEfectivo[] | undefined): string | null {
+  if (!xs?.length) return null;
+  const vistas = new Set<string>();
+  const partes = xs.map((x) => {
+    const clave = String(x.clave ?? '').trim();
+    if (!CLAVE_DE_LIQUIDACION.test(clave)) throw new ReglaInvalida('cashbook_evento_invalido', `${kind}: «${clave}» no es una baja ni un cierre`);
+    if (vistas.has(clave)) throw new ReglaInvalida('cashbook_evento_invalido', `${kind}: ${clave} viene dos veces`);
+    vistas.add(clave);
+    const m = centavos(x.centavos);
+    if (m <= 0n) throw new ReglaInvalida('cashbook_monto_invalido', `${kind}: lo de ${clave} no es positivo`);
+    return `${clave}=${centavosATexto(m)}`;
+  });
+  return partes.sort().join(',');
+}
+
+function efectivoPorBanco(
+  acto: 'fondeo' | 'devolucion',
+  h: { clave: string; cuentaBanco: string; referencia: string; piezas: PiezasTexto; folios?: string[]; liquidaciones?: readonly LiquidacionEnEfectivo[] },
+  ctx: Contexto,
+): Propuesta {
+  const kind = acto === 'fondeo' ? 'fondeo_caja_ahorro' : 'devolucion_caja_ahorro';
+  if (!CLAVE_UUID.test(h.clave ?? '')) throw new ReglaInvalida('cashbook_evento_invalido', `${kind}: la llave del acto es un uuid`);
+  if (!h.cuentaBanco?.trim()) throw new ReglaInvalida('cashbook_evento_invalido', `${kind}: no dice de qué cuenta de la empresa, y sin eso no tiene testigo`);
+  if (!h.referencia?.trim()) {
+    throw new ReglaInvalida('cashbook_evento_invalido', acto === 'fondeo'
+      ? `${kind}: el cheque no trae su número` : `${kind}: el depósito no trae su ficha`);
+  }
+  const piezas = piezasValidas(h.piezas, kind);
+  for (const v of Object.values(piezas)) {
+    if (centavos(v) < 0n) throw new ReglaInvalida('cashbook_monto_invalido', `${kind}: se cuentan piezas, no negativas`);
+  }
+  const m = montoDe(piezas);
+  if (m <= 0n) throw new ReglaInvalida('cashbook_monto_invalido', `${kind}: el efectivo suma cero`);
+  const signo = acto === 'fondeo' ? 1n : -1n;
+  const liquidaciones = liquidacionesDelMeta(kind, h.liquidaciones);
+  const id = identidadDeEfectivoDeCajaAhorro({ acto, clave: h.clave, cuentaBanco: h.cuentaBanco, referencia: h.referencia.trim(), piezas });
+  return armar(kind, ctx, [
+    { cuenta: CUENTA.efectivoDeCajaAhorro(), monto: signo * m, piezas: signo > 0n ? piezas : negarPiezas(piezas) },
+    { cuenta: CUENTA.banco(h.cuentaBanco), monto: -signo * m },
+  ], {
+    ...id,
+    event_version: 1,
+    meta: {
+      origen: acto, grano: h.clave, folio: h.referencia.trim(),
+      ...(h.folios?.length ? { prestamos: [...h.folios].sort().join(',') } : {}),
+      ...(liquidaciones ? { liquidaciones } : {}),
+    },
+  });
+}
+
+/**
+ * **Tesorería cobra un cheque de la cuenta de la empresa y el efectivo entra a la caja de la caja de
+ * ahorro** (Edgar, 2026-12-28: sin fondo fijo, sólo por préstamos ya autorizados). Sale del banco y
+ * entra a la caja, contado por pieza. El fondo todavía no debe nada: lo debe cuando el efectivo se
+ * le entrega a la persona (`prestamoEnEfectivoDeCajaDeAhorro`); lo que no se entrega regresa al banco.
+ */
+export function fondeoDeCajaDeAhorro(
+  h: { clave: string; cuentaBanco: string; referencia: string; piezas: PiezasTexto; folios: string[]; liquidaciones?: readonly LiquidacionEnEfectivo[] }, ctx: Contexto,
+): Propuesta {
+  if (!h.folios?.length && !h.liquidaciones?.length) {
+    throw new ReglaInvalida('cashbook_evento_invalido', 'fondeo_caja_ahorro: se cobra un cheque sólo por préstamos autorizados, bajas o cierres por entregar');
+  }
+  return efectivoPorBanco('fondeo', h, ctx);
+}
+
+/**
+ * **Lo que no se entregó regresa al banco**, contado por pieza y diciendo de qué préstamos es: la caja
+ * cierra el día en cero.
+ */
+export function devolucionDeCajaDeAhorro(
+  h: { clave: string; cuentaBanco: string; referencia: string; piezas: PiezasTexto; folios: string[]; liquidaciones?: readonly LiquidacionEnEfectivo[] }, ctx: Contexto,
+): Propuesta {
+  if (!h.folios?.length && !h.liquidaciones?.length) {
+    throw new ReglaInvalida('cashbook_evento_invalido', 'devolucion_caja_ahorro: dice de qué préstamos, bajas o cierres es el efectivo que regresa');
+  }
+  return efectivoPorBanco('devolucion', h, ctx);
+}
+
+/**
+ * **El préstamo se entrega en efectivo desde la caja de la caja de ahorro**: sale de la caja, contado
+ * por pieza, y el fondo le queda debiendo ese importe a la empresa, igual que por transferencia. La
+ * llave es la MISMA (`cah:prestamo:<folio>`): un préstamo no puede salir dos veces, ni por los dos medios.
+ * Las piezas tienen que sumar exactamente el importe del préstamo.
+ */
+export function prestamoEnEfectivoDeCajaDeAhorro(
+  h: { folio: string; empleado: string; centavos: string | bigint; piezas: PiezasTexto }, ctx: Contexto,
+): Propuesta {
+  const m = positivo(h.centavos, 'prestamo_caja_ahorro');
+  if (!h.folio?.trim()) throw new ReglaInvalida('cashbook_evento_invalido', 'prestamo_caja_ahorro: sin folio no hay préstamo');
+  const piezas = piezasValidas(h.piezas, 'prestamo_caja_ahorro');
+  for (const v of Object.values(piezas)) {
+    if (centavos(v) < 0n) throw new ReglaInvalida('cashbook_monto_invalido', 'prestamo_caja_ahorro: se cuentan piezas, no negativas');
+  }
+  const contado = montoDe(piezas);
+  if (contado !== m) {
+    throw new ReglaInvalida('cashbook_piezas_no_suman', `prestamo_caja_ahorro: lo contado (${contado}) no es el importe del préstamo (${m})`);
+  }
+  const caja = CUENTA.efectivoDeCajaAhorro();
+  const id = identidadDePrestamoDeCajaAhorro({ folio: h.folio, cuentaBanco: caja.code, centavos: centavosATexto(m) });
+  return armar('prestamo_caja_ahorro', ctx, [
+    { cuenta: CUENTA.deudaDelFondoDeCajaAhorro(), monto: m },
+    { cuenta: caja, monto: -m, piezas: negarPiezas(piezas) },
+  ], {
+    ...id,
+    event_version: 1,
+    meta: { origen: 'prestamo', grano: h.folio, folio: 'efectivo', empleado: h.empleado },
+  });
+}
+
 // ── E-02, E-07, E-08, E-13, E-14, E-15, E-17 · Lo que hace la máquina ─────────────────────────
 
 /** Qué dijo una PERSONA de un movimiento de la máquina. Sin esto, la contraparte es Suspenso. */

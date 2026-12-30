@@ -6,7 +6,7 @@ import type { CobroEscritoPorSuiteDto, CobrosEscritosPorSuiteDto } from '@megadu
 
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { CobrosClientesApi } from '../cobros-clientes.service';
-import { aLaVista, canceladoReciente, escritaEnPalabras, ordenEscritas, quienEnPalabras, resumenEscritas } from './cartera-escritas-suite';
+import { DIAS_DEL_CONTROL, aLaVista, canceladoReciente, escritaEnPalabras, ordenEscritas, quienEnPalabras, resumenEscritas } from './cartera-escritas-suite';
 
 /**
  * `[CAU.1.8]` «Escritas por la Suite», en la lista de Crédito, debajo de los pagos por registrar: lo que la Suite
@@ -122,7 +122,7 @@ export class CarteraEscritasSuiteComponent implements OnInit {
 
   cargar(): void {
     this.error.set(false);
-    this.api.escritas(30).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.escritas(DIAS_DEL_CONTROL).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => { this.ahora.set(new Date()); this.data.set(d); },
       // Sin la llave de Bancos (403) no se muestra nada; cualquier otra falla se dice con su reintento.
       error: (e: { status?: number }) => { if (e?.status !== 403) this.error.set(true); },

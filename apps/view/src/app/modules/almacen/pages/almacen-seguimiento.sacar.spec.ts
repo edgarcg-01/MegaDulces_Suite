@@ -19,7 +19,7 @@ const PERSONA = { user_id: 'u-1', name: 'Persona Uno' };
 const fila = (id: string, o: Partial<FollowUpRow> = {}): FollowUpRow => ({
   task_id: id, item_id: `i${id}`, product_id: 'p', sku: `1000${id}`, name: `Producto ${id}`, abc_class: 'A', kind: 'recontar', close_class: 'P',
   follow_up_group: 'A', unit_base: 'PZA', units: [{ unit: 'PZA', factor: 1, native: true }], expected_qty: 0, counted_qty: 12, counted_source: null,
-  variance_qty: 12, unit_cost: null, variance_value: null, status: 'tomada', owner: PERSONA, map_bins: ['TE04'], counted_bins: ['TE05'], recount: null,
+  variance_qty: 12, unit_cost: null, variance_value: null, final_qty: 12, status: 'tomada', owner: PERSONA, map_bins: ['TE04'], counted_bins: ['TE05'], recount: null,
   verdict: null, rectification: null, rectification_value: null, finding: null, cancel_reason: null, rectified: null, ...o,
 });
 const SIN_FICHA = (id: string, o: Partial<FollowUpRow> = {}) => fila(id, { unit_base: null, units: [], ...o });

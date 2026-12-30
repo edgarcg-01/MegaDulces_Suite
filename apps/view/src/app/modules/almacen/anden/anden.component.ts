@@ -11,6 +11,7 @@ import {
 import { ReceivingAuditorService, ReceivingCapture } from '../receiving-auditor.service';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
+import { CountFocusService } from '../../../core/services/count-focus.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { BinLocationService, WarehouseFreeze } from '../bin-location.service';
@@ -85,11 +86,12 @@ import { CargaEnCursoService } from './carga/carga-en-curso.service';
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="an">
+    <div class="an" [class.an-lleno]="marco.sinMarco()">
       <p-toast />
 
-      <!-- [PQ.190] La carga trae su propio encabezado y dice ella misma qué falta mandar. -->
-      @if (modo() !== 'carga' || s.abierto()) {
+      <!-- [PQ.190] La carga y «Recibir compra» traen su propio encabezado. Éste es el del vale: ahí diría «Esperando camión» con
+           la orden abierta, y que lo hecho se manda solo al volver la red, que en ellas no es cierto. -->
+      @if (!conEncabezadoPropio() || s.abierto()) {
       <header class="an-hd">
         <div class="an-id">
           <span class="an-fol">{{ s.abierto() ? s.vale()!.folio : '—' }}</span>
@@ -108,7 +110,7 @@ import { CargaEnCursoService } from './carga/carga-en-curso.service';
 
       <!-- [WMS-REC.20] Sin conexion se sigue trabajando: esto dice que falta mandar y deja
            reintentar o descartar un vale que el servidor rechazo. -->
-      @if (modo() !== 'carga' || s.abierto() || red.ops().length) {
+      @if (!conEncabezadoPropio() || s.abierto() || red.ops().length) {
       <app-anden-red
         [online]="red.online()" [enviando]="red.enviando()" [pendientes]="red.pendientes()"
         [errores]="red.conError()" [paqueteAl]="paqueteAl()"
@@ -407,6 +409,9 @@ import { CargaEnCursoService } from './carga/carga-en-curso.service';
        otro, y eso no se ve hasta que alguien cambia el tema en producción. */
     :host { display: block; min-height: 100dvh; background: var(--surface-layout, var(--surface-ground)); }
     .an { max-width: min(560px, 100vw); margin: 0 auto; padding: var(--sp-3) var(--sp-3) var(--sp-8); }
+    /* [PQ.112.13] Con la orden abierta en el equipo de mano no hay marco de la Suite: tampoco el aire que lo separa. */
+    .an-lleno { padding: var(--sp-2) var(--sp-3); }
+    .an-lleno .an-bd { margin-top: 0; }
     .an-hd {
       display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-3);
       padding-bottom: var(--sp-2);
@@ -591,6 +596,8 @@ export class AndenComponent implements OnInit {
    * sólo-hoy hay días en que el menú sale vacío.
    */
   readonly modo = signal<'inicio' | 'alta' | 'vales' | 'folio' | 'carga' | 'oc'>('inicio');
+  readonly marco = inject(CountFocusService);
+  readonly conEncabezadoPropio = computed(() => this.modo() === 'carga' || this.modo() === 'oc');
   /** `[PQ.112.13]` La sucursal de quien recibe el camión contra la OC; sin ella, la pantalla la pregunta. */
   readonly sucursalPropia = computed(() => String(this.auth.user()?.warehouse_code ?? '').trim() || null);
 

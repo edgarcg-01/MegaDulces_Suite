@@ -39,12 +39,13 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
           autocomplete="off"
           autocapitalize="off"
           spellcheck="false"
-          [attr.inputmode]="soloLector() && !teclado() ? 'none' : numerico() ? 'numeric' : 'text'"
+          [attr.inputmode]="(soloLector() || compacto()) && !teclado() ? 'none' : numerico() ? 'numeric' : 'text'"
           [attr.enterkeyhint]="soloLector() ? 'send' : null"
           [attr.aria-label]="etiqueta()"
-          [placeholder]="placeholder()"
+          [placeholder]="compacto() && !activo() ? 'Toca aquí para activar la pistola' : placeholder()"
           [ngModel]="valor()"
           (ngModelChange)="valorChange.emit($event)"
+          (keydown.enter)="enterAqui = true"
           (keyup.enter)="alEnter(campo)"
           (keyup.escape)="limpiar()"
           (focus)="activo.set(true)"
@@ -52,6 +53,9 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
         />
         @if (valor()) {
           <button type="button" class="sf-x icon-btn" aria-label="Limpiar" (click)="limpiar()">✕</button>
+        }
+        @if (compacto() && conTeclado()) {
+          <button type="button" class="sf-esc" [attr.aria-pressed]="teclado()" (click)="alternarTeclado()">{{ teclado() ? 'Ocultar' : 'Escribir' }}</button>
         }
         @if (conCamara()) {
           <button type="button" class="sf-cam icon-btn" aria-label="Escanear con la cámara" (click)="abrirCamara()">
@@ -68,6 +72,7 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
         </div>
       }
 
+      @if (!compacto()) {
       <div class="sf-pie">
         <span class="sf-est" [class.sf-listo]="activo()">
           <span class="sf-dot" aria-hidden="true"></span>
@@ -81,6 +86,7 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
           <span class="sf-cnt">{{ visibles() }} de {{ total() }}</span>
         }
       </div>
+      }
     </div>
   `,
   styles: [`
@@ -110,6 +116,11 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
       font: inherit; cursor: pointer;
     }
     .sf-x:hover, .sf-cam:hover { border-color: var(--action); color: var(--action); }
+    .sf-esc {
+      flex: 0 0 auto; min-height: 52px; padding: 0 var(--sp-3); cursor: pointer; font: inherit; font-size: var(--fs-sm);
+      background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--r-md);
+    }
+    .sf-esc:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .sf-pie {
       display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
       margin-top: var(--sp-1); font-size: var(--fs-micro);
@@ -151,6 +162,13 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
    * en un botón o en un renglón, la primera tecla lo trae de vuelta.
    */
   readonly soloLector = input(false);
+  /**
+   * `[PQ.112.13]` En el equipo de mano cada renglón cuenta: sin pie. Que la pistola está lista lo dice el campo mismo, y el
+   * teclado del teléfono se pide con «Escribir», también donde se busca.
+   */
+  readonly compacto = input(false);
+  /** En compacto, el botón «Escribir». Se quita donde el renglón es para otra cosa y el código también se puede escoger de una lista. */
+  readonly conTeclado = input(true);
   /** Coincidencias visibles / total, para el contador `N de M`. */
   readonly visibles = input(0);
   readonly total = input(0);
@@ -166,6 +184,8 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
 
   readonly activo = signal(false);
   readonly teclado = signal(false);
+  /** El Enter que se suelta aquí también se oprimió aquí. Uno que anotó la fecha en otro campo no es un Enter en blanco de éste. */
+  enterAqui = false;
   readonly camaraAbierta = signal(false);
   private readonly campo = viewChild<ElementRef<HTMLInputElement>>('campo');
   private readonly video = viewChild<ElementRef<HTMLVideoElement>>('video');
@@ -211,8 +231,13 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
    * vacío a vacío sin que Angular lo note, el código se queda escrito y el siguiente se le pega.
    */
   alEnter(el: HTMLInputElement): void {
+    const propio = this.enterAqui;
+    this.enterAqui = false;
+    if (this.soloLector() && !el.value.trim() && !propio) return;
     this.enter.emit();
     if (this.soloLector()) el.value = '';
+    // Ya se escribió el código: el teclado se guarda, para que se vea lo que se abrió.
+    if (this.compacto() && this.teclado()) this.alternarTeclado();
   }
 
   /** El teléfono sólo revisa si saca el teclado al recibir el foco: se suelta y se vuelve a tomar. */

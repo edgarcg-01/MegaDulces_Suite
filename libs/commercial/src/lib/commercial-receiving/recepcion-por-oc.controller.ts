@@ -67,7 +67,7 @@ export class RecepcionPorOcController {
 
   @Get(':folio')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
-  @ApiOperation({ summary: 'Una OC para recibir: sus productos SIN la cantidad pedida (conteo ciego), lo recibido y lo que no venía en la OC.' })
+  @ApiOperation({ summary: 'Una OC para recibir: sus productos con lo recibido, lo que trae el vale y lo que falta, y lo que no venía en la OC.' })
   oc(@Param('folio') folio: string, @Query('sucursal') sucursal: string): Promise<OcParaRecibirDetalle> {
     return this.service.oc(folio, sucursal);
   }

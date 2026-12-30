@@ -155,6 +155,12 @@ export const routes: Routes = [
     path: 'mi-semana/:token',
     loadComponent: () => import('./modules/rh/firma/mi-semana.component').then(m => m.MiSemanaComponent),
   },
+  // `[CAH.1.6]` El socio ve su estado de cuenta de la caja de ahorro en su teléfono, con la liga que le dio Servicios
+  // al Personal. PÚBLICA: la autoriza el token de la URL (la API, `/caja-de-ahorro/estado-de-cuenta/:token`). Sólo lectura.
+  {
+    path: 'mi-caja-de-ahorro/:token',
+    loadComponent: () => import('./modules/rh/firma/mi-caja-de-ahorro.component').then(m => m.MiCajaDeAhorroComponent),
+  },
   // Diagnostico de un cuelgue en un clic. Sin permiso propio a proposito: cuando algo se
   // traba hay que poder pedirselo a quien lo esta sufriendo, sea quien sea.
   {
@@ -683,6 +689,13 @@ export const routes: Routes = [
         path: 'credito/depositos',
         loadComponent: () => import('./modules/finanzas/pages/credito/finanzas-credito-depositos.component').then(m => m.FinanzasCreditoDepositosComponent),
         canActivate: [permissionGuard(Permission.FINANCE_CREDITO_DEPOSITOS_VER)]
+      },
+      {
+        // `[CAU.8.6]` Crédito › Cobros de clientes: la misma pieza que la vista de Bancos, en el menú de Crédito (versión 5).
+        // ⛔ La llave es la que piden sus datos (`FINANCE_BANK_VER`): quien la abría desde Bancos no se queda sin puerta.
+        path: 'credito/cobros-clientes',
+        loadComponent: () => import('./modules/finanzas/pages/credito/finanzas-credito-cobros-clientes.component').then(m => m.FinanzasCreditoCobrosClientesComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_BANK_VER)]
       },
       {
         path: 'depositos-identificados',
@@ -1304,6 +1317,64 @@ export const routes: Routes = [
         path: 'caja-de-ahorro/socios',
         canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
         loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-padron.component').then(m => m.RhCajaDeAhorroPadronComponent),
+      },
+      // `[CAH.1.4r]` Reglas del prestamo: la tasa de cada plazo y el tope por persona. Mirarlas es la
+      // llave de ver; fijarlas pide HR_CAJA_AHORRO_REGLAS, que exigen los endpoints.
+      {
+        path: 'caja-de-ahorro/reglas',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-reglas.component').then(m => m.RhCajaDeAhorroReglasComponent),
+      },
+      // `[CAH.1.4p]` Pedir prestamo: mirar las condiciones es la llave de ver; pedir y cancelar piden
+      // HR_CAJA_AHORRO_PRESTAMO_PEDIR, que exigen los endpoints. La pantalla dice si falta la llave.
+      {
+        path: 'caja-de-ahorro/prestamos/pedir',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
+        // Salir por el menú con la solicitud a medias pregunta: la firma del aval no se recupera.
+        canDeactivate: [unsavedChangesGuard],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-prestamo-pedir.component').then(m => m.RhCajaDeAhorroPrestamoPedirComponent),
+      },
+      // `[CAH.1.4a]` Autorizar prestamos: la bandeja de Finanzas. La ruta pide la llave de ver; leer y
+      // autorizar piden HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR, que exigen los endpoints. Sin ella la pantalla lo dice.
+      {
+        path: 'caja-de-ahorro/prestamos/autorizar',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER, Permission.HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-prestamo-autorizar.component').then(m => m.RhCajaDeAhorroPrestamoAutorizarComponent),
+      },
+      // `[CAH.1.4b]` Entregar prestamos: la bandeja de Tesoreria. La ruta pide la llave de ver; leer, entregar,
+      // ligar al banco y marcar vencidos piden HR_CAJA_AHORRO_PRESTAMO_ENTREGAR, que exigen los endpoints.
+      {
+        path: 'caja-de-ahorro/prestamos/entregar',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER, Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-prestamo-entregar.component').then(m => m.RhCajaDeAhorroPrestamoEntregarComponent),
+      },
+      // `[CAH.1.4d]` Cobro de prestamos: lo que Nominas captura y dar por saldado lo que el recibo cubrio. La ruta
+      // pide la llave de ver; leer y saldar piden HR_CAJA_AHORRO_PRESTAMO_COBRAR, que exigen los endpoints.
+      {
+        path: 'caja-de-ahorro/prestamos/cobro',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER, Permission.HR_CAJA_AHORRO_PRESTAMO_COBRAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-prestamo-abonos.component').then(m => m.RhCajaDeAhorroPrestamoAbonosComponent),
+      },
+      // `[CAH.1.1c]` Bajas por entregar: Tesoreria entrega lo ahorrado de quien se dio de baja. La ruta pide
+      // la llave de ver; leer, entregar y cancelar piden HR_CAJA_AHORRO_PRESTAMO_ENTREGAR, que exigen los endpoints.
+      {
+        path: 'caja-de-ahorro/bajas',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER, Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-bajas.component').then(m => m.RhCajaDeAhorroBajasComponent),
+      },
+      // `[CAH.1.5]` Cierre del ciclo: Tesoreria abre con el saldo del banco, registra el regreso del fondo y
+      // entrega; Finanzas autoriza. Cada endpoint exige su llave; la ruta deja entrar con cualquiera de las dos.
+      {
+        path: 'caja-de-ahorro/cierre',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR, Permission.HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-cierre.component').then(m => m.RhCajaDeAhorroCierreComponent),
+      },
+      // `[CAH.1.6]` El estado de cuenta de un socio: verlo e imprimirlo con la llave de ver; darle o revocarle
+      // su liga pide HR_CAJA_AHORRO_PADRON, que exigen los endpoints. Se llega desde la ficha en Socios.
+      {
+        path: 'caja-de-ahorro/estado-de-cuenta/:empleado',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-estado-de-cuenta.component').then(m => m.RhCajaDeAhorroEstadoDeCuentaComponent),
       },
       // `[NE.3.3]` / `[PGP.172]` R1 Cheques de nomina: RH confirma o descarta lo que la Suite propone y
       // lleva la lista. La misma llave que todos los endpoints de `hr/nomina/cheques`.

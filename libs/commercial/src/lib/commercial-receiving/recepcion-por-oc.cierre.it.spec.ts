@@ -124,6 +124,17 @@ suite('[PQ.112.6] Cerrar la recepción de una OC (rol de la app, base desechable
     expect(r.cierre?.nota).toContain('7000102');
   });
 
+  it('un vale con renglones en cero cuadra: no se enseñan ni frenan que la escriba la Suite', async () => {
+    await sembrar('7000003', '7000103');
+    const k = base.knex;
+    const cero = (renglon: number, sku: string | null) => ({ sucursal: SUC, c1: SUC, c2: 'X', c3: 'A', c4: 37, c5: 1, c6: '7000103', c7: renglon, c8: sku, c9: 0, c11: 'PZA', c29: 1, c32: new Date() });
+    await k('kepler_ods.kdm2').insert([cero(3, 'A9'), cero(4, null)]);
+    const v = await cierre.vista('7000003', SUC);
+    expect(v.diferencias).toEqual([]);
+    expect(v.renglones.map((r) => [r.sku, r.cuadra])).toEqual([['A1', true], ['A2', true]]);
+    expect((await cierre.cerrar('7000003', { sucursal: SUC })).cierre).toMatchObject({ estado: 'pendiente' });
+  });
+
   it('otra sucursal fuera del alcance no se cierra', async () => {
     await expect(cierre.cerrar('7000001', { sucursal: '86' })).rejects.toBeInstanceOf(ForbiddenException);
   });

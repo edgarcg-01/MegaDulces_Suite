@@ -5,7 +5,7 @@
  * funciones puras, así cada hijo importa lo que necesita sin acoplarse al shell.
  */
 
-export type BankView = 'cierre' | 'estados' | 'movimientos' | 'concentrado' | 'conciliacion' | 'contpaqi' | 'cuadre' | 'comisiones' | 'traspasos' | 'terminal' | 'efectivo' | 'cobros' | 'tarjeta' | 'ingresos' | 'cuentas' | 'admin';
+export type BankView = 'cierre' | 'estados' | 'movimientos' | 'concentrado' | 'conciliacion' | 'contpaqi' | 'cuadre' | 'comisiones' | 'traspasos' | 'terminal' | 'efectivo' | 'tarjeta' | 'ingresos' | 'cuentas' | 'admin';
 export type BankAdminTab = 'catalogo' | 'cuentas';
 
 export const MONTHS_ES: Record<string, string> = {
@@ -83,8 +83,7 @@ export const WORK_VIEWS: { key: BankView; label: string; icon: string; grupo: Ba
   { key: 'terminal', label: 'Cobros de tarjeta', icon: 'pi pi-receipt', grupo: 'kepler' },
   // [CB.132.1] El efectivo de cada tienda, leído por la referencia con que deposita (sólo lee; D1, Edgar 2026-12-10).
   { key: 'efectivo', label: 'Efectivo de tienda', icon: 'pi pi-money-bill', grupo: 'kepler' },
-  // [CAU.1.4] Los depósitos de clientes de crédito: qué registraría sola la Suite y si la persona lo tecleó igual (sólo lee).
-  { key: 'cobros', label: 'Cobros de clientes', icon: 'pi pi-users', grupo: 'kepler' },
+  // [CAU.8.6] «Cobros de clientes» salió de la barra el 2026-12-26: vive en el menú de Crédito (VISTAS_MUDADAS).
   // [CB.113] Las compras con la tarjeta empresarial (gasolina y casetas): lo completo se escribe solo; aquí, lo que espera.
   { key: 'tarjeta', label: 'Compras con tarjeta', icon: 'pi pi-shopping-cart', grupo: 'kepler' },
   { key: 'concentrado', label: 'Concentrado', icon: 'pi pi-table', grupo: 'mas' },
@@ -92,6 +91,14 @@ export const WORK_VIEWS: { key: BankView; label: string; icon: string; grupo: Ba
   // [CB.78] «Capturas WhatsApp» (CBW) salió de la barra el 2026-11-17: 0 capturas en toda su vida y 1 consulta en 30
   // días. El backend (ingesta de WhatsApp) sigue montado; si llega a tener remitentes reales, vuelve aquí.
 ];
+
+/**
+ * `[CAU.8.6]` Las vistas que salieron de Bancos a su propia ruta. Un enlace viejo (`/finanzas/bancos?view=cobros`, un
+ * marcador o uno copiado) lleva a su casa nueva con el mismo periodo, en vez de caer en otra vista sin decir nada.
+ */
+export const VISTAS_MUDADAS: Readonly<Record<string, string>> = Object.freeze({
+  cobros: '/finanzas/credito/cobros-clientes',
+});
 
 /** El número que lleva cada pestaña: lo que pide trabajo en esa vista (sustituye a la franja de indicadores). */
 export interface NumeroDePestana { texto: string; aria: string; aviso: boolean }

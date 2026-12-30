@@ -21,7 +21,8 @@ import type {
   PadronDeAhorradoresHttp, ResultadoDeReversoHttp, ReversoDeSemanaHttp,
   PadronDelFondoHttp, ContrasteDeSemanaHttp, ResultadoDelPadronHttp, EstadoDeSocioHttp,
   LibroDeCajaDeAhorroHttp, LibroDelAhorradorHttp,
-  BandejaDeEnviosHttp, ResultadoDeEnvioHttp } from '@megadulces/contracts';
+  BandejaDeEnviosHttp, ResultadoDeEnvioHttp,
+  ReglasDelPrestamoHttp, ResultadoDeReglaHttp } from '@megadulces/contracts';
 import { CajaDeAhorroService, type BandejaDeSemanas, type ResultadoDeSemana, type SemanaDeAhorro } from './caja-de-ahorro.service';
 
 /** Lo mínimo que hace falta del usuario: su uuid. Lo demás no se mira. */
@@ -129,10 +130,21 @@ export class CajaDeAhorroController {
   @RequirePermissions(Permission.HR_CAJA_AHORRO_ASENTAR)
   @ApiOperation({
     summary: '[CAH.1.1b] Registra el envío de la semana contra la salida del banco elegida: el fondo deja de deber lo ' +
-      'enviado. Una salida paga UNA semana; repetirlo con el mismo movimiento no duplica.',
+      'enviado. Una salida paga UNA semana; repetirlo con el mismo movimiento no duplica. [CAH.1.4f] Si salió menos ' +
+      'que el ahorro, la diferencia se descuenta de lo que el fondo le debe a la empresa (nunca más que esa deuda).',
   })
   registrarEnvio(@Param('sabado') sabado: string, @Body() body: { movimiento?: string }, @Req() req: PeticionConUsuario): Promise<ResultadoDeEnvioHttp> {
     return this.svc.registrarEnvio(sabado, body?.movimiento ?? '', this.usuario(req));
+  }
+
+  @Post('semana/:sabado/envio/sin-transferencia')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_ASENTAR)
+  @ApiOperation({
+    summary: '[CAH.1.4f] Registra la semana sin transferencia: lo que el fondo le debe a la empresa por préstamos ' +
+      'adelantados cubre todo su ahorro, así que no sale nada del banco y todo se descuenta de esa deuda. Repetirlo no duplica.',
+  })
+  registrarEnvioSinTransferencia(@Param('sabado') sabado: string, @Req() req: PeticionConUsuario): Promise<ResultadoDeEnvioHttp> {
+    return this.svc.registrarEnvioSinTransferencia(sabado, this.usuario(req));
   }
 
   @Post('semana/:sabado/envio/reversa')
@@ -213,10 +225,14 @@ export class CajaDeAhorroController {
   @RequirePermissions(Permission.HR_CAJA_AHORRO_PADRON)
   @ApiOperation({
     summary: '[CAH.1.0c] Da de baja: cierra la membresía y sus vigencias. Exige motivo. ' +
-      '⛔ NO le entrega su ahorro: eso lo hace el fondo y la Suite todavía no lo atestigua.',
+      '[CAH.1.1c] Abre su liquidación, por entregar en Tesorería (no entrega el dinero).',
   })
-  darDeBaja(@Param('empleado') empleado: string, @Body() body: { el?: string; motivo?: string }): Promise<ResultadoDelPadronHttp> {
-    return this.svc.darDeBajaSocio(empleado, { el: body?.el ?? '', motivo: body?.motivo ?? '' });
+  darDeBaja(
+    @Param('empleado') empleado: string, @Body() body: { el?: string; motivo?: string },
+    @Req() req: { user?: { id?: string; sub?: string; userId?: string } },
+  ): Promise<ResultadoDelPadronHttp> {
+    const u = req?.user ?? {};
+    return this.svc.darDeBajaSocio(empleado, { el: body?.el ?? '', motivo: body?.motivo ?? '' }, undefined, { id: u.id ?? u.sub ?? u.userId });
   }
 
   @Get('padron/contraste/:sabado')
@@ -252,6 +268,78 @@ export class CajaDeAhorroController {
   })
   verLibroDelAhorrador(@Param('empleado') empleado: string): Promise<LibroDelAhorradorHttp> {
     return this.svc.verLibroDelAhorrador(empleado);
+  }
+
+  // `[CAH.1.4r]` LAS REGLAS DEL PRÉSTAMO. Mirarlas es la llave de siempre; fijarlas es `REGLAS`,
+  // otra autoridad (Dirección). Ninguno de los tres actos otorga un préstamo ni mueve dinero.
+
+  @Get('reglas')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
+  @ApiOperation({
+    summary: '[CAH.1.4r] La tasa de cada plazo (socio y no socio) y el tope por persona, con desde cuándo rige cada una, ' +
+      'quién la dictó y lo que falta para poder prestar. NO escribe.',
+  })
+  verReglas(): Promise<ReglasDelPrestamoHttp> {
+    return this.svc.verReglasDelPrestamo();
+  }
+
+  @Post('reglas/tasa')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_REGLAS)
+  @ApiOperation({
+    summary: '[CAH.1.4r] Fija la tasa de un plazo desde una fecha (hoy o después). La que regía se cierra el día antes. ' +
+      'Es también como se agrega un plazo. Lo ya prestado conserva su tasa.',
+  })
+  fijarTasa(
+    @Body() body: { condicion?: string; semanas?: number; tasaPct?: string; base?: string; desde?: string; autoridad?: string; referencia?: string },
+    @Req() req: PeticionConUsuario,
+  ): Promise<ResultadoDeReglaHttp> {
+    return this.svc.fijarTasaDelPrestamo({
+      condicion: body?.condicion ?? '', semanas: Number(body?.semanas), tasaPct: body?.tasaPct ?? '',
+      base: body?.base ?? '', desde: body?.desde ?? '', autoridad: body?.autoridad ?? '', referencia: body?.referencia ?? null,
+    }, this.usuario(req));
+  }
+
+  @Post('reglas/tasa/dejar-de-ofrecer')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_REGLAS)
+  @ApiOperation({ summary: '[CAH.1.4r] Deja de ofrecer un plazo desde una fecha: su tasa se cierra el día antes. No borra nada.' })
+  dejarDeOfrecer(
+    @Body() body: { condicion?: string; semanas?: number; desde?: string },
+    @Req() req: PeticionConUsuario,
+  ): Promise<ResultadoDeReglaHttp> {
+    return this.svc.dejarDeOfrecerPlazo({
+      condicion: body?.condicion ?? '', semanas: Number(body?.semanas), desde: body?.desde ?? '',
+    }, this.usuario(req));
+  }
+
+  @Post('reglas/tope')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_REGLAS)
+  @ApiOperation({
+    summary: '[CAH.1.4r] Fija el tope por persona desde una fecha (hoy o después), en centavos: el importe que se entrega, ' +
+      'sin interés ni cargos. El que regía se cierra el día antes. Sin tope vigente la base no deja prestar.',
+  })
+  fijarTope(
+    @Body() body: { maximoMinor?: string; desde?: string; autoridad?: string; referencia?: string },
+    @Req() req: PeticionConUsuario,
+  ): Promise<ResultadoDeReglaHttp> {
+    return this.svc.fijarTopeDelPrestamo({
+      maximoMinor: body?.maximoMinor ?? '', desde: body?.desde ?? '', autoridad: body?.autoridad ?? '',
+      referencia: body?.referencia ?? null,
+    }, this.usuario(req));
+  }
+
+  @Post('reglas/cierre')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_REGLAS)
+  @ApiOperation({
+    summary: '[CAH.1.4p] Fija el último sábado con descuento de un ciclo (V16). Si ese año ya tenía cierre, lo corrige ' +
+      'mientras ningún préstamo lo use. Ningún préstamo termina después del cierre.',
+  })
+  fijarCierre(
+    @Body() body: { year?: number; ultimoSabado?: string; autoridad?: string; referencia?: string },
+    @Req() req: PeticionConUsuario,
+  ): Promise<ResultadoDeReglaHttp> {
+    return this.svc.fijarCierreDelCiclo({
+      year: body?.year, ultimoSabado: body?.ultimoSabado, autoridad: body?.autoridad, referencia: body?.referencia ?? null,
+    }, this.usuario(req));
   }
 
   /** El uuid de quien pide o firma. El servicio decide si alcanza; acá sólo se lee. */

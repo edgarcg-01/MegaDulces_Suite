@@ -121,11 +121,6 @@
     display: none;
   }
 
-  /* Opción: el total sí sobrevive al apilado. La pantalla acomoda su propio renglón (`<tr>`). */
-  .dt-stack.dt-stack--con-total tfoot {
-    display: block;
-  }
-
   /* ⛔ La columna congelada se suelta. Es el punto del archivo: a esta anchura, 344 px pegados
      no ayudan a no perder el renglón — lo tapan. */
   .dt-stack .p-datatable-frozen-column,
@@ -251,6 +246,9 @@
  *
  *   .dt-orden    la barra «Ordenar»: <div class="dt-orden"> + <span>Ordenar</span> + botones .surf-sort con aria-pressed.
  *   .dt-totales  la tira de totales: <div class="dt-totales"> + <p> + <dl><div><dt>…</dt><dd>…</dd></div></dl>.
+ *   .dt-total    la otra forma de la misma tira, sin repetir el markup: el renglón del pie de la tabla
+ *                (<tr class="dt-total"> en su #footer, con data-label en cada celda) se queda visible al apilar,
+ *                un rótulo y su cifra por línea. Ésta no pide .dt-scope: la tabla ya la trae.
  *   .dt-aire     en la tabla (junto a .dt-stack): relleno lateral para el renglón apilado, cuando el contenedor no
  *                tiene el suyo (tarjeta a sangre). Sólo los renglones de PrimeNG (.p-datatable-tbody): una tabla
  *                anidada en un renglón desplegado ya tiene el relleno de su celda.
@@ -326,5 +324,34 @@
   .dt-totales dd {
     color: var(--text-main);
     font-variant-numeric: tabular-nums;
+  }
+
+  .dt-stack tfoot:has(> tr.dt-total) {
+    display: block;
+  }
+
+  .dt-stack tfoot > tr.dt-total {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    padding: var(--sp-2) 0;
+    border-top: 2px solid var(--border-color);
+  }
+
+  .dt-stack tfoot > tr.dt-total > td {
+    display: flex;
+    justify-content: space-between;
+    border: 0;
+    padding: 0 var(--sp-1);
+  }
+
+  .dt-stack tfoot > tr.dt-total > td:empty {
+    display: none;
+  }
+
+  .dt-stack tfoot > tr.dt-total > td[data-label]::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
   }
 }

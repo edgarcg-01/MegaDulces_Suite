@@ -381,6 +381,9 @@ export function lineaDeHistoria(linea: string): string {
   // `[ICR.SEG.28]` La de «Volver a contar», con el mismo día corto. Sólo esa frase: una nota ajena no se toca.
   const v = r ? null : l.match(/^(\d{4}-\d{2}-\d{2}) (.+ pidió volver a contarlo: .+)$/);
   if (v) return `${diaCorto(v[1] + 'T12:00:00')}: ${v[2]}`;
+  // `[ICR.SEG.29]` La de los negativos trae dos días: el que se mandó y desde cuándo tuvo salida.
+  const g = r ? null : l.match(/^(\d{4}-\d{2}-\d{2}) (.+ mandó a contarlo: .+ desde el )(\d{4}-\d{2}-\d{2})(\..*)$/);
+  if (g) return `${diaCorto(g[1] + 'T12:00:00')}: ${g[2]}${diaCorto(g[3] + 'T12:00:00')}${g[4]}`;
   if (!r) return l;
   const tecleado = r[2]
     .split(' + ')
@@ -475,4 +478,136 @@ export function colaDeLaOpcion(list: Pick<FollowUpListSummary, 'status' | 'pulse
   if (list.pulse === 'vencida_a_medias') return ' · vencida';
   if (list.pulse === 'sin_empezar') return ' · sin empezar';
   return '';
+}
+
+// ── El orden de la tabla ───────────────────────────────────────────────────────────────────────
+
+/**
+ * ⛔ `[ICR.SEG.19]` **Sólo se ordena por lo que es comparable entre productos.**
+ *
+ * «Sistema», «Conteo», «Encontró» y la cantidad de «Diferencia» van en la unidad base de CADA
+ * producto, y esa unidad cambia de fila en fila: medido en prod el 2026-12-30, una misma lista
+ * mezcla `paq`, `pz` y `kg`. Ordenar ese número crudo pone 327 piezas arriba de 65.91 kilos arriba
+ * de 53 paquetes — un ranking sin significado, que además se ve igual de creíble que uno bueno.
+ * Por eso esas columnas NO son ordenables y la pantalla dice por qué.
+ *
+ * Lo que sí compara entre productos: el texto, y el dinero (sin IVA, un solo peso para todos).
+ */
+export type Orden = 'producto' | 'diferencia' | 'rectificacion' | 'resultado';
+export type Direccion = 'asc' | 'desc';
+
+/**
+ * ⭐ Lo NO MEDIDO va primero en cualquier orden, nunca al final (ley 12).
+ *
+ * Un `variance_value` en `null` es «no se pudo medir», no un cero: mandarlo al fondo de una lista
+ * de 4,314 productos lo esconde, que es la forma barata de que una cifra sin medir pase por buena.
+ * El servidor ya lo hace así con su orden por omisión; esto lo conserva al reordenar en pantalla.
+ */
+const noMedido = (v: number | null | undefined) => v === null || v === undefined;
+
+function llaveDeTexto(r: FollowUpRow, campo: Orden): string {
+  if (campo === 'producto') return (r.name || r.sku || '').toLocaleLowerCase('es-MX');
+  return resultado(r).texto.toLocaleLowerCase('es-MX');
+}
+
+function llaveDeDinero(r: FollowUpRow, campo: Orden): number | null {
+  return campo === 'diferencia' ? r.variance_value : r.rectification_value;
+}
+
+/**
+ * Ordena una copia; nunca toca el arreglo que recibe (lo lee un `computed`).
+ * `item_id` desempata para que dos corridas den el mismo orden y la tabla no «baile».
+ */
+export function ordenar(rows: FollowUpRow[], campo: Orden | null, dir: Direccion): FollowUpRow[] {
+  if (!campo) return rows;
+  const signo = dir === 'asc' ? 1 : -1;
+  const porTexto = campo === 'producto' || campo === 'resultado';
+  return [...rows].sort((a, b) => {
+    if (porTexto) {
+      const t = llaveDeTexto(a, campo).localeCompare(llaveDeTexto(b, campo), 'es-MX');
+      return t !== 0 ? t * signo : a.item_id.localeCompare(b.item_id);
+    }
+    const x = llaveDeDinero(a, campo);
+    const y = llaveDeDinero(b, campo);
+    // Lo no medido va primero, mire a donde mire el orden.
+    if (noMedido(x) !== noMedido(y)) return noMedido(x) ? -1 : 1;
+    if (noMedido(x)) return a.item_id.localeCompare(b.item_id);
+    const d = (x as number) - (y as number);
+    return d !== 0 ? d * signo : a.item_id.localeCompare(b.item_id);
+  });
+}
+
+// ── Los filtros que no son el segmentado ───────────────────────────────────────────────────────
+
+/** `null` en cualquiera = «no filtra por eso». */
+export interface FiltrosExtra {
+  /** `user_id` de quien recontó, o de quien la tiene asignada si nadie la contó. */
+  persona: string | null;
+  /** `close_class`: con qué motivo cerró el inventario ese producto. */
+  motivo: string | null;
+  /** Si Prevención ya lo mandó a Kepler. */
+  kepler: 'enviado' | 'pendiente' | null;
+  /** Piso en pesos, sin IVA, sobre el VALOR ABSOLUTO de la diferencia. */
+  montoMinimo: number | null;
+}
+
+export const SIN_EXTRAS: FiltrosExtra = { persona: null, motivo: null, kepler: null, montoMinimo: null };
+
+export function hayExtras(f: FiltrosExtra): boolean {
+  return f.persona !== null || f.motivo !== null || f.kepler !== null || f.montoMinimo !== null;
+}
+
+/** Quién respondió por esta fila: el que la recontó, y si nadie la contó, el que la tiene. */
+export function personaDe(r: FollowUpRow): Persona | null {
+  return r.recount?.counted_by ?? r.owner ?? null;
+}
+
+export function aplicaExtras(r: FollowUpRow, f: FiltrosExtra): boolean {
+  if (f.persona !== null && personaDe(r)?.user_id !== f.persona) return false;
+  if (f.motivo !== null && (r.close_class ?? '') !== f.motivo) return false;
+  if (f.kepler !== null && (f.kepler === 'enviado') !== !!r.rectified) return false;
+  if (f.montoMinimo !== null) {
+    // ⛔ Lo no medido NO se descarta por un piso de dinero: no es un cero, es un desconocido.
+    if (noMedido(r.variance_value)) return true;
+    if (Math.abs(r.variance_value as number) < f.montoMinimo) return false;
+  }
+  return true;
+}
+
+export interface OpcionDeFiltro { value: string; label: string; count: number }
+
+/** Las personas que de verdad aparecen en esta lista, con cuántas filas tiene cada una. */
+export function personasParaFiltro(rows: FollowUpRow[]): OpcionDeFiltro[] {
+  const m = new Map<string, OpcionDeFiltro>();
+  for (const r of rows) {
+    const p = personaDe(r);
+    if (!p) continue;
+    const y = m.get(p.user_id);
+    if (y) y.count++;
+    else m.set(p.user_id, { value: p.user_id, label: p.name || 'Sin nombre', count: 1 });
+  }
+  return [...m.values()].sort((a, b) => a.label.localeCompare(b.label, 'es-MX'));
+}
+
+/** Los motivos de cierre presentes. Uno que no está en la lista no se ofrece: un filtro vacío es ruido. */
+export function motivosParaFiltro(rows: FollowUpRow[]): OpcionDeFiltro[] {
+  const m = new Map<string, OpcionDeFiltro>();
+  for (const r of rows) {
+    const c = r.close_class;
+    if (!c) continue;
+    const y = m.get(c);
+    if (y) y.count++;
+    else m.set(c, { value: c, label: c, count: 1 });
+  }
+  return [...m.values()].sort((a, b) => a.label.localeCompare(b.label, 'es-MX'));
+}
+
+/** Cuántas filas tiene cada lado del filtro de Kepler; si un lado es 0, no se ofrece. */
+export function keplerParaFiltro(rows: FollowUpRow[]): OpcionDeFiltro[] {
+  let enviado = 0;
+  for (const r of rows) if (r.rectified) enviado++;
+  const salida: OpcionDeFiltro[] = [];
+  if (enviado) salida.push({ value: 'enviado', label: 'Ya en Kepler', count: enviado });
+  if (rows.length - enviado) salida.push({ value: 'pendiente', label: 'Sin mandar a Kepler', count: rows.length - enviado });
+  return salida;
 }

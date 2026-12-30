@@ -1,3 +1,4 @@
+import { conVale, empezado, faltaDecirCuantas } from './cantidad-del-vale';
 import { cajasARegistrar, cajasPorConfirmar, cajasSinMes, vaPorKilo, type ProductoEnCurso } from './recibir-oc';
 
 /**
@@ -38,33 +39,49 @@ export function enLaCarreta(c: Carreta, sku: string): ProductoEnCurso | null {
   return c.productos.find((p) => p.sku.trim().toUpperCase() === k) ?? null;
 }
 
-/** El que se leyó con ESTE código: el disparo siguiente suma una caja sin preguntar al servidor. */
+/**
+ * El que se leyó con ESTE código: el disparo siguiente suma una caja sin preguntar al servidor. Un código que es de varios
+ * productos no cuenta: la siguiente caja puede ser del otro, y se vuelve a preguntar.
+ */
 export function delCodigo(c: Carreta, codigo: string): ProductoEnCurso | null {
   const k = String(codigo ?? '').trim().toUpperCase();
   if (!k) return null;
-  return c.productos.find((p) => (p.codigo ?? '').trim().toUpperCase() === k) ?? null;
+  return c.productos.find((p) => !p.codigo_ambiguo && (p.codigo ?? '').trim().toUpperCase() === k) ?? null;
+}
+
+/**
+ * Lo que sigue en la carreta con `activo` al frente. Un producto que sólo se abrió y no se tocó no se queda detrás: no se
+ * vería en ninguna lista, y volvería al frente solo al guardar otro.
+ */
+function con(productos: ProductoEnCurso[], activo: string | null): Carreta {
+  return { productos: productos.filter((p) => p.llave === activo || tieneAlgo(p)), activo };
 }
 
 /** Pone el producto (nuevo o cambiado) y lo deja al frente. */
 export function poner(c: Carreta, p: ProductoEnCurso): Carreta {
   const i = c.productos.findIndex((x) => x.llave === p.llave);
-  const productos = i < 0 ? [...c.productos, p] : c.productos.map((x, j) => (j === i ? p : x));
-  return { productos, activo: p.llave };
+  return con(i < 0 ? [...c.productos, p] : c.productos.map((x, j) => (j === i ? p : x)), p.llave);
 }
 
 /** Quita un producto (guardado o descartado). Al frente queda el último que se tocó de los que siguen. */
 export function quitar(c: Carreta, llave: string): Carreta {
   const productos = c.productos.filter((p) => p.llave !== llave);
-  const activo = c.activo === llave ? (productos.at(-1)?.llave ?? null) : c.activo;
-  return { productos, activo };
+  if (c.activo !== llave) return { productos, activo: c.activo };
+  return con(productos, productos.filter(tieneAlgo).at(-1)?.llave ?? null);
 }
 
 export function alFrente(c: Carreta, llave: string): Carreta {
-  return c.productos.some((p) => p.llave === llave) ? { ...c, activo: llave } : c;
+  return c.productos.some((p) => p.llave === llave) ? con(c.productos, llave) : c;
+}
+
+/** Ninguno al frente: se ve la lista de la orden. Lo empezado sigue en la carreta. */
+export function sinFrente(c: Carreta): Carreta {
+  return con(c.productos, null);
 }
 
 /** Un producto sin nada escaneado no se cuenta en la carreta (se acaba de abrir o se le quitó todo). */
 export function tieneAlgo(p: ProductoEnCurso): boolean {
+  if (conVale(p)) return empezado(p);
   return p.cajas.length > 0 || !!p.kilos || !!p.sueltas || p.totalTecleado != null;
 }
 
@@ -74,7 +91,7 @@ export function resumenEnCarreta(p: ProductoEnCurso): { cantidad: string; falta:
   const n = cajasARegistrar(p);
   const partes = [n ? `${n} ${n === 1 ? 'caja' : 'cajas'}` : '', p.sueltas ? `${p.sueltas} ${p.sueltas === 1 ? 'pieza' : 'piezas'}` : ''].filter(Boolean);
   const sinMes = cajasSinMes(p) > 0 || (p.totalTecleado != null && p.mesPropuesto === undefined);
-  return { cantidad: partes.join(' y ') || 'Nada todavía', falta: sinMes ? 'Falta la caducidad' : cajasPorConfirmar(p) ? 'Falta confirmar la fecha' : null };
+  return { cantidad: partes.join(' y ') || 'Nada todavía', falta: faltaDecirCuantas(p) ? 'Falta decir cuántas llegaron' : sinMes ? 'Falta la caducidad' : cajasPorConfirmar(p) ? 'Falta confirmar la fecha' : null };
 }
 
 /** Para el equipo: sin lo que no se puede guardar en JSON y con la hora, para tirar lo viejo. */
@@ -98,6 +115,10 @@ export function deTexto(texto: string | null, ahora = Date.now()): Carreta {
       cajas: p.cajas.map((c) => ({ mes: typeof c?.mes === 'string' || c?.mes === null ? c.mes : undefined })),
       porConfirmar: Array.isArray(p.porConfirmar) ? p.porConfirmar.filter((f) => f === null || typeof f === 'string') : undefined,
       mesPropuesto: typeof p.mesPropuesto === 'string' || p.mesPropuesto === null ? p.mesPropuesto : undefined,
+      codigo_ambiguo: p.codigo_ambiguo === true || undefined,
+      revisar: p.revisar === true || undefined,
+      // Lo del vale se guarda completo o no se guarda: a medias, la cantidad diría que falta algo que no se sabe.
+      vale: typeof p.vale?.folio === 'string' && typeof p.vale.falta?.base === 'number' && typeof p.vale.trae?.base === 'number' ? p.vale : undefined,
     }));
     const activo = typeof x.activo === 'string' && productos.some((p) => p.llave === x.activo) ? x.activo : (productos.at(-1)?.llave ?? null);
     return { productos, activo };

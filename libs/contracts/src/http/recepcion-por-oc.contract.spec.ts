@@ -1,4 +1,4 @@
-import { leerKilos, validarCorreccionDeFecha, validarLiga, validarRecibido, type RegistrarRecibidoRequest } from './recepcion-por-oc.contract';
+import { cantidadEnPalabras, leerKilos, validarCorreccionDeFecha, validarLiga, validarRecibido, type RegistrarRecibidoRequest } from './recepcion-por-oc.contract';
 
 // `[PQ.112.13]` Las reglas del conteo en el andén. Los valores esperados salen de la regla firmada (DR12) y de la
 // cuenta a mano, no de correr el código.
@@ -98,5 +98,30 @@ describe('validarCorreccionDeFecha (Padre Hidalgo, 2026-12-24)', () => {
     expect(validarCorreccionDeFecha({ ...ok, a: ok.de })).toBe('Es la misma fecha.');
     expect(validarCorreccionDeFecha({ ...ok, a: '2027-13-31' })).toBe('La fecha nueva no es una fecha.');
     expect(validarCorreccionDeFecha({ ...ok, request_key: ' ' })).toBe('Falta la llave del envío.');
+  });
+});
+
+describe('DR39: la cantidad que se acepta del vale', () => {
+  it('⭐ con su vale y lo que faltaba, pasa; también si se corrigió la cantidad', () => {
+    expect(validarRecibido(pedido({ conteo: 'vale', vale: { folio: '0004321', falta: 480 } }))).toBeNull();
+    expect(validarRecibido(pedido({ conteo: 'tecleado', vale: { folio: '0004321', falta: 480 } }))).toBeNull();
+  });
+  it('⛔ corregir los kilos o las piezas del vale no pide cajas; sin nada escrito, sí', () => {
+    const vale = { folio: '0004321', falta: 20 };
+    expect(validarRecibido(pedido({ conteo: 'tecleado', cajas: [], kilos: 18, vale }))).toBeNull();
+    expect(validarRecibido(pedido({ conteo: 'tecleado', cajas: [], sueltas: 18, vale }))).toBeNull();
+    expect(validarRecibido(pedido({ conteo: 'tecleado', cajas: [], sueltas: 0, vale }))).toBe('Escribe el total de cajas.');
+    expect(validarRecibido(pedido({ conteo: 'tecleado', cajas: [], kilos: 18, vale: null }))).toBe('Escribe el total de cajas.');
+  });
+  it('⛔ aceptada del vale sin decir de cuál, o con lo que faltaba mal, no', () => {
+    expect(validarRecibido(pedido({ conteo: 'vale' }))).toBe('Falta de qué vale es la cantidad.');
+    for (const vale of [{ folio: '', falta: 1 }, { folio: "1' OR 1=1", falta: 1 }, { folio: '0004321', falta: -1 }, { folio: '0004321', falta: Number.NaN }]) {
+      expect(validarRecibido(pedido({ conteo: 'vale', vale }))).toMatch(/El vale no es válido/);
+    }
+  });
+  it('la cantidad en palabras: lo que hay, en su unidad', () => {
+    expect(cantidadEnPalabras({ cajas: 12, sueltas: 0, kilos: null }, 'PZA')).toBe('12 cajas');
+    expect(cantidadEnPalabras({ cajas: 1, sueltas: 6, kilos: null }, 'PAQ')).toBe('1 caja y 6 paq');
+    expect(cantidadEnPalabras({ cajas: 0, sueltas: 0, kilos: 12.5 }, 'KG')).toBe('12.5 kg');
   });
 });

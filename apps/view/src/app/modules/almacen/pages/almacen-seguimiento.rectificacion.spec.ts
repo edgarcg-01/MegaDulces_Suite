@@ -25,7 +25,7 @@ const recuento = (por = LUIS, kepler: number | null = 45) => ({
 const fila = (id: string, o: Partial<FollowUpRow> = {}): FollowUpRow => ({
   task_id: id, item_id: `i${id}`, product_id: 'p', sku: `1000${id}`, name: `Producto ${id}`, abc_class: 'A', kind: 'recontar', close_class: null,
   follow_up_group: 'A', unit_base: 'PZA', units: [{ unit: 'PZA', factor: 1, native: true }, { unit: 'CJA', factor: 24, native: false }],
-  expected_qty: 48, counted_qty: 40, counted_source: null, variance_qty: -8, unit_cost: 10, variance_value: -80, status: 'hecha', owner: LUIS,
+  expected_qty: 48, counted_qty: 40, counted_source: null, variance_qty: -8, unit_cost: 10, variance_value: -80, final_qty: 40, status: 'hecha', owner: LUIS,
   map_bins: ['TE04'], counted_bins: ['TE05'], recount: recuento(), verdict: 'no_cuadra', rectification: 3, rectification_value: 30,
   finding: 'diferencia', cancel_reason: null, rectified: null, ...o,
 });

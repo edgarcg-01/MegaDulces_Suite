@@ -82,6 +82,18 @@ export interface DepositoCobro {
   posibles: DepositoPosible[];
   /** `true` si el pago es anterior al rango pedido: está aquí porque D22 lo sube arriba siempre. */
   antes_del_rango: boolean;
+  /**
+   * `[CAU.8.6]` Quién escribió este cobro en Kepler: `suite` si está en la bitácora de altas de la Suite
+   * (`finance.bank_customer_payment_kepler_writes`, `escrito`), `mano` si no. «A mano» y no «Crédito»: Kepler no dice quién lo
+   * capturó. `null` (o ausente) si la bitácora no se pudo leer: la pantalla dice «Sin dato», nunca «a mano».
+   */
+  escrito_por?: 'suite' | 'mano' | null;
+  /**
+   * `[CAU.8.6]` Sólo en un cobro capturado a mano: el folio del cobro de la Suite que podría estar repitiendo (misma sucursal,
+   * mismo importe ±50 centavos, de 3 días antes a 5 después del depósito; la regla de `[CAU.1.9]`). Es un POSIBLE duplicado:
+   * el importe solo no identifica a nadie. `null` si no hay.
+   */
+  duplica_a?: string | null;
 }
 
 export interface DepositoSucursal {
@@ -140,9 +152,10 @@ export interface DepositosRespuesta {
   };
   /**
    * Las lecturas secundarias que fallaron. Con `vendedores`, ningún renglón trae vendedor (no es que no tenga); con `posibles`,
-   * no se buscaron depósitos del mismo importe y algunos «falta depositar» podrían ser «falta ligar». Vacío si todo se leyó.
+   * no se buscaron depósitos del mismo importe y algunos «falta depositar» podrían ser «falta ligar»; con `escritos`, no se
+   * leyó la bitácora de la Suite y ningún cobro dice quién lo escribió en Kepler. Vacío si todo se leyó.
    */
-  no_medido: Array<'vendedores' | 'posibles'>;
+  no_medido: Array<'vendedores' | 'posibles' | 'escritos'>;
   sucursales: DepositoSucursal[];
   cuentas_sin_descarga: DepositoCuentaSinDescarga[];
   /** Todos los cobros del rango y los de antes del rango que no están confirmados en el banco. */

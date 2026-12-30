@@ -200,23 +200,48 @@ const estadoSinRecepcion = (
 };
 
 /**
+ * `[MX.2.10]` De qué sucursal viene cada recepción de traspaso, **según la propia recepción** (Kepler lo guarda en
+ * `kdm1.c10` del `U-A-50`). El feed `stock_movements` no lo trae: sólo conserva el folio y la serie del embarque, que
+ * se repiten entre sucursales. Se lee de la vista de los documentos del corte, no se copia. Medido en prod el 2026-12-30:
+ * 5,352 de 5,353 recepciones desde julio encuentran así su embarque exacto.
+ */
+const ORIGEN_DECLARADO_SQL = `SELECT d.warehouse_id, d.serie::text AS doc_serie, d.folio, d.counterpart_warehouse_id AS origin_wh_id
+            FROM analytics.v_inventory_cut_documents d
+           WHERE d.doc_genre = 'U' AND d.doc_nature = 'A' AND d.doc_group = 50`;
+/** Lo mismo, acotado a las recepciones candidatas de {@link TRANSFER_PAIRING_SQL} (sin marcadores `?` nuevos). */
+const ORIGEN_DE_CANDIDATAS_SQL = `${ORIGEN_DECLARADO_SQL}
+             AND d.document_date >= (SELECT min(doc_date) FROM rcvb)`;
+/** La misma forma sin filas, para una base sin réplica de Kepler (la vista no existe): se parea como antes, y se avisa. */
+const SIN_ORIGEN_DECLARADO_SQL = `SELECT NULL::uuid AS warehouse_id, NULL::text AS doc_serie, NULL::text AS folio, NULL::uuid AS origin_wh_id
+            FROM (SELECT 1) d WHERE false`;
+
+/**
  * Predicado de pareo, en SQL, para que los CUATRO puntos que parean traspasos digan lo mismo
  * (`document`, `annotateTransferStatus`, `transfersPhysical`, `transfersCheckPair`). Mismo motivo
  * que `DEST_WH_VIVO`: una regla de integridad repetida a mano se desincroniza — y acá ya había
  * cuatro copias de la ventana de 15 días.
  *
  * `s` = alias del embarque (necesita `doc_date` y `dest_wh_id` ya resuelto a almacén vivo),
- * `r` = alias de la recepción (necesita `doc_date` y `warehouse_id`).
+ * `r` = alias de la recepción (necesita `doc_date`, `warehouse_id` y `origin_wh_id`).
+ *
+ * `[MX.2.10]` Y el ORIGEN: la recepción declara de qué sucursal viene ({@link ORIGEN_DECLARADO_SQL}), y sólo
+ * cierra un embarque de ESA sucursal. Destino, folio, serie y fecha no bastan: CEDIS y Morelia Abastos embarcaron
+ * los dos el folio 0002070 serie 2 a Canindo, con 18 días de diferencia, y la recepción del de CEDIS (anterior al
+ * de Morelia, dentro de los 15 días que se admiten) daba por recibido el de Morelia, que seguía en camino.
  */
 const TRANSFER_PAIR_MATCH = (s: string, r: string) => `(
+  (${r}.origin_wh_id IS NULL OR ${r}.origin_wh_id = ${s}.warehouse_id) AND (
        (${s}.dest_wh_id IS NOT NULL AND ${s}.dest_wh_id = ${r}.warehouse_id
         AND ${r}.doc_date BETWEEN ${s}.doc_date - ${PAIR_EARLY_DAYS} AND ${s}.doc_date + ${PAIR_LATE_DAYS})
     OR (${s}.dest_wh_id IS NULL
-        AND ${r}.doc_date BETWEEN ${s}.doc_date AND ${s}.doc_date + ${PAIR_BLIND_DAYS}))`;
+        AND ${r}.doc_date BETWEEN ${s}.doc_date AND ${s}.doc_date + ${PAIR_BLIND_DAYS})))`;
 
 /** Mismo criterio en JS, para los pareos que se resuelven en memoria. Fechas en milisegundos. */
-const pairMatchJs = (shipMs: number, rcvMs: number, destWhId: string | null, rcvWhId: string | null): boolean => {
+const pairMatchJs = (
+  shipMs: number, rcvMs: number, destWhId: string | null, rcvWhId: string | null, shipWhId: string | null, origenDeclarado: string | null,
+): boolean => {
   const d = (n: number) => n * 864e5;
+  if (origenDeclarado && origenDeclarado !== shipWhId) return false; // [MX.2.10]
   return destWhId && destWhId === rcvWhId
     ? rcvMs >= shipMs - d(PAIR_EARLY_DAYS) && rcvMs <= shipMs + d(PAIR_LATE_DAYS)
     : !destWhId && rcvMs >= shipMs && rcvMs <= shipMs + d(PAIR_BLIND_DAYS);
@@ -296,14 +321,21 @@ const TRANSFER_PAIRING_SQL = (shpDestSql: string) => `
           LEFT JOIN commercial.warehouses w ON w.id = s.warehouse_id
           LEFT JOIN analytics.transfer_dest_map dmx ON dmx.tenant_id = s.tenant_id AND dmx.dest_code = s.dest_code
           LEFT JOIN commercial.warehouses dw ON dw.id = dmx.warehouse_id AND ${DEST_WH_VIVO('dw')}
-        ), rcv AS (
+        ), rcvb AS (
           -- [DM.22] misma ventana de candidatos, espejada.
-          SELECT m.warehouse_id, m.folio, m.parent_serie, m.parent_folio,
+          SELECT m.warehouse_id, m.folio, m.parent_serie, m.parent_folio, max(m.doc_serie) AS doc_serie,
                  MIN(m.doc_date) AS doc_date, SUM(m.qty) AS qty, COUNT(*)::int AS lineas, ${SKU_SIG('m')} AS sku_sig
           FROM analytics.stock_movements m
           WHERE m.tenant_id = ? AND m.doc_code = 'TrsfRcv' AND m.parent_group = '41'
             AND m.doc_date BETWEEN ?::date - ${PAIR_EARLY_DAYS} AND ?::date + ${PAIR_LATE_DAYS}
           GROUP BY m.warehouse_id, m.folio, m.parent_serie, m.parent_folio
+        ), rorg AS MATERIALIZED (
+          -- [MX.2.10] el origen que declara cada recepción candidata
+          ${ORIGEN_DE_CANDIDATAS_SQL}
+        ), rcv AS (
+          SELECT b.*, o.origin_wh_id
+          FROM rcvb b
+          LEFT JOIN rorg o ON o.warehouse_id = b.warehouse_id AND o.folio = b.folio AND o.doc_serie = coalesce(b.doc_serie, '')
         ), paired_all AS (
           -- ⚠️ Un LEFT JOIN LATERAL con LIMIT 1 sobre una CTE la re-escanea ENTERA una vez por
           -- recepción: con ~600 recepciones × ~2,000 embarques eran 2.6 s de los 3.5 s totales, y
@@ -383,6 +415,8 @@ interface LlaveDoc {
 const llaveTxt = (k: LlaveDoc): string => [k.warehouse_id, k.doc_code, k.doc_serie ?? '*', k.folio, k.parent_folio ?? ''].join('|');
 const isoDia = (d: unknown): string | null => (d ? new Date(String(d)).toISOString().slice(0, 10) : null);
 const aLlave = (d: DocRef): LlaveDoc => ({ ...d, parent_folio: null });
+/** [MX.2.10] Identidad de una recepción de traspaso. */
+const llaveRcv = (warehouseId: string | null, folio: string | null, serie: string | null): string => `${warehouseId}|${folio}|${serie ?? ''}`;
 
 /** [MX.2.6] Un documento como llega en el cuerpo de una petición: todo puede faltar y se valida. */
 type DocEntrada = { warehouse_id?: string; doc_code?: string; doc_serie?: string | null; folio?: string };
@@ -421,6 +455,32 @@ export class CommercialMovementsService {
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
   ) {}
+
+  /** `[MX.2.10]` ¿Existe la vista que trae el origen? En prod sí; en una base sin réplica de Kepler no, y se dice. */
+  private async hayOrigenDeclarado(trx: Knex.Transaction): Promise<boolean> {
+    const { rows } = await trx.raw<{ rows: { v: string | null }[] }>(`SELECT to_regclass('analytics.v_inventory_cut_documents')::text AS v`);
+    if (rows[0]?.v) return true;
+    this.logger.warn('[MX.2.10] falta analytics.v_inventory_cut_documents: los traspasos se parean sin el origen que declara la recepción');
+    return false;
+  }
+
+  private async conOrigenDeclarado(trx: Knex.Transaction, sql: string): Promise<string> {
+    return (await this.hayOrigenDeclarado(trx)) ? sql : sql.replace(ORIGEN_DE_CANDIDATAS_SQL, SIN_ORIGEN_DECLARADO_SQL);
+  }
+
+  /** `[MX.2.10]` El almacén de origen que declara cada recepción; las que no lo declaran no vienen. Llave: {@link llaveRcv}. */
+  private async origenesDeclarados(
+    trx: Knex.Transaction, recepciones: { warehouse_id: string | null; folio: string | null; doc_serie: string | null; doc_date: unknown }[],
+  ): Promise<Map<string, string>> {
+    const rs = recepciones.filter((r) => r.warehouse_id && r.folio);
+    if (!rs.length || !(await this.hayOrigenDeclarado(trx))) return new Map();
+    const desde = new Date(Math.min(...rs.map((r) => new Date(r.doc_date as string).getTime()))).toISOString().slice(0, 10);
+    const { rows } = await trx.raw<{ rows: { warehouse_id: string; folio: string; doc_serie: string; origin_wh_id: string | null }[] }>(
+      `${ORIGEN_DECLARADO_SQL}
+         AND d.document_date >= ?::date AND d.warehouse_id = ANY(?::uuid[]) AND d.folio = ANY(?::text[])`,
+      [desde, rs.map((r) => r.warehouse_id as string), rs.map((r) => r.folio as string)]);
+    return new Map(rows.filter((r) => r.origin_wh_id).map((r) => [llaveRcv(r.warehouse_id, r.folio, r.doc_serie), r.origin_wh_id as string]));
+  }
 
   private group(v?: string): GroupBy {
     return (GROUPS as readonly string[]).includes(v || '') ? (v as GroupBy) : 'product';
@@ -816,12 +876,15 @@ export class CommercialMovementsService {
         .groupBy('m.parent_folio', 'm.parent_serie', 'm.warehouse_id', 'm.folio')
         .select('m.parent_folio as pf', 'm.warehouse_id as wh', 'm.folio as rf')
         .select(trx.raw(`coalesce(m.parent_serie,'') AS ps`), trx.raw(`SUM(m.qty) AS q`), trx.raw(`MIN(m.doc_date) AS d`),
-          trx.raw(`${SKU_SIG('m')} AS sig`));
+          trx.raw(`MAX(m.doc_serie) AS rs`), trx.raw(`${SKU_SIG('m')} AS sig`));
+      const origen = await this.origenesDeclarados(trx,
+        cands.map((c: { wh: string; rf: string; rs: string | null; d: unknown }) => ({ warehouse_id: c.wh, folio: c.rf, doc_serie: c.rs, doc_date: c.d })));
       for (const s of ships) {
         const sd = new Date(s.doc_date).getTime();
         // [DM.20] llave = el destino declarado (annotateDest ya corrió); sin él, ventana ciega.
         const mine = cands.filter((c: any) => c.pf === s.folio && c.ps === (s.doc_serie ?? '') && c.wh !== s.warehouse_id
-          && pairMatchJs(sd, new Date(c.d).getTime(), s.dest_warehouse_id ?? null, c.wh));
+          && pairMatchJs(sd, new Date(c.d).getTime(), s.dest_warehouse_id ?? null, c.wh,
+            s.warehouse_id, origen.get(llaveRcv(c.wh, c.rf, c.rs)) ?? null));
         const best = near(mine, Number(s.qty), s.doc_date);
         // [MX.1.3] sin recepción: en tránsito sólo hasta SIN_ACUSE_DIAS, y sólo si va a un almacén
         s.transfer_status = !best ? estadoSinRecepcion(s.dest_warehouse_id, s.dest_warehouse_name, s.doc_date)
@@ -844,11 +907,13 @@ export class CommercialMovementsService {
         .select('m.folio as f', 'm.warehouse_id as wh')
         .select(trx.raw(`coalesce(m.doc_serie,'') AS s`), trx.raw(`SUM(m.qty) AS q`), trx.raw(`MIN(m.doc_date) AS d`),
           trx.raw(`MAX(dw.id::text) AS dest_wh`), trx.raw(`${SKU_SIG('m')} AS sig`));
+      const origen = await this.origenesDeclarados(trx, rcvs);
       for (const r of rcvs) {
         if (r.parent_group !== '41' || !r.parent_folio) { r.transfer_status = 'diferencia'; continue; }
         const rd = new Date(r.doc_date).getTime();
         const mine = cands.filter((c: any) => c.f === r.parent_folio && c.s === (r.parent_serie ?? '') && c.wh !== r.warehouse_id
-          && pairMatchJs(new Date(c.d).getTime(), rd, c.dest_wh ?? null, r.warehouse_id));
+          && pairMatchJs(new Date(c.d).getTime(), rd, c.dest_wh ?? null, r.warehouse_id,
+            c.wh, origen.get(llaveRcv(r.warehouse_id, r.folio, r.doc_serie)) ?? null));
         const best = near(mine, Number(r.qty), r.doc_date);
         r.transfer_status = !best ? 'diferencia' : mismoTraspaso(best, r) ? 'completado' : 'diferencia';
         r.cp_warehouse_id = best ? best.wh : null;
@@ -1024,18 +1089,22 @@ export class CommercialMovementsService {
           .leftJoin('commercial.warehouses as w', 'w.id', 'm.warehouse_id')
           .groupBy('m.folio', 'm.warehouse_id', 'w.code', 'w.name')
           .select(CP_COLS(trx))
-          .orderByRaw(`abs(SUM(m.qty) - ?) ASC, abs(MIN(m.doc_date) - ?::date) ASC`, [sentQty, h.doc_date])
-          .limit(1);
-        return wrap(cp, destWhId ? 'destino_declarado' : 'fecha_y_cantidad');
+          .orderByRaw(`abs(SUM(m.qty) - ?) ASC, abs(MIN(m.doc_date) - ?::date) ASC`, [sentQty, h.doc_date]);
+        // [MX.2.10] una recepción que declara OTRO origen no es la de este embarque, aunque repita su folio
+        const origen = await this.origenesDeclarados(trx, cp);
+        const mias = cp.filter((r: { warehouse_id: string; folio: string; doc_serie: string | null }) => (origen.get(llaveRcv(r.warehouse_id, r.folio, r.doc_serie)) ?? thisWh) === thisWh);
+        return wrap(mias.slice(0, 1), destWhId ? 'destino_declarado' : 'fecha_y_cantidad');
       };
       /** Viendo una RECEPCIÓN: su origen es la salida que venía dirigida a ESTE almacén. */
       const findShipForRcv = async () => {
         if (!h.parent_folio) return null;
+        const origen = (await this.origenesDeclarados(trx, [h])).get(llaveRcv(h.warehouse_id, h.folio, h.doc_serie)) ?? null;
         const cp = await trx('analytics.stock_movements as m')
           .where('m.tenant_id', tenantId).andWhere('m.doc_code', 'TrsfShip')
           .andWhere('m.folio', h.parent_folio)
           .andWhereRaw(`coalesce(m.doc_serie,'') = coalesce(?, '')`, [h.parent_serie])
           .whereNot('m.warehouse_id', thisWh)
+          .modify((b: Knex.QueryBuilder) => { if (origen) b.where('m.warehouse_id', origen); }) // [MX.2.10]
           .leftJoin('commercial.warehouses as w', 'w.id', 'm.warehouse_id')
           .leftJoin('analytics.transfer_dest_map as dm', function (this: any) {
             this.on('dm.tenant_id', 'm.tenant_id').andOn('dm.dest_code', 'm.dest_code');
@@ -1242,7 +1311,7 @@ export class CommercialMovementsService {
     const destSql = this.destBucketSql(this.destKinds(q), tenantId);
     const shpDestSql = destSql ? ` AND ${destSql}` : '';
     const all: FilaPareo[] = (await trx.raw(
-      `${TRANSFER_PAIRING_SQL(shpDestSql)}
+      `${await this.conOrigenDeclarado(trx, TRANSFER_PAIRING_SQL(shpDestSql))}
       LIMIT 50000`,
       TRANSFER_PAIRING_PARAMS(tenantId, from, to),
     )).rows;
@@ -1828,7 +1897,7 @@ export class CommercialMovementsService {
     const pairParams = [...(origin ? [origin] : []), ...(dest ? [dest] : [])];
     return this.tk.run(async (trx) => {
       const rows = (await trx.raw(
-        `${TRANSFER_PAIRING_SQL(shpDestSql)}
+        `${await this.conOrigenDeclarado(trx, TRANSFER_PAIRING_SQL(shpDestSql))}
         WHERE ${originMatch} AND ${destMatch}
         ORDER BY CASE t.status WHEN 'diferencia' THEN 0 WHEN 'sin_recepcion' THEN 1 WHEN 'sin_origen' THEN 2 ELSE 4 END,
                  coalesce(t.ship_date, t.rcv_date) DESC
@@ -2017,15 +2086,19 @@ export class CommercialMovementsService {
 
       // Recepciones de esas entradas → su folio y serie padre.
       const eFolios = Array.from(new Set(Array.from(eDocs.values()).map((d) => d.f)));
-      const rcv = new Map<string, { pf: string; ps: string }>();
+      const rcv = new Map<string, { pf: string; ps: string; origen: string | null }>();
       if (eFolios.length) {
         const rows = await trx('analytics.stock_movements')
           .where('tenant_id', tenantId).andWhere('doc_code', 'TrsfRcv').whereIn('folio', eFolios)
           .andWhere('doc_date', '>=', mesIni(addMonth(fromYm, -1))).andWhere('doc_date', '<=', mesFin(polTo))
           .groupBy('warehouse_id', 'folio')
-          .select('warehouse_id', 'folio', trx.raw('max(parent_folio) AS pf'), trx.raw(`max(coalesce(parent_serie, '')) AS ps`));
-        for (const r of rows as { warehouse_id: string; folio: string; pf: string | null; ps: string }[]) {
-          if (r.pf && eDocs.has(key(r.warehouse_id, r.folio))) rcv.set(key(r.warehouse_id, r.folio), { pf: r.pf, ps: r.ps });
+          .select('warehouse_id', 'folio', trx.raw('max(parent_folio) AS pf'), trx.raw(`max(coalesce(parent_serie, '')) AS ps`),
+            trx.raw('max(doc_serie) AS doc_serie'), trx.raw('min(doc_date) AS doc_date'));
+        const origen = await this.origenesDeclarados(trx, rows); // [MX.2.10]
+        for (const r of rows as { warehouse_id: string; folio: string; pf: string | null; ps: string; doc_serie: string | null }[]) {
+          if (r.pf && eDocs.has(key(r.warehouse_id, r.folio))) {
+            rcv.set(key(r.warehouse_id, r.folio), { pf: r.pf, ps: r.ps, origen: origen.get(llaveRcv(r.warehouse_id, r.folio, r.doc_serie)) ?? null });
+          }
         }
       }
       // Embarques candidatos (folios padre) y los de las salidas del rango (para su destino).
@@ -2060,7 +2133,7 @@ export class CommercialMovementsService {
         const r = rcv.get(k); if (!r) continue;
         const cands: Pair[] = [];
         for (const sh of shipsByFolio.get(r.pf) ?? []) {
-          if (sh.s !== r.ps || sh.w === e.w) continue;
+          if (sh.s !== r.ps || sh.w === e.w || (r.origen && sh.w !== r.origen)) continue;
           for (const s of sDocs.get(key(sh.w, r.pf)) ?? []) cands.push({ s, d: Math.abs(s.imp - e.imp) });
         }
         cands.sort((a, b) => a.d - b.d || a.s.w.localeCompare(b.s.w) || ORDEN_CLS[a.s.cls] - ORDEN_CLS[b.s.cls]);

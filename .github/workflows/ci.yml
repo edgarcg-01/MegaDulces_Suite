@@ -1467,21 +1467,54 @@ jobs:
       # recibo. Probado en local: 7/7, y en ROJO con seis mutaciones. Semanas de 2023, por la misma razón.
       # `[CAH.1.0e]` Y la lista de nómina para inscribir: sale por `status` (A y R) y no por `terminated_at`, que en
       # prod viene lleno en todas las filas; deja fuera a la baja y a la socia, y el alta de una baja se rechaza sin escribir.
-      - name: Caja de ahorro · servicio real (CAH.2.1 + CAH.2.2 + CAH.2.4 + CAH.1.1b + CAH.1.0e)
+      # `[CAH.1.4p]` Y pedir un préstamo: el rol de la app escribe, repetir no duplica, dos a la vez de la misma persona
+      # pasa uno, la firma del aval tiene que ser PNG, cancelar pide motivo. Probado en local: 11/11, y en ROJO con cinco mutaciones.
+      # `[CAH.1.4a]` Y autorizarlo: el fondo sale del libro (lo ahorrado más lo abonado, menos lo autorizado), quien pidió no
+      # autoriza, lo que no cabe no pasa, y con el candado del fondo tomado las dos autorizaciones esperan y pasa una sola.
+      # Probado en local contra la base de este preparador: 10/10, y en ROJO con nueve mutaciones (dos del candado).
+      # `[CAH.1.4b]` Y entregarlo por transferencia (opción A): entrega una tercera persona desde una cuenta de la empresa,
+      # repetirlo no duplica, se proponen sólo las salidas de esa cuenta, importe y fechas, un movimiento no es la entrega
+      # de dos préstamos, «no aparece» cuando el estado de cuenta ya cubre las fechas, y lo vencido libera el fondo.
+      # Probado en local: 14/14, y en ROJO con ocho mutaciones. Las 8 suites juntas: 4 corridas de 4 en verde.
+      # `[CAH.1.4d]` Y cobrarlo por nómina: el abono es lo que el recibo cobró (057), lo anterior al primer abono no cuenta,
+      # sólo se salda lo que el recibo cubrió (con su semana) y repetirlo no cambia nada, no se pide otro mientras el
+      # recibo descuenta uno que la Suite no explica, y el descuento del préstamo nuevo no se le cuenta al anterior.
+      # Probado en local: 11/11, y en ROJO con once mutaciones del servicio.
+      # `[CAH.1.4e]` Y su caja de efectivo, aparte de Caja General: entra sólo con un cheque de la cuenta de la empresa
+      # por préstamos autorizados, contado exacto; cada peso queda ligado a su préstamo; se entrega en efectivo sólo lo
+      # que ya entró, con motivo, firma y testigo con la llave; lo que regresa al banco dice de qué préstamos es; el
+      # arqueo a ciegas abre hallazgo; la base rechaza una entrega en efectivo sin testigo; con su efectivo adentro el
+      # préstamo no se transfiere; otro tenant no la ve.
+      # Probado en local: 12/12, y en ROJO con doce mutaciones del servicio, sus lecturas y la transferencia. Las 10
+      # suites juntas: verdes en México, Tokio y UTC.
+      # `[CAH.1.6]` El estado de cuenta del ahorrador y su liga: junta el libro, el préstamo en cobro, el que espera
+      # autorización y de quién es aval; la liga abre lo mismo que ve Servicios al Personal y ningún usuario ni cuenta
+      # de la Suite; generar otra revoca la anterior; vencida o revocada no abre; la base no deja borrarla ni reabrirla.
+      # Probado en local: 12/12 sobre una base recién preparada, y en ROJO con cinco mutaciones.
+      # `[CAH.1.7]` La baja y el cierre entregados en efectivo desde la caja de la caja de ahorro: el cheque los cubre
+      # por su importe y con las reglas de cada acto; con su efectivo adentro no se transfieren ni se cancelan; la
+      # entrega asienta en la caja y no en el banco; lo no entregado regresa y entonces se transfiere; la base (cah21)
+      # exige motivo, firmas y testigo distinto. Probado en local: 18/18 sobre una base recién preparada, y en ROJO con
+      # cuatro mutaciones.
+      # `[CAH.1.8]` La transferencia de una baja y la de un socio en el cierre se confirman en el banco como la del
+      # préstamo: un movimiento atestigua una sola cosa (préstamo, baja, cierre o envío al fondo, en los dos sentidos);
+      # lo usado no se ofrece; la guardia de cah22 deja pasar sólo la liga en lo entregado, una vez. Probado en local:
+      # 16/16 sobre una base recién preparada, y en ROJO con cuatro mutaciones de la API y con las guardias viejas.
+      - name: Caja de ahorro · servicio real (CAH.2.1 + CAH.2.2 + CAH.2.4 + CAH.1.1b + CAH.1.0e + CAH.1.4p + CAH.1.4a + CAH.1.4b + CAH.1.4d + CAH.1.4e + CAH.1.4f + CAH.1.1c + CAH.1.5 + CAH.1.6 + CAH.1.7 + CAH.1.8)
         if: ${{ !cancelled() }}
         env:
           CAJA_TEST_DB_URL: postgresql://app_runtime:app_runtime@127.0.0.1:5432/postgres_platform
           CAJA_TEST_ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres_platform
         run: |
           set -o pipefail
-          if ! npx vitest run --config apps/api/vitest.config.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.servicio-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.padron-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.libro-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.envio-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.nomina-real.spec.ts 2>&1 | tee cah.log; then
+          if ! npx vitest run --config apps/api/vitest.config.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.servicio-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.padron-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.libro-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.envio-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.nomina-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.prestamo-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.autorizar-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.entregar-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.abonos-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.efectivo-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.reembolso-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.baja-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.cierre-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.estado-de-cuenta-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.efectivo-liquidaciones-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.liga-liquidaciones-real.spec.ts 2>&1 | tee cah.log; then
             echo "::error title=Caja de ahorro · servicio real::$(grep -E 'FAIL|Error|×' cah.log | head -6 | tr '\n' ' ' | cut -c1-900)"
             exit 1
           fi
           # ⛔ Un archivo que se salta sale VERDE en vitest. Aquí las dos URL están puestas: si no corrió, es rojo.
           #    Sin los colores primero: en Actions vitest pinta el resumen y `Tests +[0-9]` no lo hallaría.
           sed 's/\x1b\[[0-9;]*m//g' cah.log > cah.txt
-          if grep -qE 'skipped|no tests' cah.txt || ! grep -qE 'Test Files +5 passed' cah.txt || ! grep -qE 'Tests +[0-9]+ passed' cah.txt; then
+          if grep -qE 'skipped|no tests' cah.txt || ! grep -qE 'Test Files +16 passed' cah.txt || ! grep -qE 'Tests +[0-9]+ passed' cah.txt; then
             echo "::error title=Caja de ahorro · servicio real::la prueba no corrió (saltada o sin pruebas): ese verde no midió nada"
             exit 1
           fi
