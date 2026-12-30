@@ -1310,6 +1310,153 @@ Capturas en escritorio, Fold y celular, claro y oscuro: la frase va en la línea
 tardó de 1.1 a 1.5 s ya caliente (la primera, 3.5 s), pidiendo desde la PC de Francisco a la base de `md` por la red. **NO MEDIDO:**
 cuánto suma R1.1 por sí solo (no se aisló de lo que ya tardaba R1) y el tiempo dentro del servidor de producción; se mide al soltarlo.
 
+### R1.2 — la clave de crédito dice la sucursal, y lo que Kepler ya cobró sale resuelto (⬜ ficha del 2026-12-29, espera el «sí» de Edgar)
+
+**Pedido de Francisco (2026-12-29), con una captura de «Lo demás»:** un depósito en efectivo con la referencia `C3xxx` espera a
+Tesorería, y la tarjeta ofrece al mismo cliente en cinco sucursales o más. *«Cuando las referencias comienzan con C1, C2, C3 sólo
+otorgan crédito Padre Hidalgo, Morelia Abastos y Canindo.»*
+
+**Lo medido** (la lectura de producción del 28-dic, del 1 al 24 de diciembre; sin lecturas nuevas):
+
+- De los 429 depósitos pendientes, **38 traen una clave de crédito** en el texto del banco: 33 de la zona de Zamora, 30 en «Lo
+  demás». R1 no los resuelve porque la clave existe en las nueve bases (el maestro de clientes se copia entre sucursales) y
+  `porElCliente` pide una sola cuenta. CAU los reconoce igual: en nueve cuentas.
+- **30 de esos 38 ya tienen su cobro en Kepler**, según el testigo de CAU (el mismo cliente, el mismo importe, cerca de la
+  fecha): Crédito ya los capturó. R1 no lo ve porque sólo mira la conciliación (`bank_recon_matches`), que no los liga.
+- De los otros 8: 4 no tienen cobro y ninguna factura del cliente cuadra sola (eso es R4a y R4b, abajo); 4 traen la clave en la
+  referencia del depositante de BBVA, que R1 lee y CAU no.
+- La forma `CR####` (crédito, la nueva de ALC D8) **no la lee nadie**: ni R1 ni CAU.
+- Sólo Padre Hidalgo, Canindo y Morelia Abastos venden a crédito (CAU.3.3, medido el 2026-12-18).
+- **La regla coincide con Kepler en 30 de 30**: los 30 cobros que Crédito capturó están en la sucursal que dice la zona de su
+  clave (el primer candidato de CAU; el 19-dic CAU no halló ningún depósito con dos). Y 34 de los 38 clientes tienen ficha en esa
+  sucursal; los otros 4 (los de BBVA) no se pudieron revisar con esta lectura.
+- Si esos 38 salen de las listas, quedan 391 pendientes contra 414 sin identificar del libro: la condición 3 de la compuerta
+  pasaría. «Hasta 38», por esos 4.
+
+**La regla (Francisco, 2026-12-29).** La clave de crédito dice su zona (ALC D8: `C1xxx` y `CR1###` La Piedad, `C2`/`CR2` Morelia,
+`C3`/`CR3` Zamora), y en cada zona da crédito una sola sucursal: **1 → Padre Hidalgo, 2 → Morelia Abastos, 3 → Canindo**.
+
+```
+FICHA: CSU.51 R1.2 — La clave de crédito dice la sucursal, y lo que Kepler ya cobró sale resuelto
+1. Acto:       decir de qué cliente es un depósito que trae su clave de crédito, sin que lo diga una persona.
+2. Quién:      lo hace la Suite. Lo notan los tres papeles de la bandeja: el depósito sale de su lista y entra a
+               «identificados» con su razón.
+3. Cuándo:     al abrir la bandeja, como hoy (se calcula al leer; no se guarda nada por depósito).
+4. Tamaño:     MEDIANO. A.5: tres papeles ven el resultado → sí; cambia una regla que otra pieza lee (lo
+               identificado lo cuenta la compuerta del 31-dic) → sí; escribe en Kepler → no; módulo nuevo → no;
+               evento → no. No registra cobros ni cambia lo que hace CAU.
+5. Datos:      el texto del banco (ya leído); las fichas de cliente de kepler_ods.kdud; los cobros U-A-7 que CAU
+               ya lee para su testigo. Dato nuevo: las tres respuestas de la regla en las definiciones de negocio
+               (platform.business_definitions), con quién la contestó, cuándo y desde qué fecha rige (ley 5).
+6. Heredado:   las formas de clave de CAU (leerCodigosDeCliente, base del lector propio), los criterios de su
+               testigo (cobroDelDepositoEnKepler) y su lectura de cobros, las definiciones de negocio de DP. No se
+               escribe otro de ninguno (ley 9).
+               ⛔ El lector y la propuesta de CAU quedan iguales: si CAU leyera la zona o CR####, registraría cobros
+               solo, y eso es R4a.
+7. Decisiones: D16–D19, abajo.
+8. Rebanadas:  C0 medir el crédito fuera de zona en todas las claves de crédito (lectura de producción autorizada) y
+               las tres preguntas en las definiciones, sin respuesta (migración que sólo inserta) → C1 la regla pura
+               en identificacion.ts, con el apareo depósito–cobro antes del motor → C2 la lectura (definiciones
+               vigentes a la fecha del depósito y cobros de Kepler de la ventana) en la consulta de la bandeja, con
+               el tiempo medido antes y después → C3 la evidencia en la tarjeta y en «identificados» («Por su clave
+               de crédito», «Kepler ya tiene el cobro U-A-7 0000000») → C4 la compuerta antes y después, separando
+               cada razón, y la bandeja vista con su papel.
+9. Pruebas:    abajo.
+```
+
+**Cómo decide**, en este orden, después de lo que ya decide R1 (la persona, la conciliación, la terminal, la referencia de tienda):
+
+1. **Kepler ya tiene el cobro.** El texto trae una clave (o un RFC que identifica) y Kepler tiene un cobro U-A-7 de esas cuentas
+   por ese importe, con los criterios del testigo de CAU (al centavo, o hasta un peso menos; desde 3 días antes del depósito), y
+   además:
+   - **una sola cuenta entre los candidatos.** La función de CAU (`cobroDelDepositoEnKepler`) devuelve el primero que encuentra y
+     no se usa tal cual: se juntan todos y, si son de dos cuentas, no se elige. CAU no cambia.
+   - **un cobro para un solo depósito.** Los cobros se aparean con los depósitos antes del motor: un cobro compatible con dos
+     depósitos no resuelve ninguno, y un cobro ya conciliado con otro renglón del banco no cuenta. El resultado no depende del orden
+     de lectura.
+   - **una ventana fija por depósito, de los dos lados** (de 3 días antes a N días después; N sale de la medición de C0), y la
+     consulta trae los cobros de esa ventana aunque se pida un solo día: el mes, la semana, el día y un solo renglón dan lo mismo.
+
+   El depósito es de la cuenta del cobro, y la razón es su folio. El testigo se guarda aparte en lo que lee la bandeja y en lo que
+   recibe la pantalla: la conciliación real conserva su lugar y «Kepler dice otra cosa» se sigue calculando contra la persona.
+2. **La clave de crédito.** Un lector propio de la bandeja lee `C####` y además `CR####` (`MD06CR1234` ya lo lee la forma `MD`), y
+   ese mismo lector decide qué fichas de cliente se cargan. `C1234` y `CR1234` son claves distintas: no se igualan. Si la clave es de
+   crédito, no trae sucursal adelante y la sucursal de su zona tiene esa ficha, el depósito es de esa cuenta. La regla que vale es
+   la vigente **a la fecha del depósito**, no la de hoy. Con sucursal adelante (`06C1234`, `MD06C1234`) gana lo que dice el texto,
+   como hoy.
+3. Si la regla no está contestada, si la zona no tiene respuesta o si la sucursal de su zona no tiene la ficha: **como hoy**. La
+   tarjeta ofrece las cuentas con esa clave y no se adivina.
+4. La persona sigue mandando, como hoy. Lo identificado así pasa a «identificados», donde se puede corregir como lo que sale por la
+   terminal o la referencia; «pasar» e «identificar» lo rechazan como ya identificado, y si una persona deshace lo suyo, vuelve a
+   valer la lectura automática.
+
+**Lo que cuesta.** La migración sólo inserta: mientras esté pendiente, la compuerta del despliegue la declara `NO_MEDIDO` y frena todo
+el despliegue. Se aplica en `md` justo después de fusionar, antes de que el vigía suelte (Francisco no tiene la llave de `md`). Las
+preguntas nacen sin dueño, como las de DP; mientras nadie se las asigne a Francisco, nadie las puede contestar, y hasta que él las
+conteste nada cambia en la bandeja.
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D16** | ¿La regla de zona vive como tres definiciones de negocio, asignadas a Francisco? | **Sí.** Quién da crédito puede cambiar; así cambia con una respuesta nueva, sin código. Francisco escoge desde qué fecha rige al contestar; Edgar se las asigna en la Suite |
+| **D17** | ¿«Kepler ya tiene el cobro» cuenta como identificado aunque la conciliación no lo ligue, con una sola cuenta y un cobro por depósito? | **Sí.** Son los criterios con los que CAU evita registrar dos veces, más la unicidad en los dos sentidos |
+| **D18** | ¿`CR####` y la zona se leen sólo en la bandeja, y CAU sigue igual hasta R4a? | **Sí.** En CAU, leerlas registraría cobros solos en Kepler: eso se decide con R4a |
+| **D19** | La lectura de cobros U-A-7 vive dentro de la consulta de CAU. ¿Se saca a una función compartida, sin cambiar lo que CAU lee? | **Sí.** Así la bandeja no carga la de CAU entera (facturas, aplicaciones, cartera) ni escribe una segunda lectura (ley 9). Es código de CAU: se pide aquí |
+
+**La crítica de Codex (2026-12-29, sólo lectura)** cambió la primera versión de esta ficha en cinco puntos, comprobados en el código
+antes de escribirlos: la unicidad de la cuenta y del cobro (la función de CAU devuelve el primero; en los depósitos a mano, CAU no
+aparta los cobros ya usados); la ventana fija de los dos lados; el testigo representado aparte de la conciliación; el lector propio
+que también decide qué fichas se cargan; y la vigencia a la fecha del depósito. Pidió además medir el crédito fuera de zona en
+**todas** las claves de crédito, no sólo en las 38 de la muestra: es el C0.
+
+**Pruebas.**
+
+- **La regla, pura** (archivo de pruebas nuevo; no se tocan los que existen): una clave `C3` con fichas en las nueve sucursales va a
+  Canindo; `CR3###`, `06CR3###` y `MD06CR3###` también; con sucursal adelante gana el texto; sin respuesta, zona sin respuesta,
+  respuesta que todavía no regía el día del depósito o sucursal sin la ficha, como hoy; dos claves, nada; un cobro de Kepler del
+  mismo cliente e importe lo resuelve con su folio; de otro importe, fuera de la ventana, de dos cuentas, ya conciliado con otro
+  renglón o compatible con dos depósitos, no; lo dicho por una persona no se pisa. Cada regla con un mutante que tiene que salir rojo.
+- **El mismo resultado con cualquier rango:** el mes, la semana, el día y un solo renglón.
+- **Contra base real en el CI:** las definiciones se leen con el rol de la app; otro tenant no las ve; identificar, corregir, pasar y
+  deshacer sobre un depósito resuelto por la regla.
+- **La pantalla:** lo que recibe dice «Kepler ya tiene el cobro» cuando sólo hay testigo, y «Kepler dice otra cosa» cuando la
+  persona eligió otra cuenta.
+- **Repetición con la lectura del 28-dic:** salen de las listas hasta 38; control: ningún depósito sin clave cambia y ninguno ya
+  identificado se pierde. La condición 3 de la compuerta, antes y después, contando aparte lo que salió por la zona, por el testigo y
+  por la conciliación.
+- **Tiempo:** la bandeja hoy tarda de 1 a 2.6 s; se mide antes y después, la consulta y el armado por separado. Si sube, la lectura
+  de cobros se acota a las cuentas e importes del rango.
+
+### R4a y R4b — el cobro y el anticipo desde la identificación (propuesta del 2026-12-29; GRANDE, sin ficha firmada)
+
+**Pedido de Francisco (2026-12-29):** al escoger al cliente, ver sus documentos por cobrar y escoger a cuál se abona; si no tiene a
+cuál, que se proponga un anticipo; y que el cobro o el anticipo queden en Kepler desde la identificación.
+
+**R4a — el cobro, aplicado al documento que escoge la persona.** Casi todo ya existe en CAU: las facturas fiscales vivas del cliente
+(`OpenInvoiceDto`), el reparto entre varias con la última parcial (CAU.4.5, `repartirCobro`), el registro del U-A-7 timbrado con su
+bitácora, su interruptor por sucursal y su tope diario, y el reparto automático (CAU.4.6). Lo que falta es la liga: lo que identifica
+una persona en esta bandeja no lo lee CAU (CAU reconoce al cliente sólo por clave o RFC). Choca con dos cosas ya firmadas:
+
+- R1 promete que **la pantalla nunca trae saldos** (prueba de R1). Escoger el documento pide verlos.
+- CAU §8.4 (firmado el 2026-12-20, ajustado el 24) manda esa decisión, para Crédito, a **«Por decidir»** (CAU.8.6), que todavía no
+  existe. «Depósitos por identificar» se queda para Telemarketing y Tesorería.
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D20** | ¿Lo que identifica una persona como «un cliente» alimenta a CAU como tercera forma de reconocerlo (además de clave y RFC)? | **Sí.** Sin pantalla nueva, el registro y el reparto automático de CAU lo aplican con su tope y sus candados; a la persona sólo le queda lo que CAU no puede |
+| **D21** | ¿Dónde escoge la persona el documento: en la tarjeta de esta bandeja, montando la pieza de reparto de CAU, o en «Por decidir»? | **En la tarjeta, con la misma pieza de CAU**, sólo para quien tiene la llave de registrar (Crédito y Tesorería); «Por decidir» la reutiliza después. Una pieza, dos lugares (ley 9) |
+| **D22** | Con esa llave, ¿la tarjeta muestra los saldos del cliente? | **Sí, sólo con esa llave.** Telemarketing identifica sin ver saldos, como hoy |
+
+**R4b — el anticipo.** Kepler lo registra como `U-A-40`; CAU lo dejó fuera a propósito («Anticipos … siguen igual en Kepler»). Un
+anticipo lleva su CFDI y después se aplica a la factura con otro documento, así que antes de proponer nada hay que medir: cuántos
+`U-A-40` hay en 2026 por sucursal, si se timbran, cuánto tardan en aplicarse y con qué documento, y cuántos depósitos de clientes de
+crédito llegan sin factura viva que cubrir (anticipo de verdad, o una factura que todavía no llega al ODS).
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D23** | ¿Se abre el anticipo como rebanada de CSU.51, aunque cambia el alcance de CAU? | **Primero la medición** (lectura de producción, autorizada por Francisco) y la decisión con la cifra, revisada con quien lleva lo fiscal. Ni código ni ficha completa antes |
+
+Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada ficha pasa por una crítica de Codex en sólo lectura.
+
 ## Bitácora
 
 - **2026-11-26** — Rastreo a mano de 623 facturas de contado de Morelia Abastos (10-sep → 26-nov) y cruce con el
@@ -1401,3 +1548,9 @@ cuánto suma R1.1 por sí solo (no se aisló de lo que ya tardaba R1) y el tiemp
   Las cifras están en «La compuerta, ensayada». Lección: el primer resultado dio 91 % y era el lector del libro, no la Suite: en diciembre
   la tienda se escribe en el texto y no en la clave. Un testigo escrito a mano se lee con controles que lo hagan fallar, igual que la
   pieza que se mide.
+- **2026-12-29 (R1.2, R4a y R4b)** — Francisco confirma la regla de zona de las claves de crédito y pide aplicar el depósito a un
+  documento o a un anticipo desde la identificación. Con la lectura del 28-dic: 38 pendientes traen clave de crédito y 30 ya tienen su
+  cobro en Kepler, que R1 no veía. Ficha de R1.2 (mediana) y propuesta de R4a y R4b (grandes) en §17. Lección: antes de proponer una
+  pieza nueva se buscó en CAU, y ya registraba, repartía y leía la cartera; lo que faltaba era la liga entre las dos bandejas. La
+  crítica de Codex cambió la ficha en cinco puntos (unicidad de cuenta y de cobro, ventana fija, testigo aparte de la conciliación,
+  lector propio, vigencia a la fecha del depósito), comprobados en el código antes de escribirlos.

@@ -65,7 +65,7 @@ export function armarEstados(fichas: FilaFicha[], lista: FilaLista[], tramos: Fi
         descuentos: [vacio(r.d1), vacio(r.d2), null] as [Texto, Texto, Texto],
         totales: [vacio(r.t1), vacio(r.t2), vacio(r.t3)] as [Texto, Texto, Texto],
       })),
-    tramos: tramos.filter((t) => t.s === f.s).map((t) => ({ unidad: t.u, nivel: t.n, markup: vacio(t.m), precio: vacio(t.p) })),
+    tramos: tramos.filter((t) => t.s === f.s).map((t) => ({ unidad: t.u, nivel: t.n, desde: vacio(t.desde), hasta: vacio(t.hasta), markup: vacio(t.m), precio: vacio(t.p) })),
   }));
 }
 
@@ -98,7 +98,7 @@ export function estadoADto(e: EstadoDePrecioEnServidor, tramos: FilaTramo[]): Pr
 /**
  * La huella de lo leído: si al aprobar no es la misma, lo vivo cambió desde que se propuso y la propuesta se vence
  * (§4.8). Mira sólo lo que entra al cálculo (no la descripción) y compara números como números, para que «10.000000» y
- * «10» no venzan nada.
+ * «10» no venzan nada. De un nivel de volumen mira también «desde» y «hasta» (`[CPK.1.7.2]`).
  */
 export function huellaDeEstados(estados: EstadoDePrecioEnServidor[]): string {
   const num = (v: Texto) => (v == null ? '' : Number.isFinite(Number(v)) ? String(Number(v)) : v.trim());
@@ -111,7 +111,7 @@ export function huellaDeEstados(estados: EstadoDePrecioEnServidor[]): string {
       l: [...e.lista].sort((a, b) => a.proveedor.localeCompare(b.proveedor))
         .map((r) => [r.proveedor, num(r.costo), ...r.descuentos.map(num), ...r.totales.map(num)]),
       t: [...e.tramos].sort((a, b) => `${a.unidad}|${a.nivel}`.localeCompare(`${b.unidad}|${b.nivel}`))
-        .map((t) => [t.unidad, num(t.nivel), num(t.markup), num(t.precio)]),
+        .map((t) => [t.unidad, num(t.nivel), num(t.desde ?? null), num(t.hasta ?? null), num(t.markup), num(t.precio)]),
     }));
   return createHash('sha256').update(JSON.stringify(canon)).digest('hex');
 }

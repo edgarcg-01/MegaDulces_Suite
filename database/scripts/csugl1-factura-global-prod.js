@@ -1,7 +1,7 @@
 /**
  * `[CSU.GL.1]` La factura global de contado por su camino real, contra PROD, sólo lectura (anexo TF §8i).
  *
- *   node database/scripts/csugl1-factura-global-prod.js [desde] [hasta]   (default: los 7 días que terminan ayer en México)
+ *   node database/scripts/csugl1-factura-global-prod.js [desde] [hasta] [--semanal=SUC:LUNES]   (default: los 7 días que terminan ayer en México)
  *
  * Las consultas de `factura-global.sql.ts` y la regla de `factura-global.ts`, cargadas tal cual con jiti. Imprime los
  * estados por sucursal y los días por atender. Sale con 2 si falla un control.
@@ -15,6 +15,12 @@
  *  4. El testigo: el total del CFDI de cada global contra su cabecera, a 5 centavos por ticket. Sin CFDI se cuenta aparte.
  *  5. Negativo: si se ignoraran las otras facturas, lo «de más» tiene que desaparecer. Si no cambia, la consulta no las ve.
  * Candados: clúster de prod por `system_identifier`, READ ONLY, statement_timeout, ROLLBACK. Imprime el host, nunca la URL.
+ *
+ * `[CSU.GL.6.3]` Por periodo, como la pestaña: la sucursal que timbra por semana (`finance.global_invoice_periodicity`) se lee con
+ * cada semana completa aunque el rango empiece o acabe a media semana (`lecturasPorPeriodo`), y cada control compara la semana
+ * entera. Así, el control pedido desde el miércoles no inventa diferencias contra una global de toda la semana.
+ * `--semanal=04:2027-01-04` es un ensayo: lee esa sucursal como semanal desde ese lunes, además de lo que diga la base, sin escribir
+ * nada. Sirve para juzgar una semana timbrada en Kepler antes de que la sucursal pase a semanal.
  */
 const path = require('path');
 
@@ -31,8 +37,15 @@ const TENANT = '00000000-0000-0000-0000-00000000d01c';
 const SUCURSALES = ['01', '02', '03', '04', '05', '06', '07', '08'];
 const restar = (f, n) => new Date(Date.parse(`${f}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
-const hasta = process.argv[3] || restar(hoy, 1);
-const desde = process.argv[2] || restar(hasta, 6);
+const ayer = restar(hoy, 1);
+const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const ENSAYO = process.argv.slice(2).filter((a) => a.startsWith('--semanal=')).map((a) => {
+  const [sucursal, valid_from] = a.slice('--semanal='.length).split(':');
+  if (!/^0[1-9]$/.test(sucursal) || !/^\d{4}-\d{2}-\d{2}$/.test(valid_from ?? '') || new Date(`${valid_from}T12:00:00Z`).getUTCDay() !== 1) throw new Error(`--semanal=SUC:LUNES, p. ej. --semanal=04:2027-01-04 (${a})`);
+  return { sucursal, valid_from, periodicity: 'semanal' };
+});
+const hasta = args[1] || restar(hoy, 1);
+const desde = args[0] || restar(hasta, 6);
 const pg = (sql) => { let i = 0; return sql.replace(/\?/g, () => `$${++i}`); };
 const cent = (v) => Math.round(Number(v) * 100);
 const tolerancia = (tickets) => Math.max(100, tickets * 5);
@@ -56,31 +69,54 @@ const control = (n, ok, detalle = '', hay = true) => {
     if (s !== PROD_CLUSTER_ID) throw new Error('el destino no es el clúster de prod');
     await c.query('BEGIN READ ONLY');
     await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [TENANT]);
+    const { rows: [{ hay }] } = await c.query(`SELECT to_regclass('finance.global_invoice_periodicity') IS NOT NULL AS hay`);
+    const vigencias = hay ? (await c.query(`SELECT sucursal, to_char(valid_from, 'YYYY-MM-DD') AS valid_from, periodicity FROM finance.global_invoice_periodicity
+        WHERE tenant_id = $1 ORDER BY sucursal, valid_from`, [TENANT])).rows : [];
+    vigencias.push(...ENSAYO);
+    if (ENSAYO.length) console.log(`ensayo: ${ENSAYO.map((v) => `${v.sucursal} semanal desde el ${v.valid_from}`).join(", ")} (no se escribe nada)`);
+    const lecturas = T.lecturasPorPeriodo(SUCURSALES, desde, hasta, vigencias, ayer);
+    const porPeriodo = { periodo: (s, f) => T.periodoDelDia(vigencias, s, f), hoy };
+    for (const l of lecturas) if (l.desde !== desde || l.hasta !== hasta) console.log(`por semana: ${l.sucursales.join(', ')} se lee del ${l.desde} al ${l.hasta}`);
+    /** La lectura de una sucursal: su rango, ampliado a sus semanas. */
+    const lecturaDe = (s) => lecturas.find((l) => l.sucursales.includes(s));
+    const leer = async (sql, params) => (await Promise.all(lecturas.map(async (l) => (await c.query(pg(sql), params(l))).rows))).flat();
     const t0 = Date.now();
-    const grupos = (await c.query(pg(S.SQL_GRUPOS_FACTURA_GLOBAL), T.parametrosFacturaGlobal(SUCURSALES, desde, hasta))).rows;
+    const grupos = await leer(S.SQL_GRUPOS_FACTURA_GLOBAL, (l) => T.parametrosFacturaGlobal(l.sucursales, l.desde, l.hasta));
     const t1 = Date.now();
-    const globales = (await c.query(pg(S.SQL_GLOBALES), T.parametrosGlobales(SUCURSALES, desde, hasta))).rows;
+    const globales = await leer(S.SQL_GLOBALES, (l) => T.parametrosGlobales(l.sucursales, l.desde, l.hasta));
     console.log(`lista ${t1 - t0} ms (${grupos.length} grupos) · globales ${Date.now() - t1} ms (${globales.length})\n`);
-    const dias = T.armarDias(grupos, globales);
+    const enElRango = (ds) => ds.filter((d) => T.tocaElRango(d, desde, hasta));
+    const dias = enElRango(T.armarDias(grupos, globales, porPeriodo));
+    /** El renglón de un día: el de su semana en una sucursal semanal. */
+    const llaveDe = (s, f) => { const p = porPeriodo.periodo(s, f); return `${s}|${p.periodicidad === 'semanal' ? p.hasta : f}`; };
+    const llaveDelRenglon = (d) => `${d.sucursal}|${d.semana ? d.semana.hasta : d.fecha}`;
 
     const tabla = {};
     for (const d of dias) { const f = (tabla[d.sucursal] ??= {}); f[d.estado] = (f[d.estado] || 0) + 1; }
     console.table(tabla);
     console.table(dias.filter((d) => !['cuadra', 'sin_venta'].includes(d.estado)).map((d) => ({
-      sucursal: d.sucursal, dia: d.fecha, estado: d.estado, globales: d.globales.map((g) => g.folio).join(' '), deben: d.deben.tickets, esperan: d.esperan.tickets, difiere: d.difiere,
+      sucursal: d.sucursal, dia: d.semana ? `${d.semana.desde} a ${d.fecha}` : d.fecha, estado: d.estado, globales: d.globales.map((g) => g.folio).join(' '), deben: d.deben.tickets, esperan: d.esperan.tickets, difiere: d.difiere,
       de_mas: d.de_mas.tickets, de_menos: d.de_menos.tickets, cortes: `${d.cortes.cerrados}/${d.cortes.total}`,
     })));
 
-    const directo = new Map((await c.query(`SELECT sucursal, to_char(c9::date, 'YYYY-MM-DD') AS fecha, count(*)::int AS tickets, sum(round(c16::numeric, 2)) AS importe
-        FROM kepler_ods.kdm1 WHERE sucursal = ANY($1) AND c1 = sucursal AND c2 = 'U' AND c3 = 'D' AND c4 = 10 AND c10 = 'CONTADO'
-         AND c43 IS DISTINCT FROM 'C' AND c9::date BETWEEN $2 AND $3 GROUP BY 1, 2`, [SUCURSALES, desde, hasta])).rows.map((r) => [`${r.sucursal}|${r.fecha}`, r]));
+    // La suma por otro camino, día por día, y juntada por periodo como la pestaña: la semana contra la suma de sus días.
+    const directo = new Map();
+    for (const r of await leer(`SELECT sucursal, to_char(c9::date, 'YYYY-MM-DD') AS fecha, count(*)::int AS tickets, sum(round(c16::numeric, 2)) AS importe
+        FROM kepler_ods.kdm1 WHERE sucursal = ANY(?) AND c1 = sucursal AND c2 = 'U' AND c3 = 'D' AND c4 = 10 AND c10 = 'CONTADO'
+         AND c43 IS DISTINCT FROM 'C' AND c9::date BETWEEN ? AND ? GROUP BY 1, 2`, (l) => [l.sucursales, l.desde, l.hasta])) {
+      const k = llaveDe(r.sucursal, r.fecha);
+      const p = porPeriodo.periodo(r.sucursal, r.fecha);
+      if (!T.tocaElRango(p.periodicidad === 'semanal' ? { fecha: r.fecha, semana: p } : { fecha: r.fecha }, desde, hasta)) continue;
+      const x = directo.get(k) ?? { tickets: 0, importe: 0 };
+      x.tickets += r.tickets; x.importe += cent(r.importe); directo.set(k, x);
+    }
     const noSuman = dias.filter((d) => {
-      const r = directo.get(`${d.sucursal}|${d.fecha}`);
+      const r = directo.get(llaveDelRenglon(d));
       return !r || r.tickets !== d.deben.tickets + d.esperan.tickets + d.fuera.tickets - d.partidos
-        || cent(r.importe) !== cent(d.deben.importe) + cent(d.esperan.importe) + cent(d.fuera.importe);
+        || r.importe !== cent(d.deben.importe) + cent(d.esperan.importe) + cent(d.fuera.importe);
     });
     control('1 · el contado leído aparte = debe entrar + espera + ya con factura', !noSuman.length && directo.size === dias.length,
-      `${directo.size} días${noSuman.length ? ` · no suman ${noSuman.map((d) => `${d.sucursal} ${d.fecha}`).join(', ')}` : ''}`, directo.size > 0);
+      `${directo.size} días o semanas${noSuman.length ? ` · no suman ${noSuman.map((d) => `${d.sucursal} ${d.fecha}`).join(', ')}` : ''}`, directo.size > 0);
 
     // Por documento: lo tomado de cada global. Un grupo tomado por dos globales no se puede repartir: se suman juntas.
     const llevan = new Map();
@@ -99,7 +135,13 @@ const control = (n, ok, detalle = '', hay = true) => {
         p.tickets += x.tickets; p.importe += x.importe; if (folios.includes('+')) p.compartida = true;
       }
     }
-    const dentro = [...porGlobal.values()].filter((p) => p.g.fecha >= restar(desde, -2) && p.g.fecha <= restar(hasta, 2));
+    // Los bordes de lo leído no cuentan: una global de dos días antes puede llevar tickets que no se leyeron. En una sucursal que se
+    // leyó por semanas, la global nunca va fechada antes que sus tickets (D17), así que el borde de arriba es el último día leído.
+    const dentro = [...porGlobal.values()].filter((p) => {
+      const l = lecturaDe(p.g.sucursal);
+      const porSemana = l.desde !== desde || l.hasta !== hasta;
+      return p.g.fecha >= restar(l.desde, -2) && p.g.fecha <= (porSemana ? l.hasta : restar(l.hasta, 2));
+    });
     const medibles = dentro.filter((p) => p.tickets && !p.compartida);
     const difieren = medibles.filter((p) => Math.abs(cent(p.g.total) - p.importe) > tolerancia(p.tickets));
     control('2 · la cabecera de cada global = lo que llevan sus tickets', !difieren.length,
@@ -114,7 +156,7 @@ const control = (n, ok, detalle = '', hay = true) => {
     const suma = (ds, k) => ds.reduce((n, d) => n + d[k].tickets, 0);
     const ciega = S.SQL_GRUPOS_FACTURA_GLOBAL.replace("AND coalesce(f.c43, '') <> 'C'", "AND f.c43 = 'ninguna'");
     if (ciega === S.SQL_GRUPOS_FACTURA_GLOBAL) throw new Error('el control negativo ya no encuentra su ancla en la consulta');
-    const sin = T.armarDias((await c.query(pg(ciega), T.parametrosFacturaGlobal(SUCURSALES, desde, hasta))).rows, globales);
+    const sin = enElRango(T.armarDias(await leer(ciega, (l) => T.parametrosFacturaGlobal(l.sucursales, l.desde, l.hasta)), globales, porPeriodo));
     control('5 · (negativo) sin ver las otras facturas, lo de más baja', suma(dias, 'de_mas') === 0 || suma(sin, 'de_mas') < suma(dias, 'de_mas'),
       `de más ${suma(dias, 'de_mas')} → ${suma(sin, 'de_mas')} · quedan fuera ${suma(dias, 'fuera')} → ${suma(sin, 'fuera')}`);
   } finally {

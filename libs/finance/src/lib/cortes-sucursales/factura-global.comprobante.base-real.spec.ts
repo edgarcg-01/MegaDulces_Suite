@@ -81,7 +81,7 @@ describe.skipIf(!BASE_REAL.medir || OTRO_MES)('[CSU.GL.5.2] el XML de la global 
       '20261205235340_csu44_corte_confirmado_ticket_no_fiscal.js', '20261211021924_csu46_tickets_con_nombre_cola_e_interruptor.js',
       '20261215194457_csugl32_bitacora_e_interruptor_factura_global.js',
       // Dos veces: es idempotente.
-      '20261217224940_csugl52_xml_de_la_global_en_su_pedido.js', '20261217224940_csugl52_xml_de_la_global_en_su_pedido.js',
+      '20261217224940_csugl52_xml_de_la_global_en_su_pedido.js', '20261217224940_csugl52_xml_de_la_global_en_su_pedido.js', '20261229155824_csugl62_pedido_por_periodo.js',
     ]) await admin.transaction((trx) => migracion(m).up(trx));
     await admin.raw('GRANT USAGE ON SCHEMA commercial, finance TO app_runtime');
     await admin.raw('GRANT SELECT ON commercial.kepler_push_switch TO app_runtime');
@@ -129,7 +129,7 @@ describe.skipIf(!BASE_REAL.medir || OTRO_MES)('[CSU.GL.5.2] el XML de la global 
   }, 30_000);
 
   it('⛔ la restricción: no hay XML en un pedido que no está escrito, ni sin su UUID', async () => {
-    const id = await tk.run(TENANT, (trx) => insertarPedido(trx, TENANT, { sucursal: '04', dia: AYER, tickets: 2, amount: 10.3, request: TICKETS }, ANA));
+    const id = await tk.run(TENANT, (trx) => insertarPedido(trx, TENANT, { sucursal: '04', periodo: { desde: AYER, hasta: AYER, periodicidad: 'diaria' }, tickets: 2, amount: 10.3, request: TICKETS }, ANA));
     await expect(admin(TABLA).where({ id }).update({ kepler_cfdi_xml: XML('pendiente') })).rejects.toMatchObject({ code: '23514' });
     await expect(admin(TABLA).where({ id }).update({ status: 'escrito', kepler_folio: '0000314', written_at: admin.fn.now(), kepler_cfdi_xml: XML('sin uuid') }))
       .rejects.toMatchObject({ code: '23514' });
