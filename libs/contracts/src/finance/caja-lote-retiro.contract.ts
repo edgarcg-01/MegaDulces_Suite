@@ -51,8 +51,10 @@ export interface CaosRetiroDelLote {
  * - `deposito_importe`: un depósito de CAOS capturado sin ruta, mismo importe ± $1, uno con uno (por confirmar).
  * - `otra_llave`: un cobro capturado de la misma camioneta, mismo día e importe, con otro folio (por confirmar).
  * - `otra_camioneta`: el mismo documento e importe capturado con la llave de otra camioneta (por confirmar).
+ * - `documento_pagado`: `[PGP.266]` un pago (`X-D-26`) que Kepler aplicó a una entrada o un gasto que Caja ya pagó, sin
+ *   coincidir del todo (por confirmar). El que coincide no llega aquí: sale de la cola.
  */
-export type ComoYaEnLibro = 'deposito_ruta' | 'deposito_importe' | 'otra_llave' | 'otra_camioneta';
+export type ComoYaEnLibro = 'deposito_ruta' | 'deposito_importe' | 'otra_llave' | 'otra_camioneta' | 'documento_pagado';
 
 export interface YaEnLibro {
   como: ComoYaEnLibro;

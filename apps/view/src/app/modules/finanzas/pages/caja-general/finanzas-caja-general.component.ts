@@ -3040,7 +3040,7 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
                     }
                     <!-- [CGA-A.71] Se marca, no se esconde: un duplicado se ve y se corrige. -->
                     @if (p.ya_en_libro; as yl) {
-                      <small class="cg-ya-libro d-block">Ya en el libro: {{ yl.folio }}@if (yl.certeza !== 'alta') { · por confirmar } · ligar, no capturar</small>
+                      <small class="cg-ya-libro d-block">Ya en el libro: {{ yl.folio }}@if (yl.certeza !== 'alta') { · por confirmar } · {{ yl.como === 'documento_pagado' ? 'revisar antes de capturar' : 'ligar, no capturar' }}</small>
                     }
                     @if (p.caos_match; as cm) {
                       <small class="cg-caos-attach d-block" [class.cg-caos-alta]="cm.confianza === 'alta'">
@@ -3262,8 +3262,8 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
               @if (cobroElegido()?.ya_en_libro; as yl) {
                 <p class="cg-ya-libro-aviso" role="alert">
                   <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
-                  <span><strong>Ya está en el libro como {{ yl.folio }}</strong> ({{ dmy(yl.fecha) }}, {{ money(yl.monto) }}):
-                    {{ textoYaEnLibro(yl) }}. No lo captures otra vez: hay que ligarlo a esa captura.</span>
+                  <span><strong>{{ yl.como === 'documento_pagado' ? 'Puede que ya esté en el libro como' : 'Ya está en el libro como' }} {{ yl.folio }}</strong> ({{ dmy(yl.fecha) }}, {{ money(yl.monto) }}):
+                    {{ textoYaEnLibro(yl) }}. {{ consejoYaEnLibro(yl) }}</span>
                 </p>
                 <!-- [CGA-A.72] Ligar: la captura declara este documento y la cola deja de ofrecerlo. Lo vuelve a decidir el servidor. -->
                 @if (ligable(yl)) {
@@ -3273,7 +3273,7 @@ function mergeDenoms(fuentes: DenominacionCapturada[]): DenominacionCapturada[] 
                               (onClick)="ligar(cobroElegido()!)"></p-button>
                     <small class="fin-dim">No cambia el importe ni el corte: sólo dice qué documento es.</small>
                   </div>
-                } @else {
+                } @else if (yl.como !== 'documento_pagado') {
                   <small class="fin-dim d-block">Éste no se liga desde aquí: lo revisa tesorería (cambiaría la llave de un cobro).</small>
                 }
               }
@@ -5581,7 +5581,15 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
       case 'deposito_importe': return `un depósito de la bóveda «${glosa}» por el mismo importe, sin ruta escrita (por confirmar)`;
       case 'otra_llave': return 'se capturó con otro folio de la misma camioneta, el mismo día y por el mismo importe (por confirmar)';
       case 'otra_camioneta': return 'se capturó con la llave de otra camioneta: Kepler trae el mismo cobro en las dos (por confirmar)';
+      case 'documento_pagado': return 'Kepler dice que este pago cubre un documento que Caja ya pagó, pero no coinciden el importe o todos los documentos (por confirmar)';
     }
+  }
+
+  /** `[PGP.266]` Qué hacer: el pago de un documento ya pagado se compara; lo demás se liga a su captura. */
+  consejoYaEnLibro(yl: YaEnLibro): string {
+    return yl.como === 'documento_pagado'
+      ? 'Compara los dos importes: si es el mismo dinero, no lo captures otra vez.'
+      : 'No lo captures otra vez: hay que ligarlo a esa captura.';
   }
 
   /**

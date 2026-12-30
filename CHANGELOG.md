@@ -17,6 +17,12 @@
 - En el celular, cada presentación ocupa su renglón y el precio ya no se corta.
 - Sin migración.
 
+### Fixed — Caja General: el pago que llega de Kepler ya no se captura dos veces (PGP.266 · 2026-12-29)
+- Si Caja ya registró el pago de una compra o un gasto y después llega de Kepler su X-D-26 por el mismo importe, ese pago ya no sale como pendiente en la bandeja, en el aviso ni en «Mi trabajo».
+- Si el importe no coincide, o el pago cubre además otro documento que Caja no registró, se queda en la lista como «por confirmar», con el folio del egreso para comparar.
+- Si se intenta capturar otra vez desde una pantalla abierta desde antes, el sistema lo rechaza y dice con qué folio ya está. Cancelar el egreso lo devuelve a la lista.
+- Sin migración.
+
 ### Changed — Caja de Ruta Directa: el traspaso de la sucursal y la revisión de la interfaz (RD.CAJA.12 · 2026-12-29)
 - La carga del camión se llama «Traspaso», como en la operación, y se puede contar con el día cerrado: en Padre Hidalgo se carga la tarde anterior.
 - Un traspaso que sólo ajusta el inventario de la ruta ya no se ofrece como carga. Queda aparte, con su nota y con «Sí subió» por si la mercancía de verdad subió.
