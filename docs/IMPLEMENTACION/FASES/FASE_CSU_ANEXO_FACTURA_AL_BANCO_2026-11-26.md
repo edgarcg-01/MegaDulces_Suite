@@ -1437,6 +1437,20 @@ pide la condición 1, se paró antes de C1:
 | **D25** | ¿Los cobros fuera de zona frenan la regla? | **No.** Son 3 de 3,510. El paso «Kepler ya tiene el cobro» va antes que la zona: si Crédito ya capturó el cobro en otra sucursal, el depósito sale con esa cuenta; si no, la persona lo corrige en «identificados» |
 | **D26** | ¿Qué ventana para «Kepler ya tiene el cobro»? | **De 3 días antes a 14 después**: cubre 164 de 166. Los 2 de más de 14 días quedan para una persona, como hoy |
 
+**✅ Edgar dijo que sí a las tres (2026-12-30).** Quedan como las propuso la recomendación, sin cambios.
+
+⚠️ **Lo que D26 NO midió.** La ventana se eligió mirando sólo la cobertura —164 de 166 con 14 días, 166 con 30—, y los dos
+errores no cuestan lo mismo: un depósito que queda para una persona cuesta un minuto, mientras que un emparejamiento falso
+—otro cobro del mismo cliente por el mismo importe, en otro mes— manda el dinero a la cuenta equivocada y después hay que
+desarmarlo. **Cuánto sube ese riesgo al pasar de 14 a 30 días no se midió.** Los 14 días van en el sentido prudente, que es
+por lo que se firman; si alguna vez se propone estirarlos, lo que hay que medir es eso y no la cobertura.
+
+⚠️ **Y lo que el «166 de 166» sí prueba, para que no se cite de más.** No es evidencia independiente de la regla de zona:
+a la tasa que el propio C0 mide —3 de 3,510, o 0.085 %—, en una muestra de 166 se esperan 0.14 errores, así que hay cerca
+de 87 % de probabilidad de ver cero aunque la regla falle exactamente a esa tasa. El número que sostiene la conclusión es
+el 3 de 3,510, medido sobre una población 21 veces mayor. La regla se firma igual porque D25 resuelve el caso fuera de
+zona por el orden de los pasos —«Kepler ya tiene el cobro» corre antes que la zona—, no por la estadística.
+
 **La crítica de Codex (2026-12-29, sólo lectura)** cambió la primera versión de esta ficha en cinco puntos, comprobados en el código
 antes de escribirlos: la unicidad de la cuenta y del cobro (la función de CAU devuelve el primero; en los depósitos a mano, CAU no
 aparta los cobros ya usados); la ventana fija de los dos lados; el testigo representado aparte de la conciliación; el lector propio
