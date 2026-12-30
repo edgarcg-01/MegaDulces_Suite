@@ -2438,6 +2438,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.PREVENTA_GUIAS_GESTIONAR)]
       },
       {
+        // [MCP.94] Reimprimir el ticket de un pedido de preventa ya cobrado. Mismo permiso de la caja que la revisión.
+        path: 'pedidos/tickets',
+        loadComponent: () => import('./modules/almacen/pages/almacen-tickets-preventa.component').then(m => m.AlmacenTicketsPreventaComponent),
+        canActivate: [permissionGuard(Permission.PREVENTA_GUIAS_GESTIONAR)]
+      },
+      {
         // [MCP.72] Devoluciones de clientes: lo que regresan de un pedido de preventa ya cobrado. Registra la caja, autoriza la encargada.
         path: 'pedidos/devoluciones',
         loadComponent: () => import('./modules/almacen/pages/almacen-devoluciones-clientes.component').then(m => m.AlmacenDevolucionesClientesComponent),

@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router } from '@angular/router';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ConfirmationService } from 'primeng/api';
 import type { PresaleKeplerCustomerRecord, PresaleKeplerPaymentMethod, PresaleKeplerTicketPreview } from '@megadulces/contracts';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
+import { irConservandoPanel } from '../../../core/panel/ir-conservando-panel';
 import { TicketDelPedidoComponent } from './ticket-del-pedido.component';
 import { ticketDeLoCobrado } from './ticket-de-lo-cobrado';
 import { imprimirTicketDelCobro } from './ticket-cobro-b';
@@ -183,9 +185,13 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
         </app-load-state>
       }
 
-      <!-- [MCP.69] Sin la clave de Tickets de venta no hay botón de reimprimir: se dice, para que no lo busque. -->
+      <!-- [MCP.94] Sin la clave de Tickets de venta se va a la pestaña de la caja. [MCP.69] Sin ninguna de las dos, se dice. -->
       <ng-template #sinReimpresion>
+        @if (tienePestanaReimprimir) {
+          <button type="button" class="ck-btn" (click)="irAReimprimir()"><i class="pi pi-receipt" aria-hidden="true"></i> Ir a Reimprimir ticket</button>
+        } @else {
         <p class="ck-nota"><i class="pi pi-info-circle" aria-hidden="true"></i> Si hace falta otro ticket, reimprímelo en Kepler: tu usuario no puede reimprimirlo desde aquí.</p>
+        }
       </ng-template>
 
       <!-- [MCP.40.3.1b] El peso real de cada renglón a granel. El importe lo calcula el servidor, no la pantalla. -->
@@ -314,6 +320,10 @@ export class CobrarKeplerComponent {
   readonly etiquetaTomada = output<void>();
   /** `[MCP.57]` Reimprimir el ticket pide la clave de Tickets de venta: sin ella no se ofrece. */
   readonly puedeReimprimir = inject(PermissionsService).has(Permission.COMMERCIAL_TICKETS_VER);
+  /** `[MCP.94]` La caja de la ruta tiene su pestaña «Reimprimir ticket», con la clave de Guías y Revisión. */
+  readonly tienePestanaReimprimir = inject(PermissionsService).has(Permission.PREVENTA_GUIAS_GESTIONAR);
+  private readonly router = inject(Router);
+  irAReimprimir(): void { void irConservandoPanel(this.router, '/almacen/pedidos/tickets'); }
   /** El ticket que se acaba de escribir. */
   readonly folioCobrado = signal<string | null>(null);
   /** `[MCP.52]` R2: el papel de lo que se acaba de cobrar. null = no se armó (`avisoPapel` dice por qué, si hace falta). */

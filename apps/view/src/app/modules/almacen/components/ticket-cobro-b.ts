@@ -19,7 +19,7 @@ const cant = (n: number): string => (Number.isInteger(n) ? String(n) : String(Nu
 const FECHA = new Intl.DateTimeFormat('es-MX', {
   timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
-const fechaHora = (d: Date): string => {
+export const fechaHora = (d: Date): string => {
   const p = Object.fromEntries(FECHA.formatToParts(d).map((x) => [x.type, x.value]));
   return `${p['day']}/${p['month']}/${p['year']} ${p['hour']}:${p['minute']}`;
 };
@@ -28,8 +28,11 @@ const fechaHora = (d: Date): string => {
 const articulosDe = (t: TicketVenta): number =>
   t.lineas.reduce((s, l) => s + (l.unidad === 'KG' || !Number.isInteger(l.cantidad) ? 1 : l.cantidad), 0);
 
-/** Qué lleva el ticket, en orden. Cada renglón cabe en su letra. */
-export function bloquesDelCobro(t: TicketVenta, ahora: Date = new Date(), ancho = ANCHO_B): Bloque[] {
+/**
+ * Qué lleva el ticket, en orden. Cada renglón cabe en su letra. `ahora` es cuándo se vendió: al cobrar, el momento; en una
+ * reimpresión, el texto ya armado (`[MCP.94]`), porque la hora de la venta puede no saberse.
+ */
+export function bloquesDelCobro(t: TicketVenta, ahora: Date | string = new Date(), ancho = ANCHO_B): Bloque[] {
   const out: Bloque[] = [];
   const cabe = (e: EstiloTexto): number => (e === 'chico' ? anchoChico(ancho) : e === 'marca' ? Math.floor(ancho / 2) : ancho);
   const tx = (texto: string, estilo: EstiloTexto = 'normal', centro = false): void =>
@@ -43,7 +46,7 @@ export function bloquesDelCobro(t: TicketVenta, ahora: Date = new Date(), ancho 
   if (t.sucursal_nombre) tx(`Sucursal ${t.sucursal_nombre}`, 'chico', true);
   out.push({ t: 'blanco' });
   if (t.marca) tx(t.marca, 'negrita', true);
-  par(fechaHora(ahora), `Folio ${t.folio}`);
+  par(typeof ahora === 'string' ? ahora : fechaHora(ahora), `Folio ${t.folio}`);
   const quien = [t.caja == null ? null : `Caja ${t.caja}`, t.atendio ? `Atendió ${t.atendio}` : null].filter(Boolean).join(' - ');
   if (quien) tx(quien);
   if (t.cliente_nombre) tx(`Cliente: ${t.cliente_nombre}`);
@@ -66,6 +69,9 @@ export function bloquesDelCobro(t: TicketVenta, ahora: Date = new Date(), ancho 
     if (iva) par('IVA incluido', pesos(iva));
     if (ieps) par('IEPS incluido', pesos(ieps));
   }
+  // [MCP.94] Sólo en la reimpresión: al cobrar, los renglones ya suman el total. Sin esto el papel no cuadraría a mano.
+  if (c.descuento_documento > 0) par('Descuento de cliente', `-${pesos(c.descuento_documento)}`);
+  if (c.descuento_documento < 0) par('Ajuste', pesos(-c.descuento_documento));
   par('TOTAL', pesos(c.total), 'grande');
   for (const p of t.pagos ?? []) par(p.forma, pesos(p.importe));
 
@@ -118,6 +124,6 @@ export function htmlDeBloques(bloques: readonly Bloque[], ancho = ANCHO_B): stri
 }
 
 /** Manda el ticket al rollo de 80 mm, con la etiqueta detrás si viene. `false` = el navegador no dejó imprimir. */
-export function imprimirTicketDelCobro(t: TicketVenta, despues: PapelExtra | null = null): boolean {
-  return cuerpoEnRollo(`Ticket ${escHtml(t.folio)}`, `<pre>${htmlDeBloques(bloquesDelCobro(t))}</pre>`, CSS_TICKET_B, despues);
+export function imprimirTicketDelCobro(t: TicketVenta, despues: PapelExtra | null = null, ahora: Date | string = new Date()): boolean {
+  return cuerpoEnRollo(`Ticket ${escHtml(t.folio)}`, `<pre>${htmlDeBloques(bloquesDelCobro(t, ahora))}</pre>`, CSS_TICKET_B, despues);
 }

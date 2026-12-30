@@ -16,6 +16,7 @@
     "apps/view/src/app/modules/almacen/pages/almacen-seguimiento-recorrido.component.ts": "piso",
     "apps/view/src/app/modules/almacen/pages/almacen-seguimiento.component.ts": "detalle",
     "apps/view/src/app/modules/almacen/pages/almacen-surtir.component.ts": "piso",
+    "apps/view/src/app/modules/almacen/pages/almacen-tickets-preventa.component.ts": "lista",
     "apps/view/src/app/modules/almacen/pages/almacen-ubicaciones-mapa.component.ts": "tablero",
     "apps/view/src/app/modules/almacen/pages/salidas-de-bodega-dia.component.ts": "lista",
     "apps/view/src/app/modules/almacen/pages/salidas-de-bodega.component.ts": "piso",
