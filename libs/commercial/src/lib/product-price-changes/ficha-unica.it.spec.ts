@@ -10,7 +10,7 @@
  *  6. con la regla apagada calcula los niveles y no redondea; ⛔ con una regla que no es de aquí, lo dice;
  *  7. ⭐ lo que decimos que se publica después es lo que dice la vista viva con el precio normal NUEVO;
  *  8. quien aprueba ve lo sugerido, lo puesto a mano y los avisos que vio quien propuso; ⛔ otro tenant, no;
- *  9. ⛔ el testigo todavía no la cierra ni la vence (`[CPK.1.8.4]`).
+ *  9. ⛔ con sólo la ficha capturada, el testigo no la cierra ni la vence (`[CPK.1.8.4]`, `testigo-de-ficha-unica.it.spec.ts`).
  *
  * ⛔ Sólo base LOCAL (`TP_IT_DB`), verificada por `system_identifier`. Sin la variable se salta y lo DICE.
  */
@@ -273,11 +273,11 @@ suite('[CPK.1.8.3] la ficha única de markup, precio y volumen (Postgres real, t
     await falla(como('jefa', { tenant: OTRO }).detalle(r.id), /no existe|404/);
   });
 
-  it('9 · ⛔ el testigo todavía no la cierra ni la vence, aunque Kepler ya sea otro', async () => {
+  it('9 · ⛔ con sólo la ficha capturada, el testigo no la cierra ni la vence', async () => {
     const k = await producto(), r = await proponer(k, { markup: '17' });
     await como('jefa').aprobar(r.id);
     await trx('kepler_ods.kdii').where({ c1: k }).update({ c87: 17.5, c90: 47 });
-    expect(await corredor(M, true).run((t) => new TestigoDeKeplerService({} as never).revisar(t, r.id, new Date()))).toBe('sin_captura');
+    expect(await corredor(M, true).run((t) => new TestigoDeKeplerService({} as never).revisar(t, r.id, new Date()))).toBe('en_curso');
     expect((await cambio(r.id)).status).toBe('approved');
   });
 });

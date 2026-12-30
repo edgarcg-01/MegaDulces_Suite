@@ -245,6 +245,18 @@ export interface ProductPriceSheetDto {
   capture_order: { what: 'sheet' | 'levels'; unit: string | null }[];
 }
 
+/**
+ * `[CPK.1.8.4]` Cómo va una parte de la captura en una sucursal: `seen` quedó como se aprobó, `missing` sigue como antes,
+ * `incomplete` le falta un nivel, `other` tiene otro valor, `no_data` todavía no se puede saber.
+ */
+export type ProductPriceCaptureState = 'seen' | 'missing' | 'incomplete' | 'other' | 'no_data';
+/** `[CPK.1.8.4]` Qué se ha visto en Kepler de una ficha única: por cada captura, sucursal por sucursal. */
+export interface ProductPriceCaptureDto {
+  steps: { what: 'sheet' | 'levels'; unit: string | null; servers: { server: string; state: ProductPriceCaptureState }[] }[];
+  /** Dónde quedó un nivel más caro que el precio normal porque falta una de las capturas. */
+  dearer: { server: string; unit: string; from: string; level_price: string; normal_price: string }[];
+}
+
 /** `[CPK.1.7.3]` Lo propio de un cambio `volume`; desde `[CPK.1.8.3]`, también lo publicado de un `price_sheet`. */
 export interface ProductPriceVolumeDto {
   scales: ProductPriceTierScaleDto[];
@@ -291,6 +303,11 @@ export interface ProductPriceChangeSummaryDto {
   proposed_by_me: boolean;
   /** `[CPK.1.6]` Visto en Kepler, cómo quedó. `null` mientras no se ve. */
   match?: ProductPriceChangeMatch | null;
+  /**
+   * `[CPK.1.8.4]` Aprobado y ya visto en parte en Kepler, sin cerrar: desde cuándo. `null` = nada visto, o ya no está
+   * aprobado. La bandeja marca lo que lleva más de un día.
+   */
+  half_captured_since?: string | null;
 }
 
 export interface ProductPriceChangeListQuery {
@@ -344,6 +361,8 @@ export interface ProductPriceChangeDetailDto extends ProductPriceChangeSummaryDt
   volume?: ProductPriceVolumeDto | null;
   /** `[CPK.1.8.3]` Sólo en `price_sheet`: lo sugerido, lo puesto a mano y el orden de captura, como se vio al proponer. */
   sheet?: ProductPriceSheetDto | null;
+  /** `[CPK.1.8.4]` Sólo en `price_sheet`: qué captura se vio y cuál falta, por sucursal. */
+  capture?: ProductPriceCaptureDto | null;
 }
 
 /** `[CPK.1.4]` La evidencia: PDF o imagen, hasta 10 MB. Se valida por lo que el archivo es, no por su extensión. */

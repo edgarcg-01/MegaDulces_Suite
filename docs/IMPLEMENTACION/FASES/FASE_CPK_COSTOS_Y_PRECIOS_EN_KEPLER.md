@@ -1091,6 +1091,18 @@ y de ahí lo copian la caja y la ingesta.
     - El testigo no compara ni cierra estas fichas hasta `[CPK.1.8.4]`. **Por eso no se ofrece en pantalla antes de esa parte.**
     - Si la regla guardada tiene un modo que la ficha no usa, lo dice y no calcula.
 
+    **Y al construir `[CPK.1.8.4]`** (2026-12-30; servidor, todavía sin pantalla):
+
+    - Se espera sólo la captura que cambia algo que se teclea. Si los niveles conservan cantidad y markup, guardar la ficha ya les
+      pone su precio: no se pide volver a capturarlos.
+    - Una sucursal donde sólo cambia un precio que Kepler recalcula no detiene el cierre; al cerrar se compara.
+    - El detalle dice, por captura y por sucursal: visto, falta, incompleto, otro valor o sin dato. Sale de lo que el testigo guardó,
+      así que sigue ahí si se cancela a la mitad. También marca dónde un nivel quedó más caro que el precio normal.
+    - La bandeja recibe desde cuándo hay algo capturado sin cerrar. La marca de «más de un día» la pinta `[CPK.1.8.5]`.
+    - Una corrida que se topa (500 cambios) sigue donde quedó. Esa marca vive en la memoria del proceso: al reiniciarse, empieza otra
+      vez por el más antiguo. No pide columna nueva.
+    - A la tienda, de una unidad movida de paso se le avisa sólo si cambió su primer nivel, que es el que lleva la etiqueta.
+
     **Sin medir:**
 
     | # | Qué | Cómo se cierra |

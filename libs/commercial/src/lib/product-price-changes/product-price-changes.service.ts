@@ -60,6 +60,8 @@ import {
   type PropuestaValidada,
 } from './estado-de-precio';
 import { FICHAS_DEL_PRODUCTO_SQL, LISTA_DEL_PRODUCTO_SQL, SERVIDORES_ESPERADOS_SQL, TRAMOS_DEL_PRODUCTO_SQL } from './estado-de-precio.sql';
+import { avanceDeLaCaptura } from './testigo-de-ficha-unica';
+import type { CasillaDelTestigo } from './testigo-de-kepler';
 import { cambiosPublicados, conElPlan, escalasDelPlan, normalDespues, PRECIO_NORMAL_SQL, type FilaDelCatalogo } from './precio-publicado';
 
 const CAMBIO = 'commercial.product_price_changes';
@@ -84,7 +86,8 @@ export interface ArchivoDeEvidencia {
 
 /** `[CPK.1.4]` Lo que se guardó en `inputs.servers` al proponer: la ficha de cada base tal como se leyó. */
 interface FichaGuardada {
-  ficha?: { proveedor?: string; unidades?: [string | null, string | null, string | null]; iva?: string | null; ieps?: string | null };
+  servidor?: string;
+  ficha?: { proveedor?: string; precios?: (string | null)[]; unidades?: [string | null, string | null, string | null]; iva?: string | null; ieps?: string | null };
   lista?: { proveedor?: string }[];
 }
 
@@ -497,7 +500,10 @@ export class ProductPriceChangesService {
         machine: MAQUINA, table: CAMBIO, id, to: 'cancelled', actor: uid, reason: nota, nombre: `El cambio ${folioDe(c.number)}`,
         set: { updated_by: uid, updated_at: trx.fn.now() },
       });
-      return this.resultado({ ...c, status: 'cancelled' }, 'done', 'Cancelado.');
+      // `[CPK.1.8.4]` Lo que el testigo ya vio se queda guardado; la Suite no lo regresa en Kepler.
+      const visto = c.status === 'approved' && (await trx(CASILLA).where({ change_id: id }).whereIn('result', ['equal', 'different']).first('id'));
+      return this.resultado({ ...c, status: 'cancelled' }, 'done',
+        visto ? 'Cancelado. Lo que ya se capturó en Kepler no se regresa solo: revisa ahí el producto.' : 'Cancelado.');
     });
   }
 
@@ -520,6 +526,8 @@ export class ProductPriceChangesService {
       // La descripción se lee de Kepler, no se copia: la de la base más baja que tenga la ficha.
       trx.raw(`(SELECT btrim(i.c2) FROM kepler_ods.kdii i WHERE i.c1 = c.product_code ORDER BY i.sucursal LIMIT 1) AS description`),
       trx.raw(`(SELECT count(*)::int FROM ${CASILLA} f WHERE f.change_id = c.id) AS fields_total`),
+      // `[CPK.1.8.4]` Sin contar lo que sólo «no se ha visto»: eso no es una captura.
+      trx.raw(`CASE WHEN c.status = 'approved' THEN (SELECT min(f.observed_at) FROM ${CASILLA} f WHERE f.change_id = c.id AND f.result IN ('equal', 'different')) END AS half_captured_since`),
     ];
   }
 
@@ -540,6 +548,7 @@ export class ProductPriceChangesService {
       fields_total: Number(r['fields_total'] ?? 0),
       proposed_by_me: r['mine'] === true,
       match: (r['match'] as ProductPriceChangeSummaryDto['match']) ?? null,
+      half_captured_since: iso(r['half_captured_since'] as Date | null),
     };
   }
 
@@ -577,7 +586,7 @@ export class ProductPriceChangesService {
         // El orden de Kepler (lista, ficha, bitácora, tramos): las casillas nacen en la misma transacción, con la
         // misma hora, así que el orden se reconstruye y no se lee de created_at.
         trx(CASILLA).where({ change_id: id })
-          .select('server', 'kepler_table', 'row_key', 'field', 'old_value', 'planned_value', 'observed_value', 'result')
+          .select('id', 'server', 'kepler_table', 'row_key', 'field', 'old_value', 'planned_value', 'observed_value', 'observed_at', 'result')
           .orderByRaw(`server, CASE kepler_table WHEN 'kdpv_prov_prod' THEN 1 WHEN 'kdii' THEN 2 WHEN 'kdpv_bitacora_precios' THEN 3 ELSE 4 END, row_key, length(field), field`));
       const historia = await historialDeEstados(trx, { tenantId: this.tenantCtx.requireTenantId(), table: CAMBIO, id });
       // `[CPK.1.4]` Las unidades, los impuestos y los proveedores salen de lo que se leyó al proponer (inputs), no de
@@ -610,6 +619,8 @@ export class ProductPriceChangesService {
         captured_at: iso(r['captured_at'] as Date | null),
         volume: guardado && { scales: guardado.scales, published: guardado.published },
         sheet: entradas?.sheet ?? null,
+        capture: r['kind'] !== 'price_sheet' ? null : avanceDeLaCaptura(filas as CasillaDelTestigo[],
+          leidas.map((s) => ({ servidor: s.servidor ?? '', unidades: s.ficha?.unidades ?? [], precios: s.ficha?.precios ?? [] }))),
       };
     });
   }

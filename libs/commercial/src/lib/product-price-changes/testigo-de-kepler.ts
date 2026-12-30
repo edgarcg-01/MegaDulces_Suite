@@ -64,7 +64,7 @@ export interface RenglonDeHistorial {
   c9: string | null;
 }
 
-/** `a_medias` y `de_sobra` sólo salen de un precio por volumen (`testigo-de-volumen.ts`). */
+/** `a_medias` y `de_sobra` sólo salen de un precio por volumen o de la ficha única (`testigo-de-volumen.ts`, `testigo-de-ficha-unica.ts`). */
 export type EstadoDeSucursal = 'sin_tocar' | 'capturada' | 'otra' | 'sin_ver' | 'a_medias' | 'de_sobra';
 
 export interface Observacion {
@@ -124,7 +124,7 @@ const CAMPO_DE_FICHA: Record<string, (f: EstadoDePrecioEnServidor['ficha']) => s
   c90: (f) => f.precios[0], c91: (f) => f.precios[1], c92: (f) => f.precios[2],
 };
 
-function valorVivo(e: EstadoDePrecioEnServidor | undefined, c: CasillaDelTestigo, historial: RenglonDeHistorial[]): Vivo {
+export function valorVivo(e: EstadoDePrecioEnServidor | undefined, c: CasillaDelTestigo, historial: RenglonDeHistorial[]): Vivo {
   if (!e) return NO_SE_VE;
   if (c.kepler_table === 'kdii') {
     const leer = CAMPO_DE_FICHA[c.field];
@@ -173,8 +173,8 @@ const ENTRADA: Record<ProductPriceChangeKind, (c: CasillaDelTestigo) => boolean>
   price: (c) => c.kepler_table === 'kdii' && ['c87', 'c88', 'c89', 'c90', 'c91', 'c92'].includes(c.field),
   // `[CPK.1.7.4]` Lo que se teclea de cada nivel. La escala completa se compara en `testigo-de-volumen.ts`.
   volume: (c) => c.kepler_table === 'kdpv_prod_util' && ['c4', 'c5', 'c6'].includes(c.field),
-  // `[CPK.1.8.4]` Se captura en dos pantallas y necesita su propio veredicto: hasta entonces no se compara.
-  price_sheet: () => false,
+  // `[CPK.1.8.4]` Lo de las dos pantallas: los markups de la ficha y lo de cada nivel. El veredicto, en `testigo-de-ficha-unica.ts`.
+  price_sheet: (c) => (c.kepler_table === 'kdii' && ['c87', 'c88', 'c89'].includes(c.field)) || (c.kepler_table === 'kdpv_prod_util' && ['c4', 'c5', 'c6'].includes(c.field)),
 };
 /** Si lo que se teclea no dejó casillas (sólo cambia el tercer descuento), los totales del renglón lo identifican. */
 const RESPALDO: Record<ProductPriceChangeKind, (c: CasillaDelTestigo) => boolean> = {
@@ -183,7 +183,8 @@ const RESPALDO: Record<ProductPriceChangeKind, (c: CasillaDelTestigo) => boolean
   markup: () => false,
   price: () => false,
   volume: () => false,
-  price_sheet: () => false,
+  // El markup queda igual y la ficha se guarda para poner al día su precio.
+  price_sheet: (c) => c.kepler_table === 'kdii' && ['c77', 'c78', 'c79', 'c90', 'c91', 'c92'].includes(c.field),
 };
 
 /** Las casillas de una sucursal que dicen si se capturó. Vacío = no hay cómo saberlo (la sucursal queda sin ver). */

@@ -6,6 +6,7 @@ import type { ProductPriceChangeKind } from '@megadulces/contracts';
 import { armarEstados, folioDe, type FilaFicha, type FilaLista, type FilaTramo } from './estado-de-precio';
 import { FICHAS_DEL_PRODUCTO_SQL, HISTORIAL_DEL_PRODUCTO_SQL, LISTA_DEL_PRODUCTO_SQL, TRAMOS_DEL_PRODUCTO_SQL } from './estado-de-precio.sql';
 import { compararConKepler, type CasillaDelTestigo, type RenglonDeHistorial } from './testigo-de-kepler';
+import { compararFichaUnicaConKepler } from './testigo-de-ficha-unica';
 import { compararEscalasConKepler, type Limpieza } from './testigo-de-volumen';
 
 const CAMBIO = 'commercial.product_price_changes';
@@ -55,6 +56,8 @@ interface FilaDelCambio {
 export class TestigoDeKeplerService {
   private readonly logger = new Logger(TestigoDeKeplerService.name);
   private corriendo = false;
+  /** Por tenant, el último que alcanzó a revisar una corrida que se topó: la siguiente empieza después de él. */
+  private readonly quedoEn = new Map<string, { en: string; id: string }>();
 
   constructor(private readonly tk: TenantKnexService) {}
 
@@ -74,12 +77,22 @@ export class TestigoDeKeplerService {
   }
 
   /** Una corrida para un tenant. Pública para la prueba. */
-  async corrida(tenantId: string, ahora: Date = new Date()): Promise<ResultadoDeLaCorrida> {
+  async corrida(tenantId: string, ahora: Date = new Date(), tope = TOPE_POR_CORRIDA): Promise<ResultadoDeLaCorrida> {
     const r: ResultadoDeLaCorrida = { revisados: 0, vistos: 0, vencidos: 0, en_curso: 0, sin_captura: 0, ocupados: 0, fallaron: 0 };
-    const ids = (await this.tk.run(tenantId, (trx) =>
-      trx(CAMBIO).where({ status: 'approved' }).orderBy('decided_at', 'asc').limit(TOPE_POR_CORRIDA + 1).pluck('id'))) as string[];
-    if (ids.length > TOPE_POR_CORRIDA) this.logger.warn(`[CPK.1.6] más de ${TOPE_POR_CORRIDA} cambios aprobados: esta corrida revisa los más antiguos`);
-    for (const id of ids.slice(0, TOPE_POR_CORRIDA)) {
+    // `[CPK.1.8.4]` Primero lo que lleva más tiempo sin revisarse: una corrida que se topa deja dicho dónde quedó y la
+    // siguiente sigue de ahí y da la vuelta. Sin eso, lo detenido a medias taparía para siempre a lo nuevo.
+    const marca = this.quedoEn.get(tenantId);
+    const filas = (await this.tk.run(tenantId, (trx) => {
+      const q = trx(CAMBIO).where({ status: 'approved' });
+      if (marca) q.orderByRaw('(decided_at, id) <= (?::timestamptz, ?::uuid)', [marca.en, marca.id]);
+      return q.orderBy('decided_at', 'asc').orderBy('id', 'asc').limit(tope + 1).select('id', trx.raw('decided_at::text AS en'));
+    })) as { id: string; en: string }[];
+    const ids = filas.slice(0, tope).map((f) => f.id);
+    if (filas.length > tope) {
+      this.quedoEn.set(tenantId, { en: filas[tope - 1].en, id: filas[tope - 1].id });
+      this.logger.warn(`[CPK.1.6] más de ${tope} cambios aprobados: la corrida siguiente sigue donde quedó ésta`);
+    } else this.quedoEn.delete(tenantId);
+    for (const id of ids) {
       try {
         const d = await this.tk.run(tenantId, (trx) => this.revisar(trx, id, ahora));
         r.revisados++;
@@ -116,8 +129,6 @@ export class TestigoDeKeplerService {
       .first('id', 'number', 'product_code', 'kind', 'status', 'created_at')) as FilaDelCambio | undefined;
     if (!c) return 'ocupado';
     if (c.status !== 'approved') return 'ya_no';
-    // ⛔ `[CPK.1.8.4]` La ficha única todavía no tiene su veredicto: con las reglas de los otros tipos se cerraría a medias.
-    if (c.kind === 'price_sheet') return 'sin_captura';
 
     const casillas = (await trx(CASILLA).where({ change_id: id })
       .select('id', 'server', 'kepler_table', 'row_key', 'field', 'old_value', 'planned_value', 'observed_value', 'observed_at', 'result')) as CasillaDelTestigo[];
@@ -132,9 +143,10 @@ export class TestigoDeKeplerService {
     const sync = (await trx.from('kepler_ods._sync_status').whereIn('table_name', tablas).select('table_name', 'last_push_at')) as
       { table_name: string; last_push_at: Date | string | null }[];
     const ingestaAl = tablas.map((t) => sync.find((s) => s.table_name === t)?.last_push_at ?? null);
-    const limpieza = c.kind === 'volume' ? await this.limpieza(trx) : null;
+    const limpieza = c.kind === 'volume' || c.kind === 'price_sheet' ? await this.limpieza(trx) : null;
     const comparar = (historial: RenglonDeHistorial[]) =>
-      limpieza ? compararEscalasConKepler({ casillas, estados, ingestaAl, limpieza, ahora }) : compararConKepler({ kind: c.kind, casillas, estados, historial, ingestaAl, ahora });
+      limpieza && c.kind === 'price_sheet' ? compararFichaUnicaConKepler({ casillas, estados, historial, ingestaAl, limpieza, ahora })
+      : limpieza ? compararEscalasConKepler({ casillas, estados, ingestaAl, limpieza, ahora }) : compararConKepler({ kind: c.kind, casillas, estados, historial, ingestaAl, ahora });
 
     let v = comparar([]);
     if (v.desenlace.tipo === 'nada' && !v.observaciones.some((o) => o.cambia)) return 'sin_captura';
