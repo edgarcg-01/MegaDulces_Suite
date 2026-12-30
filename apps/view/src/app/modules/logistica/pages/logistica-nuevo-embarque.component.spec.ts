@@ -54,9 +54,7 @@ describe('LogisticaNuevoEmbarqueComponent', () => {
     f.detectChanges();
     const filas = [...el.querySelectorAll('tbody tr')];
     expect(filas).toHaveLength(2);
-    expect(filas[0].textContent).toContain('CESAR C.');
-    // Sin chofer en Kepler la celda va vacía, como en la hoja: no se anuncia lo que falta.
-    expect(filas[1].querySelector('td[data-label="Chofer"]')!.textContent!.trim()).toBe('—');
+    // [EMB.SIN-TRIPULACION] Sin columna de chofer: el embarque nace sin chofer y Logística lo elige en Guías.
     for (const ruido of ['Listo para tomar', 'No viene en Kepler', 'Falta chofer', 'Sin chofer en Kepler', 'kdm1']) {
       expect(el.textContent).not.toContain(ruido);
     }

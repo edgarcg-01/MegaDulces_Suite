@@ -9,12 +9,19 @@ import { datosDeKepler } from '../components/kepler-hoja.component';
 import { KeplerParadasComponent } from '../components/kepler-paradas.component';
 
 /**
- * EMB.22 — Lo que no está en Kepler y es de la GUÍA (chofer si Kepler no lo trae, ayudantes,
- * horario, comisión y viáticos) se captura SÓLO en la pestaña Guías del embarque. Aquí se ve
- * bloqueado con esta leyenda, para que se sepa dónde se llena.
+ * EMB.22 — Lo que es de la GUÍA (chofer, ayudantes, horario, comisión y viáticos) se captura SÓLO
+ * en la pestaña Guías del embarque. Aquí se ve bloqueado con esta leyenda, para que se sepa dónde
+ * se llena. [EMB.SIN-TRIPULACION] El chofer también, aunque Kepler lo traiga: el embarque nace sin
+ * tripulación y la pone Logística.
  */
 export const SE_CAPTURA_EN_GUIAS = 'Se captura en Guías';
 export const SE_CALCULA_EN_GUIAS = 'Se calculan en Guías';
+/**
+ * `[EMB.SIN-TRIPULACION]` Dónde se guarda la tripulación AL SALIR: el embarque nace sin ella, y en Guías
+ * «Completar» pide salida y llegada (cierra la guía). Sin liga: aquí todavía no se crea el embarque y salir
+ * de la hoja perdería lo capturado.
+ */
+export const TRIPULACION_AL_SALIR = 'Al salir, guarda al chofer y a los ayudantes en Embarques › Cerrar viajes, aunque todavía no haya horario.';
 
 export interface CapturaEmbarque {
   delivery_type: 'route' | 'long_trip' | null;
@@ -62,10 +69,12 @@ export function cuerpoDeToma(c: CapturaEmbarque): TomaKeplerBody {
  * EMB.12 — «Nuevo embarque», paso 2: la HOJA DE EMBARQUE.
  *
  * Una sola hoja con las secciones del embarque manual. Lo que Kepler ya escribió (fecha, origen,
- * unidad, chofer, rutas, carga, almacén, paradas) viene lleno y bloqueado: no se edita aquí, se
- * corrige en Kepler. Los campos en blanco son lo que el coordinador teclea del EMBARQUE.
- * EMB.22 — lo de la GUÍA que Kepler no tiene (ayudantes, horario, el chofer si falta) va bloqueado
- * con «Se captura en Guías»: se llena una sola vez, en la pestaña Guías del embarque ya creado.
+ * unidad, rutas, carga, almacén, paradas) viene lleno y bloqueado: no se edita aquí, se corrige en
+ * Kepler. Los campos en blanco son lo que el coordinador teclea del EMBARQUE.
+ * EMB.22 — lo de la GUÍA (ayudantes, horario) va bloqueado con «Se captura en Guías»: se llena una
+ * sola vez, en la pestaña Guías del embarque ya creado.
+ * [EMB.SIN-TRIPULACION] El chofer también: el que escribió Kepler no se muestra como chofer del
+ * embarque, porque el embarque nace sin tripulación y la pone Logística.
  */
 @Component({
   selector: 'app-logistica-nuevo-embarque-form',
@@ -136,9 +145,11 @@ export function cuerpoDeToma(c: CapturaEmbarque): TomaKeplerBody {
             <div class="hj-grid">
               <dl class="hj-f is-2"><dt>Unidad</dt><dd class="hj-lock">{{ d.unidad ?? '—' }}</dd></dl>
               <dl class="hj-f"><dt>Placas</dt><dd class="hj-lock hj-mono">{{ d.placas ?? '—' }}</dd></dl>
-              <dl class="hj-f"><dt>Chofer</dt><dd class="hj-lock" [class.hj-guias]="!d.chofer">{{ d.chofer ?? enGuias }}</dd></dl>
+              <dl class="hj-f"><dt>Chofer</dt><dd class="hj-lock hj-guias">{{ enGuias }}</dd></dl>
               <dl class="hj-f"><dt>Ayudantes</dt><dd class="hj-lock hj-guias">{{ enGuias }}</dd></dl>
             </div>
+            <!-- [EMB.SIN-TRIPULACION] Al salir todavía no hay horario: sin esto, «Se captura en Guías» manda a un Completar que pide salida y llegada. -->
+            <p class="hj-nota" role="note">{{ tripulacionAlSalir }}</p>
           </section>
 
           <section class="hj-sec" aria-labelledby="hj-s-car">
@@ -239,6 +250,7 @@ export function cuerpoDeToma(c: CapturaEmbarque): TomaKeplerBody {
     .hj-lock, .hj-txt, .hj-f select, .hj-f textarea { min-height: 2.25rem; box-sizing: border-box; padding: .4rem .6rem; border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm); color: var(--c-text-1); }
     .hj-lock { background: var(--c-surface-2); border: 1px solid transparent; overflow-wrap: anywhere; }
     .hj-lock.hj-guias { color: var(--c-text-2); }
+    .hj-nota { margin: 0; font-size: var(--fs-xs); color: var(--c-text-2); }
     .hj-txt, .hj-f select, .hj-f textarea { width: 100%; background: var(--c-surface-1); border: 1px solid var(--c-divider); }
     .hj-txt:disabled, .hj-f select:disabled { opacity: .55; }
     .hj-txt:focus-visible, .hj-f select:focus-visible, .hj-f textarea:focus-visible,
@@ -274,6 +286,7 @@ export class LogisticaNuevoEmbarqueFormComponent implements OnInit {
   readonly hoja = signal<NuevoEmbarqueHoja | null>(null);
   readonly enGuias = SE_CAPTURA_EN_GUIAS;
   readonly calculaEnGuias = SE_CALCULA_EN_GUIAS;
+  readonly tripulacionAlSalir = TRIPULACION_AL_SALIR;
   /** Señal de «algo cambió en la captura»: los computed de abajo dependen de ella. */
   private readonly version = signal(0);
 

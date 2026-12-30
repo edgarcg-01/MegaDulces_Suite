@@ -97,9 +97,13 @@ export class LogisticsShipmentsService {
    * Crea el embarque de la Suite a partir de una guía de Kepler, en vez de recapturarla.
    *
    * Guarda la LLAVE (`kepler_sucursal` + `kepler_guia`) y lo que Kepler no tiene: tipo de
-   * entrega, ayudantes, comisiones, viáticos, flete, km y peso si alguien los midió. Crea además
-   * la guía de entrega (chofer y ayudantes) y un destinatario por parada, que es donde el chofer
-   * confirma la entrega — Kepler registra la salida, no la llegada.
+   * entrega, flete, km y peso si alguien los midió. Crea además la guía de entrega SIN tripulación
+   * y un destinatario por parada, que es donde el chofer confirma la entrega — Kepler registra la
+   * salida, no la llegada.
+   *
+   * [EMB.SIN-TRIPULACION] La guía nace sin chofer ni ayudantes, aunque Kepler traiga chofer (c84) y
+   * esté en el padrón: no se copia. La tripulación la pone Logística después, con la tripulación de
+   * la guía (`LogisticsGuidesService.guardarTripulacion`) o al completarla.
    *
    * ⚠️ NO valida la agenda de la unidad (`assertVehicleAvailable`): ese freno es para embarques
    * PROPIOS de la app. Aquí la unidad la asignó almacén en Kepler, y una misma camioneta hace
@@ -124,8 +128,6 @@ export class LogisticsShipmentsService {
     if (hoja.tomado) throw new ConflictException(errores[0]);
     if (errores.length) throw new BadRequestException(errores.join(' '));
 
-    // EMB.22 — la guía nace con lo que Kepler tiene: el chofer, si lo trae. Lo demás se completa en Guías.
-    const driverId = hoja.chofer.driver_id;
     const destinatarios = armarDestinatarios(hoja.paradas, sucursal);
 
     return this.tk.run(async (trx) => {
@@ -175,7 +177,8 @@ export class LogisticsShipmentsService {
           type: hoja.viaje.tipo.tipo,
           status: 'pendiente',
           // Incompleta: tripulación, horario, comisión y viáticos se completan en Guías.
-          driver_id: driverId,
+          // [EMB.SIN-TRIPULACION] Sin chofer aunque Kepler lo traiga: la tripulación la pone Logística.
+          driver_id: null,
           driver_commission: 0,
           helper1_id: null,
           helper1_commission: 0,

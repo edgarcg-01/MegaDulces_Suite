@@ -21,6 +21,9 @@ export function hoyLocal(d = new Date()): string {
  *
  * Lo que Kepler no emite (una recolección, un viaje sin documento) sigue entrando por
  * «Embarque manual», que abre el formulario de siempre.
+ *
+ * [EMB.SIN-TRIPULACION] La lista no muestra al chofer que escribió Kepler: el embarque nace sin
+ * chofer y Logística lo elige en Guías.
  */
 @Component({
   selector: 'app-logistica-nuevo-embarque',
@@ -95,7 +98,6 @@ export function hoyLocal(d = new Date()): string {
                 <th scope="col" class="num">Paradas</th>
                 <th scope="col">Destino</th>
                 <th scope="col">Unidad</th>
-                <th scope="col">Chofer</th>
                 <th scope="col" class="num">Valor</th>
                 <th scope="col"><span class="sr-only">Acción</span></th>
               </tr>
@@ -114,7 +116,6 @@ export function hoyLocal(d = new Date()): string {
                     <span>{{ r.transporte_code || '—' }}{{ r.transporte_descripcion ? ' · ' + r.transporte_descripcion : '' }}</span>
                     <span class="ne-sub ne-mono">{{ r.vehicle_plate || r.transporte_placas || 'sin placa' }}</span>
                   </td>
-                  <td data-label="Chofer" role="cell">{{ r.chofer_falta ? '—' : (r.chofer_nombre || r.chofer_code || '—') }}</td>
                   <td data-label="Valor" role="cell" class="num dt-num">{{ r.total | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                   <td data-label="Acción" role="cell" class="dt-actions">
                     @if (r.tomado_shipment_id) {

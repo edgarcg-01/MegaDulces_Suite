@@ -11,6 +11,16 @@ import type {
   ResumenCostoUnidad, DetalleUnidadCosto, LineaGastoFlota, PeriodoCosto, AsignacionGasto, CambiosFicha, FichaUnidad,
   PresupuestoAnio, CeldaPresupuesto, NominaAdministrativaMes, LecturaOdometro, AlcanceBandeja,
 } from '@megadulces/contracts';
+import { PARAM_CHOFER_VISTO } from '@megadulces/contracts';
+
+/**
+ * `[EMB.SIN-TRIPULACION]` El chofer que la pantalla tenía a la vista, como condición para guardar la
+ * tripulación (va en la query, `PARAM_CHOFER_VISTO`): si otra persona ya lo cambió, la API responde 409 y
+ * no escribe. null = la guía no tenía chofer. Sin `visto` no se manda y la API no compara.
+ */
+function conChoferVisto(visto: string | null | undefined): { params?: HttpParams } {
+  return visto === undefined ? {} : { params: new HttpParams().set(PARAM_CHOFER_VISTO, visto ?? '') };
+}
 
 /** `[FCU]` La bandeja de gastos sin unidad: los renglones y las unidades a las que se pueden asignar. */
 export interface PendientesCostoUnidad {
@@ -1309,17 +1319,17 @@ export class LogisticaService {
   createGuide(body: NuevaGuiaBody) {
     return this.http.post<DeliveryGuide>(`${this.base}/guides`, body);
   }
-  /** EMB.22 — completar UNA vez la guía de un viaje de Kepler (tripulación y horario). */
-  completeGuide(id: string, body: CompletarGuiaBody) {
-    return this.http.post<GuiaCompletada>(`${this.base}/guides/${id}/complete`, body);
+  /** EMB.22 — completar UNA vez la guía de un viaje de Kepler (tripulación y horario). `visto`: `conChoferVisto`. */
+  completeGuide(id: string, body: CompletarGuiaBody, visto?: string | null) {
+    return this.http.post<GuiaCompletada>(`${this.base}/guides/${id}/complete`, body, conChoferVisto(visto));
   }
   /** `[CML.J]` Confirmar (o deshacer con `null`) que la guía es el mismo viaje que otra: se paga una vez. */
   confirmSameTrip(id: string, body: MismoViajeBody) {
     return this.http.post<MismoViajeGuardado>(`${this.base}/guides/${id}/mismo-viaje`, body);
   }
-  /** `[CML.HV]` Al salir: la tripulación sola, sin horario (no calcula nada; se corrige hasta el horario). */
-  saveGuideCrew(id: string, body: TripulacionGuiaBody) {
-    return this.http.post<TripulacionGuardada>(`${this.base}/guides/${id}/tripulacion`, body);
+  /** `[CML.HV]` Al salir: la tripulación sola, sin horario (no calcula nada; se corrige hasta el horario). `visto`: `conChoferVisto`. */
+  saveGuideCrew(id: string, body: TripulacionGuiaBody, visto?: string | null) {
+    return this.http.post<TripulacionGuardada>(`${this.base}/guides/${id}/tripulacion`, body, conChoferVisto(visto));
   }
   /** `[CML.5]` Liberar de la bandeja un viaje cerrado que no cuadró, con motivo: el reporte lo paga. */
   releaseGuide(id: string, body: LiberarGuiaBody) {

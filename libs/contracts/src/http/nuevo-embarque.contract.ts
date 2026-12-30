@@ -197,8 +197,10 @@ export interface NuevoEmbarqueHoja {
 
 /**
  * Lo que el coordinador captura al tomar el viaje: sólo lo del EMBARQUE que Kepler no tiene.
- * EMB.22 — la tripulación y el horario de la guía NO van aquí: la guía nace con lo que trae Kepler
- * y se completa en la pestaña Guías (`CompletarGuiaBody`); la API rechaza recibirlos en la toma.
+ * EMB.22 — la tripulación y el horario de la guía NO van aquí: se completan en la pestaña Guías
+ * (`CompletarGuiaBody`); la API rechaza recibirlos en la toma. [EMB.SIN-TRIPULACION] La guía nace
+ * sin chofer ni ayudantes aunque Kepler traiga chofer: `NuevoEmbarqueHoja.chofer` es lo que escribió
+ * Kepler, no la tripulación del embarque.
  */
 export interface TomaKeplerBody {
   delivery_type: 'route' | 'long_trip';

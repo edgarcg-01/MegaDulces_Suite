@@ -4471,6 +4471,19 @@ El embarque `U-D-41` llegaba por tres puertas (detalle de artículos DM, dinero 
   (2026-11-09), un solo permiso; falta darles usuario a los choferes (regla 20). C0 medido: el orden de visita
   es `kdm_rutas2.c4` vía `c85` → `kdudent` (9/9 en la guía, 96.1 % de cobertura en 30 días) y el domicilio
   del embarque (`c33`/`c34`) es el fiscal, no el de entrega. FASE_EMB §8.
+- [ ] **[EMB.SIN-TRIPULACION]** 🧪 **El embarque que nace de Kepler, sin chofer ni ayudantes** (2026-12-30, pedido del
+  desarrollador para Logística; PR sin migración ni permiso nuevo). Criterio: la guía que nace de Kepler no trae chofer ni
+  ayudantes, y Logística elige y corrige al chofer hasta capturar el horario. Nuevo embarque crea la guía sin tripulación y
+  deja de mostrar al chofer de Kepler (lista, hoja y hoja de Kepler del detalle); Embarques › Cerrar viajes (Pagos de viaje)
+  y Guías › Completar eligen al chofer entre los choferes del padrón; el servidor acepta cambiarlo mientras falte el horario
+  (409 si otra persona lo cambió o si su pago ya está en un vale), y el reporte del viaje pide al chofer en vez de poner lo
+  «por cerrar» a nombre del de Kepler. Las pruebas que ya existían se cambiaron con los permisos (A), (C) y (E) del
+  desarrollador, declarados en cada commit. ⛔ **Condición del merge:** la cifra «por cerrar» del reporte cambia; su
+  medición antes y después en prod está NO MEDIDA (prod no respondía el 30-dic) y no se mergea sin ella, con la misma
+  consulta. Riesgo dicho: cambia al chofer quien tiene `LOGISTICS_GUIDES_GESTIONAR` o `LOGISTICS_PAGOS_GESTIONAR`, y con
+  él cambia a quién se paga la comisión. Queda fuera: la Guía de reparto sigue con el chofer de Kepler (EMB.56; se arregla
+  aparte); «Quién fue … (Kepler)» en Cerrar viajes; que el servidor revise el papel «chofer»; el permiso «Asignar chofer»
+  y escribir el c84 en Kepler (grande). NO MEDIDO: las pruebas contra base real, las pantallas en el navegador y prod.
 - [ ] **[FCU.0–FCU.3]** 🧪 **Costo por unidad: la hoja «TRANSPORTES 2026» con pantalla** (anexo de FC,
   2026-10-26, Edgar: «TODO DEBE TENER PANTALLA»). Plan: `FASES/FASE_FC_ANEXO_COSTO_POR_UNIDAD_2026-10-26.md`.
   C0 vista `analytics.v_fleet_expense_lines` (derive-no-copy sobre `kdm1`/`kdm6`) + ficha, alias,

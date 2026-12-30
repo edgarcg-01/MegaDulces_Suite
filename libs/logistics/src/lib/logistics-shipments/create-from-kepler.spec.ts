@@ -132,14 +132,15 @@ describe('LogisticsShipmentsService.createFromKepler', () => {
     expect(k.llamadas.filter((l) => l.tabla === 'logistics.vehicles')).toHaveLength(0);
   });
 
-  // ── EMB.22: la guía nace con lo que Kepler tiene; lo demás se completa en Guías ─────────
+  // ── EMB.22: la guía nace incompleta y se completa en Guías ─────────
+  // [EMB.SIN-TRIPULACION] (ley 16, permiso del desarrollador del 29-dic): ya no nace con el chofer de Kepler.
 
-  it('la guía nace INCOMPLETA: el chofer de Kepler y nada más (sin ayudantes, horario ni montos)', async () => {
+  it('la guía nace INCOMPLETA y sin tripulación: ni el chofer de Kepler, ni ayudantes, horario o montos', async () => {
     const { svc, k } = servicio(hoja());
     await svc.createFromKepler('06', '0001419', TOMA);
     const [g] = k.inserts['logistics.delivery_guides'];
     expect(g).toMatchObject({
-      driver_id: 'bbbbbbbb-0000-4000-8000-000000000017',
+      driver_id: null,
       helper1_id: null, helper2_id: null, departure_time: null, arrival_time: null,
       driver_commission: 0, helper1_commission: 0, helper2_commission: 0, per_diem_total: 0, per_diem_breakdown: null,
       status: 'pendiente', type: 'entrega',
