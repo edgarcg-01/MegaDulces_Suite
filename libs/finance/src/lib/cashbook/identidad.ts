@@ -132,7 +132,15 @@ export function identidadDeCaos(m: MovimientoCaos): { event_ref: string; event_h
  * repetirlo no duplica. El importe entra en la huella para que un envío por otro monto no se
  * confunda con el mismo (se detiene en vez de pisarse).
  */
-export function identidadDeEnvioAlFondo(c: { semana: string; centavos: string; movimiento?: string }): { event_ref: string; event_hash: string } {
+export function identidadDeEnvioAlFondo(c: { semana: string; centavos: string; movimiento?: string; reembolso?: string }): { event_ref: string; event_hash: string } {
+  // `[CAH.1.4f]` Lo descontado de la deuda del fondo entra en la huella sólo si hay: la semana sin
+  // descuento conserva la huella de antes, y la misma semana con OTRO descuento es otro hecho.
+  if (c.reembolso) {
+    return {
+      event_ref: `cah:envio:${c.semana}`,
+      event_hash: huella({ semana: c.semana, centavos: c.centavos, ...(c.movimiento ? { movimiento: c.movimiento } : {}), reembolso: c.reembolso }),
+    };
+  }
   return {
     event_ref: `cah:envio:${c.semana}`,
     // `[CAH.1.1b]` R1 · El movimiento del banco entra en la huella: la misma semana unida a OTRA
@@ -154,6 +162,48 @@ export function identidadDeEntregaDeAhorro(c: { empleado: string; fecha: string;
     event_ref: `cah:entrega:${c.empleado}:${c.fecha}`,
     event_hash: huella({ empleado: c.empleado, fecha: c.fecha, centavos: c.centavos }),
   };
+}
+/**
+ * `[CAH.1.4c]` **La entrega de un préstamo.** La llave es el folio: un préstamo se entrega una vez.
+ * La cuenta y el importe entran en la huella: el mismo folio con otra cuenta u otro importe es otro
+ * hecho, y el libro lo detiene (`cashbook_evento_cambio`) en vez de devolver el asiento viejo.
+ */
+/**
+ * `[CAH.1.4e]` **Lo que entra o sale de la caja de efectivo de la caja de ahorro por el banco.** La
+ * llave la da quien opera (un uuid por acto): dos cheques iguales el mismo día son dos hechos, y el
+ * doble clic del mismo acto devuelve el asiento que ya estaba.
+ */
+export function identidadDeEfectivoDeCajaAhorro(c: { acto: 'fondeo' | 'devolucion'; clave: string; cuentaBanco: string; referencia: string; piezas: Record<string, string> }): { event_ref: string; event_hash: string } {
+  const piezas = Object.fromEntries(Object.entries(c.piezas).sort(([a], [b]) => a.localeCompare(b)));
+  return {
+    event_ref: `cah:${c.acto}:${c.clave}`,
+    event_hash: huella({ cuentaBanco: c.cuentaBanco, referencia: c.referencia, piezas: JSON.stringify(piezas) }),
+  };
+}
+export function identidadDePrestamoDeCajaAhorro(c: { folio: string; cuentaBanco: string; centavos: string }): { event_ref: string; event_hash: string } {
+  return {
+    event_ref: `cah:prestamo:${c.folio}`,
+    event_hash: huella({ folio: c.folio, cuentaBanco: c.cuentaBanco, centavos: c.centavos }),
+  };
+}
+/** `[CAH.1.1c]` Una baja se liquida una sola vez: la llave es su folio. */
+export function identidadDeRetiroDeCajaAhorro(c: { folio: string; cuentaBanco: string; compensado: string; entregado: string }): { event_ref: string; event_hash: string } {
+  return {
+    event_ref: `cah:retiro:${c.folio}`,
+    event_hash: huella({ folio: c.folio, cuentaBanco: c.cuentaBanco, compensado: c.compensado, entregado: c.entregado }),
+  };
+}
+/** `[CAH.1.5]` El reparto del cierre se asienta una sola vez por ciclo: la llave es el folio del cierre. */
+export function identidadDeCierreDeCajaAhorro(c: { folio: string; partes: string }): { event_ref: string; event_hash: string } {
+  return { event_ref: `cah:cierre:${c.folio}`, event_hash: huella({ folio: c.folio, partes: c.partes }) };
+}
+/** `[CAH.1.5]` El fondo regresa a la empresa una sola vez por cierre. */
+export function identidadDeRegresoDelFondo(c: { folio: string; cuentaBanco: string; centavos: string; deuda: string }): { event_ref: string; event_hash: string } {
+  return { event_ref: `cah:regreso:${c.folio}`, event_hash: huella(c) };
+}
+/** `[CAH.1.5]` A cada socio se le entrega su cierre una sola vez: folio del cierre y número de empleado. */
+export function identidadDeEntregaDelCierre(c: { folio: string; empleado: string; cuentaBanco: string; compensado: string; entregado: string }): { event_ref: string; event_hash: string } {
+  return { event_ref: `cah:cierre:${c.folio}:${c.empleado}`, event_hash: huella(c) };
 }
 export function identidadDeSemanaDeAhorro(c: { empleado: string; semana: string; concepto: string; centavos: string }): { event_ref: string; event_hash: string } {
   return {

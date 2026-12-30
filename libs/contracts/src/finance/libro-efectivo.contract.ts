@@ -84,6 +84,20 @@ export const EVENTOS_LIBRO = [
   // [CAH.1.1c] La entrega a quien se da de baja. ⛔ La paga el FONDO, no Mega Dulces: este
   // asiento registra que la persona dejó de tener saldo, y NO tiene testigo bancario nuestro.
   'entrega_caja_ahorro',
+  // [CAH.1.4c] La entrega de un préstamo: la empresa transfiere desde SU cuenta y el fondo queda
+  // debiéndole ese importe (Edgar, 2026-12-28). El testigo es el estado de cuenta de esa cuenta.
+  'prestamo_caja_ahorro',
+  // [CAH.1.4e] La caja de efectivo de la caja de ahorro, APARTE de Caja General (Edgar, 2026-12-28):
+  // se surte cobrando un cheque de la cuenta de la empresa sólo por préstamos autorizados, y lo que
+  // no se entregó regresa al banco; la caja cierra el día en cero. El préstamo en efectivo usa
+  // `prestamo_caja_ahorro` con la MISMA llave que la transferencia: un préstamo sale una sola vez.
+  'fondeo_caja_ahorro', 'devolucion_caja_ahorro',
+  // [CAH.1.1c] La liquidación de quien se da de baja (Edgar, 2026-12-29): su ahorro paga primero su
+  // préstamo y el resto se le transfiere desde la cuenta de la empresa; el fondo le debe ese importe.
+  'retiro_caja_ahorro',
+  // [CAH.1.5] El cierre del ciclo (Edgar, 2026-12-29): el rendimiento repartido a cada socio, el regreso
+  // del fondo a la cuenta de la empresa en una transferencia, y la entrega a cada socio.
+  'cierre_caja_ahorro', 'regreso_fondo_ahorro', 'entrega_cierre_ahorro',
 ] as const;
 export type EventoLibro = (typeof EVENTOS_LIBRO)[number];
 
@@ -225,6 +239,46 @@ export const CUENTA = {
     code: 'FONDO_CAJA_AHORRO', name: 'Fondo de la caja de ahorro', class: 'contrapartida', currency: 'MXN',
     tracks_pieces: false, allows_negative: true, holder_kind: 'concepto', holder_ref: 'CAJA_DE_AHORRO',
     witness: 'pasivo de caja de ahorro en ContPAQi (2140290000)',
+  }),
+  /**
+   * `[CAH.1.4c]` **Lo que el fondo de la caja de ahorro le debe a la empresa por los préstamos que
+   * ella adelantó.** Decisión de Edgar, 2026-12-28: el préstamo lo pone el fondo, pero la
+   * transferencia sale de la cuenta de la EMPRESA; cada entrega deja al fondo debiéndole ese importe
+   * hasta que se lo reembolse.
+   *
+   * Va aparte de `FONDO_CAJA_AHORRO`, que dice lo contrario (lo que la empresa le debe al fondo por
+   * lo que retuvo). Netearlas escondería cuánto adelantó la empresa. Mismo signo que una ruta que
+   * debe: positivo = el fondo debe. Nunca negativa: un reembolso de más no se esconde aquí.
+   *
+   * Su testigo es el estado de cuenta de la cuenta de la empresa desde la que se transfirió.
+   */
+  deudaDelFondoDeCajaAhorro: (): CuentaPropuesta => ({
+    code: 'FONDO_CAJA_AHORRO_DEBE', name: 'El fondo de la caja de ahorro le debe a la empresa', class: 'por_rendir', currency: 'MXN',
+    tracks_pieces: false, allows_negative: false, holder_kind: 'concepto', holder_ref: 'CAJA_DE_AHORRO_PRESTAMOS',
+    witness: 'estado de cuenta de la cuenta de la empresa (transferencia del préstamo)',
+  }),
+  /**
+   * `[CAH.1.5]` **Lo que el fondo regresó a la empresa para entregar en el cierre** (Edgar, 2026-12-29:
+   * el fondo regresa en UNA transferencia y Tesorería dispersa). El regreso la deja en negativo (la
+   * empresa tiene dinero del fondo) y cada entrega la sube. Al terminar el cierre queda en lo que la
+   * empresa había retenido y no le mandó: ese dinero ya salió hacia los socios de su propio banco.
+   *
+   * Su testigo es la entrada de la transferencia en el estado de cuenta de la empresa.
+   */
+  regresoDelFondoDeCajaAhorro: (): CuentaPropuesta => ({
+    code: 'FONDO_CAJA_AHORRO_REGRESO', name: 'El fondo de la caja de ahorro regresó para entregar', class: 'contrapartida', currency: 'MXN',
+    tracks_pieces: false, allows_negative: true, holder_kind: 'concepto', holder_ref: 'CAJA_DE_AHORRO_CIERRE',
+    witness: 'estado de cuenta de la cuenta de la empresa (transferencia de regreso del fondo)',
+  }),
+  /**
+   * `[CAH.1.4e]` **La caja de efectivo de la caja de ahorro.** Edgar, 2026-12-28: *«deben ser cajas
+   * diferentes»* — no es Caja General. La guarda Tesorería, se cuenta por pieza, no admite saldo
+   * negativo y cierra el día en cero, arqueada con un testigo de Servicios al Personal.
+   */
+  efectivoDeCajaAhorro: (): CuentaPropuesta => ({
+    code: 'CAJA_AHORRO_MXN', name: 'Caja de ahorro · efectivo', class: 'fisica', currency: 'MXN',
+    tracks_pieces: true, allows_negative: false, holder_kind: 'concepto', holder_ref: 'CAJA_DE_AHORRO',
+    witness: 'arqueo ciego con testigo de Servicios al Personal; cierra el día en cero',
   }),
   egreso: (concepto: string): CuentaPropuesta => ({
     code: `EGRESO:${parteDeCodigo(concepto)}`, name: `Egresos · ${concepto}`, class: 'contrapartida', currency: 'MXN',

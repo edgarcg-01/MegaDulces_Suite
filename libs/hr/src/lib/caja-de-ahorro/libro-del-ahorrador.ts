@@ -34,6 +34,14 @@ export interface PersonaDelLibro {
   ahorroEnAsientos: bigint;
   /** La suma de los asientos vivos de préstamo (`057`). */
   prestamoEnAsientos: bigint;
+  /** `[CAH.1.1c]` Lo que su liquidación de baja movió en su cuenta de ahorro (negativo: salió). */
+  ahorroEnBaja?: bigint;
+  /** `[CAH.1.1c]` Lo que su liquidación cobró de su ahorro para su préstamo. */
+  prestamoEnBaja?: bigint;
+  /** `[CAH.1.5]` Lo que el cierre del ciclo movió en su cuenta de ahorro: su parte (+) y lo que se le entregó o se cobró (−). */
+  ahorroEnCierre?: bigint;
+  /** `[CAH.1.5]` Lo que el cierre cobró de su ahorro y su parte para su préstamo. */
+  prestamoEnCierre?: bigint;
   /** Lo que el recibo descontó (056 + 057) en las semanas y conceptos que tienen asiento vivo. */
   enRecibo: bigint;
   semanas: number;
@@ -76,6 +84,8 @@ const pesos = (c: bigint): string => {
  *
  * @param fondoEnCuenta lo que dice `FONDO_CAJA_AHORRO` (negativo = lo que se le debe al fondo).
  * @param movimientosAjenosDelFondo cuántas líneas del fondo NO son una semana, un envío ni la reversa de uno.
+ * @param movidoEnCierre `[CAH.1.5]` lo que el reparto (−) y las entregas del cierre (+) movieron en el fondo.
+ * @param regresoDelFondo `[CAH.1.5]` el saldo de `FONDO_CAJA_AHORRO_REGRESO`.
  * @param enviadoAlFondo `[CAH.1.1b]` lo que los envíos vivos sacaron por el banco. ⭐ Sin contarlo, el
  *   primer envío volvería «no aplica» la suma cero: el fondo dejaría de ser el espejo de las
  *   personas justo cuando por fin se puede comparar contra el banco.
@@ -83,6 +93,9 @@ const pesos = (c: bigint): string => {
 export function cuadrarLibro(
   personas: readonly PersonaDelLibro[], fondoEnCuenta: bigint, movimientosAjenosDelFondo: number,
   enviadoAlFondo = 0n,
+  pagadoEnBajas = 0n,
+  movidoEnCierre = 0n,
+  regresoDelFondo = 0n,
 ): CuadreDelLibro {
   let ahorrado = 0n, abonado = 0n, difAsientos = 0n, difRecibo = 0n, enAsientos = 0n;
   let noCuadranAsientos = 0, noCuadranRecibo = 0;
@@ -90,12 +103,17 @@ export function cuadrarLibro(
   const cuadradas: PersonaCuadrada[] = personas.map((p) => {
     const cuenta = p.ahorroEnCuenta + p.prestamoEnCuenta;
     const asientos = p.ahorroEnAsientos + p.prestamoEnAsientos;
-    const conAsientos = p.ahorroEnCuenta === p.ahorroEnAsientos && p.prestamoEnCuenta === p.prestamoEnAsientos;
+    // La liquidación de baja también es un acto: la cuenta cuadra contra sus semanas MÁS su baja. El
+    // recibo, en cambio, sólo se compara contra las semanas, que es lo que él descontó.
+    // `[CAH.1.5]` El cierre del ciclo, igual: su parte, lo entregado y lo cobrado son actos.
+    const enBaja = (p.ahorroEnBaja ?? 0n) + (p.prestamoEnBaja ?? 0n) + (p.ahorroEnCierre ?? 0n) + (p.prestamoEnCierre ?? 0n);
+    const conAsientos = p.ahorroEnCuenta === p.ahorroEnAsientos + (p.ahorroEnBaja ?? 0n) + (p.ahorroEnCierre ?? 0n)
+      && p.prestamoEnCuenta === p.prestamoEnAsientos + (p.prestamoEnBaja ?? 0n) + (p.prestamoEnCierre ?? 0n);
     const diferenciaConRecibo = asientos - p.enRecibo;
     ahorrado += p.ahorroEnCuenta;
     abonado += p.prestamoEnCuenta;
-    enAsientos += asientos;
-    difAsientos += cuenta - asientos;
+    enAsientos += asientos + enBaja;
+    difAsientos += cuenta - asientos - enBaja;
     difRecibo += diferenciaConRecibo;
     if (!conAsientos) noCuadranAsientos += 1;
     if (diferenciaConRecibo !== 0n) noCuadranRecibo += 1;
@@ -121,7 +139,10 @@ export function cuadrarLibro(
     personas: cuadradas,
     ahorrado,
     abonadoAlPrestamo: abonado,
-    retenidoNoEnviado: -fondoEnCuenta,
+    // `[CAH.1.1c]` Lo pagado en bajas también movió el fondo; lo retenido sin enviar es sólo semanas − envíos.
+    // `[CAH.1.5]` Y el cierre: el reparto y lo entregado movieron el fondo, y lo que el fondo regresó a la
+    // empresa (`FONDO_CAJA_AHORRO_REGRESO`, negativo mientras no se entrega) también lo tiene ella.
+    retenidoNoEnviado: -(fondoEnCuenta - pagadoEnBajas - movidoEnCierre) - regresoDelFondo,
     enviadoAlFondo,
     controles: {
       cuentasContraAsientos: {

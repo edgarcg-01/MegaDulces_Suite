@@ -171,8 +171,11 @@ export function cotizar(
     terminos: readonly TerminoDePrestamo[];
     /** El sábado de la última semana de descuento del ciclo. */
     cierreDelCiclo: Fecha;
-    /** Lo que hay en el fondo para prestar hoy, en centavos. */
-    disponibleMinor: bigint;
+    /**
+     * Lo que hay en el fondo para prestar hoy, en centavos. `null` = este paso no lo revisa: al PEDIR
+     * todavía no sale dinero, y el fondo se revisa al AUTORIZAR, que es cuando se compromete (`[CAH.1.4p]`).
+     */
+    disponibleMinor: bigint | null;
   },
 ): ResultadoDelPrestamo<Cotizacion> {
   const { condicion, weeks, importeMinor, cobroChequeMinor, otorgadoEl, primerAbono } = solicitud;
@@ -192,22 +195,13 @@ export function cotizar(
   if (ultimoAbono > contexto.cierreDelCiclo) {
     return rechazo('pasa_del_cierre', `El último abono caería el ${ultimoAbono}, después del cierre del ciclo (${contexto.cierreDelCiclo}): en diciembre el fondo se reparte entero.`);
   }
-  if (importeMinor > contexto.disponibleMinor) {
+  if (contexto.disponibleMinor !== null && importeMinor > contexto.disponibleMinor) {
     return rechazo('sin_fondo', 'El fondo no tiene esa cantidad disponible para prestar.');
   }
 
   const interesMinor = porPpm(importeMinor, tasa.valor);
   const totalMinor = importeMinor + interesMinor + cobroChequeMinor;
-  const n = BigInt(weeks);
-  // Reparto exacto: todos llevan el cociente y los primeros `resto` llevan un centavo más. Así la
-  // suma es el total al centavo, dos abonos nunca difieren en más de un centavo y ninguno sale
-  // negativo (redondear cada uno hacia arriba y ajustar el último sí lo deja negativo con totales chicos).
-  const base = totalMinor / n;
-  const resto = Number(totalMinor - base * n);
-  const calendario: Abono[] = [];
-  for (let i = 1; i <= weeks; i++) {
-    calendario.push({ n: i, sabado: sumarSemanas(primerAbono, i - 1), importeMinor: base + (i <= resto ? 1n : 0n) });
-  }
+  const calendario = repartirAbonos(totalMinor, weeks, primerAbono);
 
   return {
     ok: true,
@@ -216,6 +210,26 @@ export function cotizar(
       totalMinor, calendario, ultimoAbono,
     },
   };
+}
+
+/**
+ * El calendario de abonos de un total. `[CAH.1.4d]` Sale de `cotizar` para que el préstamo ya
+ * guardado (total, plazo y primer abono fijados al pedir) rearme EXACTAMENTE el mismo calendario
+ * sin volver a cotizar: las tasas pudieron cambiar desde entonces.
+ *
+ * Reparto exacto: todos llevan el cociente y los primeros `resto` llevan un centavo más. Así la
+ * suma es el total al centavo, dos abonos nunca difieren en más de un centavo y ninguno sale
+ * negativo (redondear cada uno hacia arriba y ajustar el último sí lo deja negativo con totales chicos).
+ */
+export function repartirAbonos(totalMinor: bigint, weeks: number, primerAbono: Fecha): Abono[] {
+  const n = BigInt(weeks);
+  const base = totalMinor / n;
+  const resto = Number(totalMinor - base * n);
+  const calendario: Abono[] = [];
+  for (let i = 1; i <= weeks; i++) {
+    calendario.push({ n: i, sabado: sumarSemanas(primerAbono, i - 1), importeMinor: base + (i <= resto ? 1n : 0n) });
+  }
+  return calendario;
 }
 
 /** Un abono que el recibo cobró (`057`), con el sábado de su semana. */
@@ -242,7 +256,7 @@ export interface EstadoDelPrestamo {
 }
 
 /** Cómo va un préstamo a una fecha, contra lo que el recibo cobró de verdad. */
-export function estadoDelPrestamo(c: Cotizacion, cobrados: readonly AbonoCobrado[], al: Fecha): EstadoDelPrestamo {
+export function estadoDelPrestamo(c: Pick<Cotizacion, 'totalMinor' | 'calendario'>, cobrados: readonly AbonoCobrado[], al: Fecha): EstadoDelPrestamo {
   const abonadoMinor = cobrados.filter((a) => a.sabado <= al).reduce((s, a) => s + a.importeMinor, 0n);
   const esperadoMinor = c.calendario.filter((a) => a.sabado <= al).reduce((s, a) => s + a.importeMinor, 0n);
   const diferencia = c.totalMinor - abonadoMinor;

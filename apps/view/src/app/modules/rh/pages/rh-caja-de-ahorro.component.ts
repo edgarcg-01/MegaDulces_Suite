@@ -31,7 +31,7 @@ import {
 } from '../caja-de-ahorro-formato';
 import {
   envioDeLaFila, envioEnUnaFrase, esperaSuEnvio, porQueNoFirmoElEnvio, prestamoDeLaSemana,
-  puedeFirmarDeshacerEnvio, puedePedirDeshacerEnvio, salidaEnPalabras, salidaPropuesta,
+  puedeFirmarDeshacerEnvio, puedePedirDeshacerEnvio, salidaEnPalabras, salidaPropuesta, descuentoDeLaSemana,
 } from '../caja-de-ahorro-envio-formato';
 
 /**
@@ -270,6 +270,9 @@ import {
                 <p class="ca-r-frase">Buscando la salida en el banco…</p>
               } @else if (envioAbierto(); as e) {
                 <p class="ca-e-frase">{{ fraseDelEnvio(e) }}</p>
+                @if (descuento(e); as d) {
+                  <p class="ca-e-frase">{{ d }}</p>
+                }
                 @if (prestamo(e); as p) {
                   <p class="ca-r-nota">{{ p }}</p>
                 }
@@ -294,6 +297,13 @@ import {
                       }
                     </div>
                   }
+                }
+
+                @if (e.estado === 'se_descuenta_todo' && puedeAsentar) {
+                  <div class="ca-acciones">
+                    <button pButton type="button" [disabled]="enviando()" [loading]="enviando()"
+                            (click)="confirmarSinTransferencia(e)">Registrar sin transferencia</button>
+                  </div>
                 }
 
                 @if (e.envio; as env) {
@@ -645,7 +655,12 @@ export class RhCajaDeAhorroComponent {
     }
     const enLaVentana = new Set(this.semanas().map((s) => s.semana));
     const n = b.semanas.filter((e) => enLaVentana.has(e.semana) && esperaSuEnvio(e, b)).length;
-    return [{ label: 'Esperan su envío', value: n, format: 'number', sub: n === 1 ? 'semana registrada' : 'semanas registradas' }];
+    const cifras: MetricStripItem[] = [{ label: 'Esperan su envío', value: n, format: 'number', sub: n === 1 ? 'semana registrada' : 'semanas registradas' }];
+    // `[CAH.1.4f]` Lo que el fondo le debe a la empresa se descuenta de los envíos: sólo se dice si hay.
+    let deuda = 0n;
+    try { deuda = BigInt(b.deudaDelFondoMinor ?? '0'); } catch { /* ilegible: no se dice */ }
+    if (deuda > 0n) cifras.push({ label: 'El fondo le debe a la empresa', value: pesos(deuda.toString()), sub: 'por préstamos · se descuenta del envío' });
+    return cifras;
   }
 
   /** ⛔ Un vacío no se explica igual si el dato dejó de llegar que si nadie ahorró. */
@@ -667,6 +682,7 @@ export class RhCajaDeAhorroComponent {
     return s.asentados > 0 ? envioDeLaFila(this.enviosPorSemana().get(s.semana), this.envios()) : '—';
   }
   fraseDelEnvio(e: EnvioDeLaSemanaHttp): string { return envioEnUnaFrase(e, this.envios() as BandejaDeEnviosHttp); }
+  descuento(e: EnvioDeLaSemanaHttp): string | null { return descuentoDeLaSemana(e); }
   prestamo(e: EnvioDeLaSemanaHttp): string | null { return prestamoDeLaSemana(e); }
   salida(c: EnvioDeLaSemanaHttp['candidatos'][number]): string { return salidaEnPalabras(c); }
   dinero(c: string): string { return pesos(c); }
@@ -847,6 +863,9 @@ export class RhCajaDeAhorroComponent {
     this.confirmacion.confirm({
       header: 'Registrar envío',
       message: `La semana queda enviada al fondo con la salida del ${salidaEnPalabras(c)}. ` +
+        (BigInt(c.reembolsoMinor ?? '0') > 0n
+          ? `Los ${pesos(c.reembolsoMinor)} que no salieron del banco se descuentan de lo que el fondo le debe a la empresa. `
+          : '') +
         'Deshacerlo después pide dos firmas de dos personas distintas.',
       acceptLabel: 'Registrar',
       rejectLabel: 'Cancelar',
@@ -854,16 +873,36 @@ export class RhCajaDeAhorroComponent {
     });
   }
 
-  private registrarEnvio(semana: string, movimiento: string): void {
+  /**
+   * `[CAH.1.4f]` La deuda del fondo cubre todo el ahorro: la semana se registra sin salida del banco.
+   * Se confirma diciendo el importe, porque no hay un movimiento del banco que lo atestigüe.
+   */
+  confirmarSinTransferencia(e: EnvioDeLaSemanaHttp): void {
+    this.confirmacion.confirm({
+      header: 'Registrar sin transferencia',
+      message: `No sale nada del banco: los ${pesos(e.ahorroMinor)} de esta semana se descuentan de lo que el fondo le debe a la empresa. ` +
+        'Deshacerlo después pide dos firmas de dos personas distintas.',
+      acceptLabel: 'Registrar',
+      rejectLabel: 'Cancelar',
+      accept: () => this.registrarEnvio(e.semana, null),
+    });
+  }
+
+  /** `movimiento` nulo = sin transferencia (`[CAH.1.4f]`). */
+  private registrarEnvio(semana: string, movimiento: string | null): void {
     if (this.enviando()) return;             // el doble clic no repite
     this.enviando.set(true);
-    this.svc.registrarEnvio(semana, movimiento).subscribe({
+    const pedido = movimiento === null
+      ? this.svc.registrarEnvioSinTransferencia(semana)
+      : this.svc.registrarEnvio(semana, movimiento);
+    pedido.subscribe({
       next: (r) => {
         this.enviando.set(false);
         this.salidaElegida.set(null);
         this.avisos.add({
           severity: 'success', summary: 'Envío registrado',
-          detail: r.nuevo ? 'La semana ya está enviada al fondo.' : 'Ya estaba registrado con esa salida.',
+          detail: r.nuevo ? 'La semana ya está enviada al fondo.'
+            : movimiento === null ? 'Ya estaba registrada sin transferencia.' : 'Ya estaba registrado con esa salida.',
         });
         this.enviosRes.reload();
       },

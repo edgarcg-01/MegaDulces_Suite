@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, input, output, signal, viewChild } from '@angular/core';
 
 /**
  * `[MDT.3.4]` Firmar con el dedo (o el mouse). Entrega el trazo como PNG (`data:image/png;base64,…`) o
@@ -11,7 +11,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, output, signal, viewChi
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ft">
-      <canvas #lienzo class="ft-lienzo" role="img" aria-label="Recuadro para firmar con el dedo"
+      <canvas #lienzo class="ft-lienzo" role="img" [attr.aria-label]="etiqueta()"
               (pointerdown)="empezar($event)" (pointermove)="mover($event)" (pointerup)="terminar()" (pointerleave)="terminar()"></canvas>
       <div class="ft-pie">
         <span class="ft-pista">{{ vacio() ? 'Firma dentro del recuadro' : 'Listo' }}</span>
@@ -34,6 +34,8 @@ import { ChangeDetectionStrategy, Component, ElementRef, output, signal, viewChi
 })
 export class FirmaTrazoComponent {
   readonly cambio = output<string | null>();
+  /** `[CAH.1.4e]` De quién es la firma, para el lector de pantalla cuando hay dos en la misma ventana. */
+  readonly etiqueta = input('Recuadro para firmar con el dedo');
   readonly vacio = signal(true);
   private readonly lienzo = viewChild.required<ElementRef<HTMLCanvasElement>>('lienzo');
   private ctx: CanvasRenderingContext2D | null = null;

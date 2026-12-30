@@ -204,7 +204,16 @@ const SOLO_LEE_EL_SERVICIO = ['finance.bank_accounts', 'finance.bank_movements',
  * la vista se crea sólo si ya existen las tablas de nómina, que no vienen de ninguna migración (ver
  * `ODS_DE_NOMINA`). Sin esto, registrar y deshacer la semana nunca corrieron contra una base.
  */
-const CAJA_DE_AHORRO = ['20261210141228_nomina_detalle_por_concepto_ods.js', '20261214122725_cah10_padron_de_ahorradores.js'];
+// `[CAH.1.4p]` Y las reglas del préstamo (cah04) y el préstamo mismo (cah17), que pedir lee y escribe.
+// `[CAH.1.1c]` Y la baja del socio (cah18): el cobro de préstamos lee `hr.savings_withdrawals` para la compensación.
+// `[CAH.1.5]` Y el cierre del ciclo (cah19): el libro y el cobro de préstamos leen lo entregado en un cierre.
+// `[CAH.1.6]` Y la liga del estado de cuenta del ahorrador (cah20).
+// `[CAH.1.7]` Y la baja y el cierre en efectivo (cah21).
+// `[CAH.1.8]` Y la liga con el banco de la baja y del cierre (cah22).
+const CAJA_DE_AHORRO = ['20261210141228_nomina_detalle_por_concepto_ods.js', '20261211085313_cah04_reglas_caja_de_ahorro.js',
+  '20261214122725_cah10_padron_de_ahorradores.js', '20261226153509_cah17_prestamo.js', '20261229140000_cah18_baja_del_socio.js',
+  '20261229180000_cah19_cierre_de_ciclo.js', '20261229200000_cah20_liga_del_estado_de_cuenta.js',
+  '20261229220000_cah21_efectivo_de_baja_y_cierre.js', '20261230100000_cah22_liga_de_baja_y_cierre_al_banco.js'];
 /**
  * `[CAH.2.2]` Las tablas de nómina de ContPAQi y la vista del padrón de nómina NO las crea ninguna
  * migración del repo: las pone el sincronizador. Acá se levantan vacías con SÓLO las columnas que leen

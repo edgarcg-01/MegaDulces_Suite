@@ -912,6 +912,13 @@ export class LayoutComponent implements OnInit, OnDestroy {
         // entrada vive en RH; las dos filtran por `HR_CAJA_AHORRO_VER`.
         { label: 'Caja de ahorro', icon: 'pi pi-percentage', route: '/rh/caja-de-ahorro', permission: Permission.HR_CAJA_AHORRO_VER },
         { label: 'Socios de caja de ahorro', icon: 'pi pi-users', route: '/rh/caja-de-ahorro/socios', permission: Permission.HR_CAJA_AHORRO_VER },
+        { label: 'Reglas del préstamo', icon: 'pi pi-sliders-h', route: '/rh/caja-de-ahorro/reglas', permission: Permission.HR_CAJA_AHORRO_VER },
+        { label: 'Pedir préstamo', icon: 'pi pi-wallet', route: '/rh/caja-de-ahorro/prestamos/pedir', permission: Permission.HR_CAJA_AHORRO_PRESTAMO_PEDIR },
+        { label: 'Préstamos por autorizar', icon: 'pi pi-check-square', route: '/rh/caja-de-ahorro/prestamos/autorizar', permission: Permission.HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR },
+        { label: 'Entregar préstamos', icon: 'pi pi-send', route: '/rh/caja-de-ahorro/prestamos/entregar', permission: Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR },
+        { label: 'Cobro de préstamos', icon: 'pi pi-calendar-clock', route: '/rh/caja-de-ahorro/prestamos/cobro', permission: Permission.HR_CAJA_AHORRO_PRESTAMO_COBRAR },
+        { label: 'Bajas por entregar', icon: 'pi pi-sign-out', route: '/rh/caja-de-ahorro/bajas', permission: Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR },
+        { label: 'Cierre del ciclo', icon: 'pi pi-flag', route: '/rh/caja-de-ahorro/cierre', anyOf: [Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR, Permission.HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR] },
       ],
     },
     {
@@ -1037,6 +1044,13 @@ export class LayoutComponent implements OnInit, OnDestroy {
       items: [
         { label: 'Caja de ahorro', icon: 'pi pi-percentage', route: '/rh/caja-de-ahorro', permission: Permission.HR_CAJA_AHORRO_VER },
         { label: 'Socios de caja de ahorro', icon: 'pi pi-users', route: '/rh/caja-de-ahorro/socios', permission: Permission.HR_CAJA_AHORRO_VER },
+        { label: 'Reglas del préstamo', icon: 'pi pi-sliders-h', route: '/rh/caja-de-ahorro/reglas', permission: Permission.HR_CAJA_AHORRO_VER },
+        { label: 'Pedir préstamo', icon: 'pi pi-wallet', route: '/rh/caja-de-ahorro/prestamos/pedir', permission: Permission.HR_CAJA_AHORRO_PRESTAMO_PEDIR },
+        { label: 'Préstamos por autorizar', icon: 'pi pi-check-square', route: '/rh/caja-de-ahorro/prestamos/autorizar', permission: Permission.HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR },
+        { label: 'Entregar préstamos', icon: 'pi pi-send', route: '/rh/caja-de-ahorro/prestamos/entregar', permission: Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR },
+        { label: 'Cobro de préstamos', icon: 'pi pi-calendar-clock', route: '/rh/caja-de-ahorro/prestamos/cobro', permission: Permission.HR_CAJA_AHORRO_PRESTAMO_COBRAR },
+        { label: 'Bajas por entregar', icon: 'pi pi-sign-out', route: '/rh/caja-de-ahorro/bajas', permission: Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR },
+        { label: 'Cierre del ciclo', icon: 'pi pi-flag', route: '/rh/caja-de-ahorro/cierre', anyOf: [Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR, Permission.HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR] },
       ],
     },
     {
