@@ -10,6 +10,12 @@
 
 ## [Unreleased]
 
+### Fixed — Almacén › Movimientos, Cuadre e Incidencias: un traspaso ya no se da por recibido con la recepción de otra sucursal (MX.2.10 · 2026-12-30)
+- Dos sucursales pueden mandar al mismo destino con el mismo folio. La Suite cerraba los dos embarques con una sola recepción; ahora cada recepción cierra sólo el de la sucursal que la envió.
+- Un embarque que sigue en camino vuelve a salir como pendiente, también en el Cuadre, donde no aparecía.
+- Una recepción capturada dos veces, una de ellas con otra sucursal de origen, ahora sale «sin origen» para que se revise.
+- Sin migración.
+
 ### Added — Compras › Reclamos de recepción: lo que no cuadra al recibir llega a Compras (PQ.112.19 · 2026-12-29)
 - Al cerrar la recepción de una compra, cada producto que faltó o llegó de más entra a «Reclamos de recepción» y a Compras le llega un aviso en la campana. Quien recibe no se detiene.
 - Compras decide ahí: nota de crédito, devolución, llega después, nos lo quedamos o el vale está mal. Una decisión se puede cambiar mientras el reclamo siga abierto, y todas quedan guardadas con quién y cuándo.
