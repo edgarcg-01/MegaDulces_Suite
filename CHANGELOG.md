@@ -10,6 +10,11 @@
 
 ## [Unreleased]
 
+### Fixed — Kepler: lo que la Suite escriba en enero de 2027 se suma en 2027 (PGP.267 · 2026-12-30)
+- Pagos, gastos, notas, traspasos, cobros, facturas no fiscales y tickets de preventa sumaban siempre en los acumulados de 2026. Ahora usan los del año de cada documento.
+- Mientras Kepler no abra el año nuevo o falte el permiso, la Suite no escribe y dice por qué. Casi todo se reintenta solo; un pago a proveedor hay que volver a mandarlo.
+- Sin migración. Pide un permiso nuevo en cada Kepler, después de publicar esta versión.
+
 ### Fixed — Calendario de pagos: la lista vuelve a abrir rápido (PGP.266 · 2026-12-29)
 - Desde que el Calendario dejó de ofrecer lo que Caja General ya pagó en efectivo, la lista de facturas tardaba unos 10 segundos en abrir y en cada búsqueda. Se corrigió la consulta; las facturas y los importes son los mismos.
 ### Fixed — Costos y precios: lo que encontró el ensayo del precio por volumen (CPK.1.7.7 · 2026-12-29)

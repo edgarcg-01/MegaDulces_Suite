@@ -1000,7 +1000,8 @@ SELECT c6 FROM md.kdm1
 por año y el código nombra la de 2026 (`md.kdc126`, en `factura-no-fiscal.escritor.ts` y en los permisos). Una póliza de enero
 entraría en `kdc22701` y sumaría en el acumulado de **2026**, sin error. Volver a correr los permisos no lo arregla. Afecta también a
 lo que ya está encendido (la 01 y Cortes). Falta saber el nombre de la tabla de 2027 y si Kepler ya la creó; va como item propio,
-**antes del 31 de diciembre**, o se apagan esos interruptores al cerrar el año.
+**antes del 31 de diciembre**, o se apagan esos interruptores al cerrar el año. **→ Es `[PGP.267]` (2026-12-30):** la tabla es `kdc127`,
+Kepler todavía no la crea, y el orden es código en prod primero y permisos después.
 
 **Pruebas.** 27 nuevas (compuerta, cuenta e integración con la 01, la 05 y la 07 contra Postgres local); tres mutantes en rojo (caja fija,
 la 05 con la cuenta de la 01, apagada que deja pasar). La integración de la 01 que ya existía: 8 de 8, en una copia temporal que reusa el

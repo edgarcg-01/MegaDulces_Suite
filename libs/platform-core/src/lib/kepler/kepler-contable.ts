@@ -1,3 +1,5 @@
+import type { PoolClient } from 'pg';
+
 /**
  * **La contabilidad interna de Kepler, en un solo lugar.** Kepler asienta cada documento en una póliza del mes
  * (`kdc2AAMM`) y suma esos asientos a dos acumulados: el de la cuenta (`kdc126`) y el del acreedor (`kdxg`). No
@@ -41,6 +43,60 @@ export function tablaPolizaDelMes(fecha: string): string | null {
   const m = /^(\d{2})(\d{2})-(\d{2})-\d{2}$/.exec(fecha ?? '');
   if (!m || Number(m[3]) < 1 || Number(m[3]) > 12) return null;
   return `kdc2${m[2]}${m[3]}`;
+}
+
+/** El año (`AA`) de una tabla de pólizas `kdc2AAMM`. Lanza si no lo es: ese texto termina dentro de un SQL. */
+const anioDe = (tablaPoliza: string): string => {
+  const m = /^kdc2(\d{2})(?:0[1-9]|1[0-2])$/.exec(tablaPoliza ?? '');
+  if (!m) throw new Error(`Tabla de pólizas inválida: ${tablaPoliza}`);
+  return m[1];
+};
+
+/**
+ * `[PGP.267]` Los acumulados también cambian de tabla, **una por AÑO**: `kdc1AA` por cuenta y `kdcnAA` por centro de costo.
+ * Aquí se les dice `kdc126` y `kdcn26` porque se midieron en 2026, pero un escritor NUNCA escribe ese nombre: lo saca de la
+ * tabla de SU póliza (`kdc22701` → `kdc127`, `kdcn27`), y así póliza y acumulado no pueden quedar en años distintos. Con el
+ * nombre fijo, una póliza de enero de 2027 sumaba en el acumulado de 2026, sin error. Lo frena `check-tabla-del-anio.js`.
+ */
+export function tablaCuentasDe(tablaPoliza: string): string {
+  return `kdc1${anioDe(tablaPoliza)}`;
+}
+
+/** El ejercido por centro de costo del año de esa póliza: `kdc22701` → `kdcn27`. Ver `tablaCuentasDe`. */
+export function tablaCentrosDe(tablaPoliza: string): string {
+  return `kdcn${anioDe(tablaPoliza)}`;
+}
+
+/**
+ * `[PGP.267]` **¿Kepler ya abrió el periodo de esta póliza, y la Suite puede escribir en él?** `null` = sí; si no, el
+ * motivo en llano, para rechazar ANTES de tocar nada.
+ *
+ * Kepler estrena tablas con el calendario: la póliza cada mes (`kdc2AAMM`) y los acumulados cada año (`kdc1AA`, `kdcnAA`).
+ * Medido en los Kepler vivos el 2026-12-30 (sólo lectura, 8 de 9; la 04 no respondió): ninguna de las de 2027 existía, y
+ * `kepler_push` no recibe permisos por omisión en las tablas nuevas. O sea que cada año nuevo pasa por dos estados, «no
+ * existe» y «existe sin permiso», y en los dos la Suite tiene que negarse con un motivo que se entienda.
+ *
+ * Los permisos se preguntan uno por uno: `has_table_privilege(t, 'SELECT, UPDATE')` contesta que sí con cualquiera de los dos.
+ */
+export async function periodoSinAbrir(
+  c: Pick<PoolClient, 'query'>, sucursal: string, tablaPoliza: string, o: { centros?: boolean } = {},
+): Promise<string | null> {
+  const pide: [string, string][] = [
+    [tablaPoliza, 'SELECT'], [tablaPoliza, 'INSERT'],
+    [tablaCuentasDe(tablaPoliza), 'SELECT'], [tablaCuentasDe(tablaPoliza), 'UPDATE'],
+  ];
+  if (o.centros) for (const acto of ['SELECT', 'INSERT', 'UPDATE']) pide.push([tablaCentrosDe(tablaPoliza), acto]);
+  const r = (await c.query(
+    `SELECT t.tabla, t.acto, to_regclass('md.' || t.tabla) IS NOT NULL AS existe,
+            coalesce(has_table_privilege(to_regclass('md.' || t.tabla)::oid, t.acto), false) AS puede
+       FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS t(tabla, acto, n) ORDER BY t.n`,
+    [pide.map((p) => p[0]), pide.map((p) => p[1])])).rows as { tabla: string; acto: string; existe: boolean; puede: boolean }[];
+  if (r.length !== pide.length) return `No se pudo comprobar el periodo de Kepler (${sucursal}) para ${tablaPoliza}: no se escribe`;
+  const faltan = [...new Set(r.filter((x) => !x.existe).map((x) => x.tabla))];
+  if (faltan.length) return `Kepler (${sucursal}) todavía no abre el periodo de esta póliza: no existe ${faltan.join(' ni ')}`;
+  const sin = r.filter((x) => !x.puede).map((x) => `${x.acto} ${x.tabla}`);
+  if (sin.length) return `La Suite no tiene permiso en el periodo nuevo de Kepler (${sucursal}): falta ${sin.join(', ')}`;
+  return null;
 }
 
 /** Lo que una póliza suma a cada cuenta: cargos y abonos, a centavos. */

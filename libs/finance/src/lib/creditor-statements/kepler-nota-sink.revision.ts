@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 
+import { tablaCuentasDe } from '../shared/kepler-contable';
 import { FORMA_NOTA, POLIZA_FORMA_A, TIPO_NOTA } from './nota-kepler.armador';
 import type { EscrituraNotaKepler } from './kepler-nota-sink.adapter';
 
@@ -89,7 +90,7 @@ export async function revisarEscrituraNota(c: PoolClient, w: EscrituraNotaKepler
 
   // ── Los acumulados que se van a tocar ────────────────────────────────────────────────────────────────────────────
   for (const m of plan.acumulados.cuentas) {
-    const n = Number((await c.query(`SELECT count(*)::int n FROM md.kdc126 WHERE btrim(c1) = $1`, [m.cuenta])).rows[0].n);
+    const n = Number((await c.query(`SELECT count(*)::int n FROM md.${tablaCuentasDe(w.tablaPoliza)} WHERE btrim(c1) = $1`, [m.cuenta])).rows[0].n);
     if (n !== 1) no.push(`kdc126: la cuenta ${m.cuenta} trae ${n} filas`);
   }
   const xg = Number((await c.query(`SELECT count(*)::int n FROM md.kdxg WHERE btrim(c1) = 'PESOS' AND btrim(c2) = $1 AND btrim(c3) = $2`,
@@ -107,13 +108,14 @@ export async function revisarEscrituraNota(c: PoolClient, w: EscrituraNotaKepler
   // ── Los permisos que pide escribir de verdad (sin usarlos) ───────────────────────────────────────────────────────
   const permisos: Record<string, boolean> = {};
   const t = `md.${w.tablaPoliza}`;
+  const tc = `md.${tablaCuentasDe(w.tablaPoliza)}`;
   for (const [expr, que] of [
     [`has_table_privilege(current_user, 'md.kdm1', 'INSERT') AND has_table_privilege(current_user, 'md.kdm1', 'SELECT')`, 'SELECT, INSERT md.kdm1'],
     [`has_table_privilege(current_user, 'md.kdm5', 'INSERT')`, 'INSERT md.kdm5'],
     [`has_table_privilege(current_user, 'md.kdxe', 'INSERT') AND has_column_privilege(current_user, 'md.kdxe', 'c20', 'UPDATE')`, 'INSERT, UPDATE (c20) md.kdxe'],
     [`has_table_privilege(current_user, 'md.kdxf', 'INSERT')`, 'INSERT md.kdxf'],
     [`has_table_privilege(current_user, '${t}', 'INSERT') AND has_table_privilege(current_user, '${t}', 'SELECT')`, `SELECT, INSERT ${t}`],
-    [`has_table_privilege(current_user, 'md.kdc126', 'UPDATE') AND has_table_privilege(current_user, 'md.kdc126', 'SELECT')`, 'SELECT, UPDATE md.kdc126'],
+    [`has_table_privilege(current_user, '${tc}', 'UPDATE') AND has_table_privilege(current_user, '${tc}', 'SELECT')`, `SELECT, UPDATE ${tc}`],
     [`has_table_privilege(current_user, 'md.kdxg', 'UPDATE') AND has_table_privilege(current_user, 'md.kdxg', 'INSERT') AND has_table_privilege(current_user, 'md.kdxg', 'SELECT')`, 'SELECT, INSERT, UPDATE md.kdxg'],
     [`has_column_privilege(current_user, 'md.sqliov', 'c4', 'UPDATE')`, 'UPDATE (c4) md.sqliov'],
     [`has_table_privilege(current_user, 'md.kdxd', 'SELECT')`, 'SELECT md.kdxd'],

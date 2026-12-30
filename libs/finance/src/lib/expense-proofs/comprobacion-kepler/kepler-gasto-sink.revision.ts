@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 
 import { COLUMNAS_DEL_GASTO, polizaCuadra } from '../../shared/gasto-kepler.armador';
-import { columnaCargoKdxg, columnaCargoSinIvaKdxg } from '@megadulces/platform-core';
+import { columnaCargoKdxg, columnaCargoSinIvaKdxg, tablaCentrosDe, tablaCuentasDe } from '@megadulces/platform-core';
 
 import { sumarAcumuladoAcreedor } from '../../shared/kepler-filas';
 import { movimientoDelAcreedor, type EscrituraGastoKepler } from './kepler-gasto-sink.adapter';
@@ -88,12 +88,12 @@ export async function revisarEscrituraGasto(c: PoolClient, w: EscrituraGastoKepl
     [w.sucursal, w.solicitud, plan.total])).rows[0].n);
   if (s !== 1) no.push(`la solicitud ${w.solicitud} ya no está en A con todo su saldo (${s} filas)`);
   for (const m of plan.acumulados.kdc126) {
-    const n = Number((await c.query(`SELECT count(*)::int n FROM md.kdc126 WHERE btrim(c1) = $1`, [m.cuenta])).rows[0].n);
+    const n = Number((await c.query(`SELECT count(*)::int n FROM md.${tablaCuentasDe(w.tablaPoliza)} WHERE btrim(c1) = $1`, [m.cuenta])).rows[0].n);
     if (n !== 1) no.push(`kdc126: la cuenta ${m.cuenta} trae ${n} filas`);
   }
   const nuevas: string[] = [];
   for (const m of plan.acumulados.kdcn26) {
-    const n = Number((await c.query(`SELECT count(*)::int n FROM md.kdcn26 WHERE btrim(c1) = $1 AND btrim(c2) = $2 AND btrim(c3) = $3 AND btrim(c4) = $4`,
+    const n = Number((await c.query(`SELECT count(*)::int n FROM md.${tablaCentrosDe(w.tablaPoliza)} WHERE btrim(c1) = $1 AND btrim(c2) = $2 AND btrim(c3) = $3 AND btrim(c4) = $4`,
       [m.concepto, m.departamento, m.proyecto, m.periodo])).rows[0].n);
     if (n > 1) no.push(`kdcn26: la celda ${m.concepto}/${m.departamento}/${m.proyecto}/${m.periodo} trae ${n} filas`);
     if (n === 0) nuevas.push(`${m.concepto}/${m.departamento}/${m.proyecto}`);
@@ -143,14 +143,16 @@ export async function revisarEscrituraGasto(c: PoolClient, w: EscrituraGastoKepl
   // ── Los permisos que pide escribir de verdad (sin usarlos) ───────────────────────────────────────────────────────
   const permisos: Record<string, boolean> = {};
   const t = `md.${w.tablaPoliza}`;
+  const tc = `md.${tablaCuentasDe(w.tablaPoliza)}`;
+  const tn = `md.${tablaCentrosDe(w.tablaPoliza)}`;
   for (const [expr, que] of [
     [`has_table_privilege(current_user, 'md.kdm1', 'INSERT')`, 'INSERT md.kdm1'],
     [`has_column_privilege(current_user, 'md.kdm1', 'c42', 'UPDATE') AND has_column_privilege(current_user, 'md.kdm1', 'c43', 'UPDATE')`, 'UPDATE (c42, c43) md.kdm1'],
     [`has_table_privilege(current_user, 'md.kdm6', 'INSERT') AND has_table_privilege(current_user, 'md.kdm6', 'SELECT')`, 'SELECT, INSERT md.kdm6'],
     [`has_table_privilege(current_user, 'md.kdxe', 'INSERT')`, 'INSERT md.kdxe'],
     [`has_table_privilege(current_user, '${t}', 'INSERT') AND has_table_privilege(current_user, '${t}', 'SELECT')`, `SELECT, INSERT ${t}`],
-    [`has_table_privilege(current_user, 'md.kdc126', 'UPDATE') AND has_table_privilege(current_user, 'md.kdc126', 'SELECT')`, 'SELECT, UPDATE md.kdc126'],
-    [`has_table_privilege(current_user, 'md.kdcn26', 'UPDATE') AND has_table_privilege(current_user, 'md.kdcn26', 'INSERT') AND has_table_privilege(current_user, 'md.kdcn26', 'SELECT')`, 'SELECT, INSERT, UPDATE md.kdcn26'],
+    [`has_table_privilege(current_user, '${tc}', 'UPDATE') AND has_table_privilege(current_user, '${tc}', 'SELECT')`, `SELECT, UPDATE ${tc}`],
+    [`has_table_privilege(current_user, '${tn}', 'UPDATE') AND has_table_privilege(current_user, '${tn}', 'INSERT') AND has_table_privilege(current_user, '${tn}', 'SELECT')`, `SELECT, INSERT, UPDATE ${tn}`],
     // `[PGP.172]` INSERT además de UPDATE: la fila del acreedor nace aquí cuando es su primer movimiento.
     [`has_table_privilege(current_user, 'md.kdxg', 'UPDATE') AND has_table_privilege(current_user, 'md.kdxg', 'INSERT') AND has_table_privilege(current_user, 'md.kdxg', 'SELECT')`, 'SELECT, INSERT, UPDATE md.kdxg'],
     [`has_column_privilege(current_user, 'md.sqliov', 'c4', 'UPDATE')`, 'UPDATE (c4) md.sqliov'],

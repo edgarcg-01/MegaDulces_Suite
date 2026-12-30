@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import {
   CAPTURISTA_SUITE, columnaCargoKdxg, columnaCargoSinIvaKdxg, columnasKdc126, movimientosKdc126, movimientosKdcn26,
+  tablaCentrosDe, tablaCuentasDe,
 } from '@megadulces/platform-core';
 
 import { polizaLeida, textoBajaPoliza, type PlanCancelacionGasto } from './gasto-kepler.cancelacion';
@@ -53,13 +54,13 @@ export async function fotoDeAcumulados(c: PoolClient, w: EscrituraCancelacionGas
   const kdc126: FotoDeAcumulados['kdc126'] = {};
   for (const x of m.kdc126) {
     const r = (await c.query(
-      `SELECT ${k.cargo[0]}::text a, ${k.cargo[1]}::text b, ${k.abono[0]}::text c, ${k.abono[1]}::text d FROM md.kdc126 WHERE btrim(c1) = $1`, [x.cuenta])).rows;
+      `SELECT ${k.cargo[0]}::text a, ${k.cargo[1]}::text b, ${k.abono[0]}::text c, ${k.abono[1]}::text d FROM md.${tablaCuentasDe(p.tablaPoliza)} WHERE btrim(c1) = $1`, [x.cuenta])).rows;
     kdc126[x.cuenta] = r.length === 1 ? [cent(r[0].a), cent(r[0].b), cent(r[0].c), cent(r[0].d)] : null;
   }
   const kdcn26: FotoDeAcumulados['kdcn26'] = {};
   for (const x of m.kdcn26) {
     const r = (await c.query(
-      `SELECT c7::text c7 FROM md.kdcn26 WHERE btrim(c1) = $1 AND btrim(c2) = $2 AND btrim(c3) = $3 AND btrim(c4) = $4`,
+      `SELECT c7::text c7 FROM md.${tablaCentrosDe(p.tablaPoliza)} WHERE btrim(c1) = $1 AND btrim(c2) = $2 AND btrim(c3) = $3 AND btrim(c4) = $4`,
       [x.concepto, x.departamento, x.proyecto, x.periodo])).rows;
     kdcn26[llaveCelda(x)] = r.length === 1 ? cent(r[0].c7) : null;
   }
@@ -137,7 +138,7 @@ export async function revisarCancelacionGasto(
   for (const x of m.kdc126) {
     const a = antes.kdc126[x.cuenta];
     const r = (await c.query(
-      `SELECT ${k.cargo[0]}::text a, ${k.cargo[1]}::text b, ${k.abono[0]}::text c, ${k.abono[1]}::text d FROM md.kdc126 WHERE btrim(c1) = $1`, [x.cuenta])).rows;
+      `SELECT ${k.cargo[0]}::text a, ${k.cargo[1]}::text b, ${k.abono[0]}::text c, ${k.abono[1]}::text d FROM md.${tablaCuentasDe(p.tablaPoliza)} WHERE btrim(c1) = $1`, [x.cuenta])).rows;
     if (!a || r.length !== 1) { no.push(`kdc126 ${x.cuenta}: sin una sola fila`); continue; }
     const despues = [cent(r[0].a), cent(r[0].b), cent(r[0].c), cent(r[0].d)];
     const esperado = [a[0] - cent(x.cargo), a[1] - cent(x.cargo), a[2] - cent(x.abono), a[3] - cent(x.abono)];
@@ -147,7 +148,7 @@ export async function revisarCancelacionGasto(
   for (const x of m.kdcn26) {
     const a = antes.kdcn26[llaveCelda(x)];
     const r = (await c.query(
-      `SELECT c7::text c7 FROM md.kdcn26 WHERE btrim(c1) = $1 AND btrim(c2) = $2 AND btrim(c3) = $3 AND btrim(c4) = $4`,
+      `SELECT c7::text c7 FROM md.${tablaCentrosDe(p.tablaPoliza)} WHERE btrim(c1) = $1 AND btrim(c2) = $2 AND btrim(c3) = $3 AND btrim(c4) = $4`,
       [x.concepto, x.departamento, x.proyecto, x.periodo])).rows;
     if (a === null || a === undefined || r.length !== 1) { no.push(`kdcn26 ${llaveCelda(x)}: sin una sola celda`); continue; }
     if (cent(r[0].c7) !== a - cent(x.importe)) no.push(`kdcn26 ${llaveCelda(x)}: quedó ${cent(r[0].c7)}, se esperaba ${a - cent(x.importe)} (en centavos)`);

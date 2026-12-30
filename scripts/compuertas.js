@@ -109,6 +109,9 @@ const COMPUERTAS = [
   // `analytics.kepler_kdm5_vigente`; esta compuerta impide leer kdm5 crudo. Estatica, sin DB, ~0.3 s.
   // El catalogo (lo que una vista recreada desde pg_get_viewdef no deja en el repo) lo mira `check:kdm5-vigente:db`.
   { nombre: 'kdm5-vigente', script: 'check-kdm5-vigente.js', que: 'nadie suma kepler_ods.kdm5 crudo: las aplicaciones se leen vigentes (sin cancelados)', push: true, ms: 300 },
+  // `[PGP.267]` Los escritores de Kepler llevaban `kdc126` y `kdcn26` fijos: el 1 de enero de 2027 habrían sumado en 2026, sin
+  // error. Estática, ~0.5 s, sin lista de excepciones.
+  { nombre: 'tabla-del-anio', script: 'check-tabla-del-anio.js', que: 'ningún escritor de Kepler lleva escrito el año de una tabla (kdc126, kdcn26): sale de su póliza', push: true, ms: 500 },
   // `[PURGA.6]` El repo es PÚBLICO y su historial guardaba volcados de prod, un estado de cuenta y un .env real
   // (2026-10-27). Frena capturas/descargas en la raíz, volcados, cachés y .env reales. Estática, ~0.1 s.
   { nombre: 'basura', script: 'check-basura.js', que: 'ningún archivo basura versionado (volcados, .env real, cachés, capturas en la raíz)', push: true, ms: 100 },

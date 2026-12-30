@@ -510,7 +510,7 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
       const prep = await prepararFacturaNoFiscal(c, {
         sucursal: e.sucursal, caja: e.caja, ticket: fT.valor.folio, plan: pf.plan, fuente: { en: 'temporal', cabecera: '_th', renglones: '_tl' },
       });
-      if (!prep.ok) return await this.deshacer(c, rechazo(prep.motivo));
+      if (!prep.ok) return await this.deshacer(c, prep.apagado ? { estado: 'apagado', motivo: prep.motivo } : rechazo(prep.motivo));
 
       guardando = true;
       await this.confirmar(c, {

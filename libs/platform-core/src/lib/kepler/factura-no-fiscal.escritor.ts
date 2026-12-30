@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 
 import type { PlanFacturaNoFiscal } from './factura-no-fiscal.armador';
-import { columnasKdc126 } from './kepler-contable';
+import { columnasKdc126, periodoSinAbrir, tablaCuentasDe } from './kepler-contable';
 import { clonarFila } from './kepler-filas';
 
 /**
@@ -42,7 +42,7 @@ export interface TicketDeLaFactura {
   plan: PlanFacturaNoFiscal;
 }
 
-export type ResultadoPreparar = { ok: true; poliza: number } | { ok: false; motivo: string };
+export type ResultadoPreparar = { ok: true; poliza: number } | { ok: false; motivo: string; /** `[PGP.267]` Kepler no ha abierto el periodo: quien llama contesta `apagado`, que se reintenta. */ apagado?: true };
 
 /** Paso 1: la factura, sus renglones y la póliza en `_h`, `_l` y `_p`. Devuelve el número de póliza (`MAX+1` del mes y tipo). */
 export async function prepararFacturaNoFiscal(c: PoolClient, t: TicketDeLaFactura & { fuente: FuenteTicket }): Promise<ResultadoPreparar> {
@@ -71,8 +71,8 @@ export async function prepararFacturaNoFiscal(c: PoolClient, t: TicketDeLaFactur
   // La póliza: número MAX+1 del mes y tipo; la fila base, un renglón de póliza U de ese mes.
   const tabla = plan.tablaPoliza;
   if (!TABLA_POLIZA.test(tabla)) return { ok: false, motivo: `Tabla de pólizas inválida: ${tabla}` };
-  const existe = (await c.query('SELECT to_regclass($1) IS NOT NULL AS ok', [`md.${tabla}`])).rows[0].ok;
-  if (!existe) return { ok: false, motivo: `Kepler (${t.sucursal}) no tiene la tabla de pólizas del mes (${tabla})` };
+  const sinAbrir = await periodoSinAbrir(c, t.sucursal, tabla);
+  if (sinAbrir) return { ok: false, motivo: sinAbrir, apagado: true };
   await c.query(
     `CREATE TEMP TABLE _p0 ON COMMIT DROP AS SELECT * FROM md.${tabla}
       WHERE c8 = 'D' AND btrim(c15) = 'U' AND btrim(c16) = 'D' ORDER BY (btrim(c17::text) = '12') DESC LIMIT 1`);
@@ -117,12 +117,13 @@ export async function escribirFacturaNoFiscal(c: PoolClient, w: TicketDeLaFactur
     [w.poliza, w.folio])).rows[0].n;
   if (ajenas) throw new Error(`Otro documento tomó la póliza ${w.poliza} en ${plan.tablaPoliza}`);
 
+  const tablaCuentas = tablaCuentasDe(plan.tablaPoliza);
   const k = columnasKdc126(Number(String(plan.poliza.fecha).slice(5, 7)));
   for (const m of plan.kdc126) {
     const r = await c.query(
-      `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
+      `UPDATE md.${tablaCuentas} SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
                             ${k.abono[0]} = ${k.abono[0]} + $2, ${k.abono[1]} = ${k.abono[1]} + $2
         WHERE btrim(c1) = $3`, [m.cargo, m.abono, m.cuenta]);
-    if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (kdc126) trae ${r.rowCount} filas en ${w.sucursal}: se esperaba una`);
+    if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (${tablaCuentas}) trae ${r.rowCount} filas en ${w.sucursal}: se esperaba una`);
   }
 }

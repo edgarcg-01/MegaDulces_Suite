@@ -314,7 +314,7 @@ export class KeplerFacturaNoFiscalSinkAdapter implements OnModuleDestroy {
 
       // ── El clon y la póliza en tablas temporales (`[MCP.40.2]`: el mismo código, mudado a platform-core) ─────────
       const prep = await prepararFacturaNoFiscal(c, { sucursal: e.sucursal, caja: e.caja, ticket: e.folio, plan, fuente: { en: 'md' } });
-      if (!prep.ok) return await this.deshacer(c, rechazo(prep.motivo));
+      if (!prep.ok) return await this.deshacer(c, prep.apagado ? { estado: 'apagado', motivo: prep.motivo } : rechazo(prep.motivo));
       const poliza = prep.poliza;
       const tabla = plan.tablaPoliza;
 

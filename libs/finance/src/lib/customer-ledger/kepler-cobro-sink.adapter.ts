@@ -3,7 +3,7 @@ import { Pool, PoolClient } from 'pg';
 import { normalizarSucursal, reservarFolioKepler, urlDeServidor, valorDeEnv, type Env, type Resolucion } from '@megadulces/platform-core';
 
 import { clonarFila, setDe } from '../shared/kepler-filas';
-import { columnasKdc126 } from '../shared/kepler-contable';
+import { columnasKdc126, periodoSinAbrir, tablaCuentasDe } from '../shared/kepler-contable';
 import { esSuDeposito } from '../bank/comisiones-kepler/comisiones-kepler.armador';
 import { TOLERANCIA_CANDADO, diceTarjeta, sumaQueLoCobra } from '../bank/depositos-terminal/detector';
 import { planDeCancelacion, referenciaDeCancelacion, type CobroDeTiendaVivo } from '../bank/depositos-terminal/cancelar-duplicado';
@@ -322,7 +322,7 @@ const TABLA_POLIZA = /^kdc2[0-9]{4}$/;
  */
 const REINTENTABLE = /timeout|ECONNRESET|ECONNREFUSED|terminating connection|deadlock|could not obtain lock|lock timeout|duplicate key|tomó el número de póliza|COMMIT en duda/i;
 
-type Escrito = { ok: true; kepler: KeplerCobroEscrito } | { ok: false; motivo: string; reintentable: boolean };
+type Escrito = { ok: true; kepler: KeplerCobroEscrito } | { ok: false; motivo: string; reintentable: boolean; /** `[PGP.267]` El periodo no está abierto: no gasta intentos. */ apagado?: true };
 
 @Injectable()
 export class KeplerCobroSinkAdapter implements OnModuleDestroy {
@@ -447,13 +447,14 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
     }
 
     // `[CC.36]` Lo que la póliza suma a kdc126, en los dos juegos del mes. Una fila por cuenta, o no se escribe.
+    const tablaCuentas = tablaCuentasDe(t);
     const k = columnasKdc126(plan.kdc126.mes);
     for (const m of plan.kdc126.movimientos) {
       const r = await c.query(
-        `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
+        `UPDATE md.${tablaCuentas} SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
                               ${k.abono[0]} = ${k.abono[0]} + $2, ${k.abono[1]} = ${k.abono[1]} + $2
           WHERE btrim(c1) = $3`, [m.cargo, m.abono, m.cuenta]);
-      if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (kdc126) trae ${r.rowCount} filas en ${w.sucursal}: se esperaba una`);
+      if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (${tablaCuentas}) trae ${r.rowCount} filas en ${w.sucursal}: se esperaba una`);
     }
 
     try {
@@ -490,6 +491,9 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
 
     await c.query('BEGIN');
     await c.query(`SET LOCAL lock_timeout = '5s'`);
+    // `[PGP.267]` Antes de tocar nada: en enero Kepler estrena la póliza del mes y el acumulado del año.
+    const sinAbrir = await periodoSinAbrir(c, x.sucursal, plan.tablaPoliza);
+    if (sinAbrir) { await c.query('ROLLBACK'); return { ok: false, motivo: sinAbrir, reintentable: true, apagado: true }; }
 
     // ⛔ `clonarFila` INSERTA y después pisa: clonar directo a `md.kdm1` chocaría con su llave. Se arma en
     //    temporales sin llave y se vuelca al final — patrón de la casa.
@@ -648,6 +652,7 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
         sucursal: e.sucursal, plantilla, referencia: e.referencia, plan: armado.valor, facturas,
         fichaPrevia: fichaUsable ? String(previa.folio) : undefined,
       });
+      if (!r.ok && r.apagado) return { estado: 'apagado', motivo: r.motivo };
       return r.ok ? { estado: 'escrito', kepler: r.kepler } : { estado: 'rechazado', motivo: r.motivo, reintentable: r.reintentable };
     } catch (err) {
       await c.query('ROLLBACK').catch(() => undefined);
@@ -757,6 +762,7 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
       const r = await this.escribir(c, {
         sucursal: e.sucursal, plantilla: { folio: String(pl.folio), fecha: String(pl.fecha) }, referencia, plan: armado.valor, facturas,
       });
+      if (!r.ok && r.apagado) return { estado: 'apagado', motivo: r.motivo };
       return r.ok ? { estado: 'escrito', kepler: r.kepler, referencia } : { estado: 'rechazado', motivo: r.motivo, reintentable: r.reintentable };
     } catch (err) {
       await c.query('ROLLBACK').catch(() => undefined);
@@ -896,13 +902,14 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
           WHERE c1 = $1 AND c8 = $2 AND btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = $3 AND btrim(c18::text) = $4 AND btrim(c19) = $5`,
         [plan.poliza, POLIZA_INGRESOS, String(tipo), String(SERIE_COBRO), e.folioTienda]);
       if (pol.rowCount !== plan.renglonesPoliza) throw new Error(`Se borraron ${pol.rowCount} renglones de la póliza y se esperaban ${plan.renglonesPoliza}`);
+      const tablaCuentas = tablaCuentasDe(plan.tabla);
       const k = columnasKdc126(plan.mes);
       for (const m of plan.kdc126) {
         const r = await c.query(
-          `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} - $1, ${k.cargo[1]} = ${k.cargo[1]} - $1,
+          `UPDATE md.${tablaCuentas} SET ${k.cargo[0]} = ${k.cargo[0]} - $1, ${k.cargo[1]} = ${k.cargo[1]} - $1,
                                 ${k.abono[0]} = ${k.abono[0]} - $2, ${k.abono[1]} = ${k.abono[1]} - $2
             WHERE btrim(c1) = $3`, [m.cargo, m.abono, m.cuenta]);
-        if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (kdc126) trae ${r.rowCount} filas en ${e.sucursal}: se esperaba una`);
+        if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (${tablaCuentas}) trae ${r.rowCount} filas en ${e.sucursal}: se esperaba una`);
       }
       const doc = await c.query(
         `UPDATE md.kdm1 SET c43 = 'C', c16 = 0, c42 = 0, c11 = $5, c67 = $6, c68 = $7::date, c69 = $8
@@ -1041,13 +1048,14 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
           WHERE c1 = $1 AND c8 = $2 AND btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = $3 AND btrim(c18::text) = $4 AND btrim(c19) = $5`,
         [plan.poliza, POLIZA_INGRESOS, String(TIPO_COBRO), String(SERIE_COBRO), e.folio]);
       if (pol.rowCount !== plan.renglonesPoliza) throw new Error(`Se borraron ${pol.rowCount} renglones de la póliza y se esperaban ${plan.renglonesPoliza}`);
+      const tablaCuentas = tablaCuentasDe(plan.tabla);
       const k = columnasKdc126(plan.mes);
       for (const m of plan.kdc126) {
         const r = await c.query(
-          `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} - $1, ${k.cargo[1]} = ${k.cargo[1]} - $1,
+          `UPDATE md.${tablaCuentas} SET ${k.cargo[0]} = ${k.cargo[0]} - $1, ${k.cargo[1]} = ${k.cargo[1]} - $1,
                                 ${k.abono[0]} = ${k.abono[0]} - $2, ${k.abono[1]} = ${k.abono[1]} - $2
             WHERE btrim(c1) = $3`, [m.cargo, m.abono, m.cuenta]);
-        if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (kdc126) trae ${r.rowCount} filas en ${e.sucursal}: se esperaba una`);
+        if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (${tablaCuentas}) trae ${r.rowCount} filas en ${e.sucursal}: se esperaba una`);
       }
       const doc = await c.query(
         `UPDATE md.kdm1 SET c43 = 'C', c16 = 0, c42 = 0, c11 = $5, c67 = $6, c68 = $7::date, c69 = $8

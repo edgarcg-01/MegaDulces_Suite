@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 
-import { columnasKdc126 } from '../../shared/kepler-contable';
+import { columnasKdc126, tablaCuentasDe } from '../../shared/kepler-contable';
 import type { EscrituraTraspasoKepler } from './kepler-traspaso-sink.adapter';
 
 /**
@@ -58,7 +58,7 @@ export async function revisarEscrituraTraspaso(c: PoolClient, w: EscrituraTraspa
   const k = columnasKdc126(w.plan.acumulados.mes);
   const acum: Record<string, unknown> = {};
   for (const m of w.plan.acumulados.cuentas) {
-    const r = await c.query(`SELECT ${k.cargo[0]}::text cargo, ${k.abono[0]}::text abono FROM md.kdc126 WHERE btrim(c1)=$1`, [m.cuenta]);
+    const r = await c.query(`SELECT ${k.cargo[0]}::text cargo, ${k.abono[0]}::text abono FROM md.${tablaCuentasDe(w.tablaPoliza)} WHERE btrim(c1)=$1`, [m.cuenta]);
     if (r.rowCount !== 1) no.push(`kdc126 de la cuenta ${m.cuenta}: ${r.rowCount} filas`);
     acum[`kdc126_${m.cuenta}`] = r.rows[0] ?? null;
   }
@@ -67,7 +67,7 @@ export async function revisarEscrituraTraspaso(c: PoolClient, w: EscrituraTraspa
   const pide: [string, string, string | null][] = [
     ['md.kdm1', 'INSERT', null], [`md.${w.tablaPoliza}`, 'INSERT', null],
     ['md.sqliov', 'SELECT', null], ['md.sqliov', 'UPDATE', 'c4'],
-    ...[...k.cargo, ...k.abono].map((col): [string, string, string] => ['md.kdc126', 'UPDATE', col]),
+    ...[...k.cargo, ...k.abono].map((col): [string, string, string] => [`md.${tablaCuentasDe(w.tablaPoliza)}`, 'UPDATE', col]),
   ];
   const permisos: Record<string, boolean> = {};
   for (const [tabla, priv, col] of pide) {

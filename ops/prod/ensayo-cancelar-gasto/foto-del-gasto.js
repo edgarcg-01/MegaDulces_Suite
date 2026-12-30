@@ -72,6 +72,7 @@ function foto(suc, folioCrudo, antesArchivo) {
   tablas.forEach((t) => lit(t, TABLA_POLIZA, 'Tabla de pólizas'));
   const periodos = tablas.map((t) => t.slice(4));
   const [T1] = tablas;
+  const AA = T1.slice(4, 6); // [PGP.267] los acumulados son de UNA tabla por año: la de la póliza del gasto
 
   const doc = `c1 = ${S} AND c2 = 'X' AND c3 = 'A' AND c5 = 1 AND ((c4 = 10 AND c6 = ${F}) OR (c4 = 15 AND c6 = ${SOL}))`;
   const delGasto = `btrim(c15) = 'X' AND btrim(c16) = 'A' AND c17 = 10 AND btrim(c19) = ${F}`;
@@ -88,8 +89,8 @@ function foto(suc, folioCrudo, antesArchivo) {
     linea('sqliov', `SELECT * FROM md.sqliov WHERE c1 IN ('KFXA1001.${suc}', 'KFXA1501.${suc}') AND c2 = 0 AND c3 = 0`, 't.c1'),
     // La cuenta de cada renglón de la póliza y sus cuentas padre (`601` de `601-01-001`), por si Kepler también las mueve.
     linea('kdc126', `WITH cuentas(a) AS (SELECT btrim(c3) FROM md.${T1} WHERE ${delGasto} UNION SELECT unnest(ARRAY[${cuentasAntes}]::text[]))
-      SELECT k.* FROM md.kdc126 k WHERE btrim(k.c1) <> '' AND EXISTS (SELECT 1 FROM cuentas WHERE cuentas.a LIKE btrim(k.c1) || '%')`, 't.c1'),
-    linea('kdcn26', `SELECT * FROM md.kdcn26 WHERE btrim(c4) IN (${periodos.map((p) => `'${p}'`).join(', ')}) AND (
+      SELECT k.* FROM md.kdc1${AA} k WHERE btrim(k.c1) <> '' AND EXISTS (SELECT 1 FROM cuentas WHERE cuentas.a LIKE btrim(k.c1) || '%')`, 't.c1'),
+    linea('kdcn26', `SELECT * FROM md.kdcn${AA} WHERE btrim(c4) IN (${periodos.map((p) => `'${p}'`).join(', ')}) AND (
         btrim(c1) IN (SELECT btrim(c12) FROM md.kdm6 WHERE ${doc})
         OR btrim(c1) IN (SELECT btrim(c20) FROM md.${T1} WHERE ${delGasto})${conceptosAntes ? `\n        OR btrim(c1) IN (${conceptosAntes})` : ''})`, 't.c1, t.c2, t.c3, t.c4'),
   ];

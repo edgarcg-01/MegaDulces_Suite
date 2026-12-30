@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 
 import type { EscrituraPagoKepler } from './kepler-pago-sink.adapter';
-import { columnaAbonoKdxg, columnasKdc126 } from '../../shared/kepler-contable';
+import { columnaAbonoKdxg, columnasKdc126, tablaCuentasDe } from '../../shared/kepler-contable';
 
 /**
  * `[PGP.71]` + `[PGP.106]` **Lo que el ensayo revisa en vez de escribir.** Corre dentro de la transacción del
@@ -70,11 +70,12 @@ export async function revisarEscrituraPago(c: PoolClient, w: EscrituraPagoKepler
   // [PGP.131] La fila de ESTE servidor (`c2` = sucursal): la misma que actualiza el adaptador.
   const g = await c.query(`SELECT ${colG}::text abono FROM md.kdxg WHERE btrim(c3)=$1 AND btrim(c1)='PESOS' AND btrim(c2)=$2`, [a0.acreedor, w.sucursal]);
   if (g.rowCount !== 1) no.push(`kdxg del acreedor ${a0.acreedor}: ${g.rowCount} filas`);
+  const tablaCuentas = tablaCuentasDe(w.tablaPoliza);
   const k = columnasKdc126(a0.mes);
   const cuentas = [...new Set(w.documentos.flatMap((d) => d.plan.acumulados.cuentas.map((m) => m.cuenta)))];
   const acum: Record<string, unknown> = { kdxg: g.rows[0] ?? null };
   for (const cuenta of cuentas) {
-    const r = await c.query(`SELECT ${k.cargo[0]}::text cargo, ${k.abono[0]}::text abono FROM md.kdc126 WHERE btrim(c1)=$1`, [cuenta]);
+    const r = await c.query(`SELECT ${k.cargo[0]}::text cargo, ${k.abono[0]}::text abono FROM md.${tablaCuentas} WHERE btrim(c1)=$1`, [cuenta]);
     if (r.rowCount !== 1) no.push(`kdc126 de la cuenta ${cuenta}: ${r.rowCount} filas`);
     acum[`kdc126_${cuenta}`] = r.rows[0] ?? null;
   }
@@ -86,7 +87,7 @@ export async function revisarEscrituraPago(c: PoolClient, w: EscrituraPagoKepler
     [`md.${w.tablaPoliza}`, 'INSERT', null], ['md.kdxe', 'UPDATE', 'c20'],
     ['md.sqliov', 'SELECT', null], ['md.sqliov', 'UPDATE', 'c4'],   // [PGP.122.4] el contador del folio
     ['md.kdxg', 'UPDATE', colG], ['md.kdxg', 'UPDATE', 'c4'], ['md.kdxg', 'UPDATE', 'c7'],
-    ...[...k.cargo, ...k.abono].map((col): [string, string, string] => ['md.kdc126', 'UPDATE', col]),
+    ...[...k.cargo, ...k.abono].map((col): [string, string, string] => [`md.${tablaCuentas}`, 'UPDATE', col]),
   ];
   const permisos: Record<string, boolean> = {};
   for (const [tabla, priv, col] of pide) {

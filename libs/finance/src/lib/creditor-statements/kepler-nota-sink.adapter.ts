@@ -3,7 +3,7 @@ import { Pool, PoolClient } from 'pg';
 import { normalizarSucursal, reservarFolioKepler, urlDeServidor, valorDeEnv, type Env, type FolioReservado, type Resolucion } from '@megadulces/platform-core';
 
 import type { ProveedorKepler } from '../payment-calendar/kepler-pago/pago-kepler.armador';
-import { columnasKdc126, tablaPolizaDelMes } from '../shared/kepler-contable';
+import { columnasKdc126, periodoSinAbrir, tablaCuentasDe, tablaPolizaDelMes } from '../shared/kepler-contable';
 import { clonarFila, insertarCompleta, sumarAcumuladoAcreedor } from '../shared/kepler-filas';
 import { FORMA_NOTA, TIPO_NOTA, armarNotaKepler, fechaDeLaNota, type FacturaANotar, type NotaDelSat, type PlanNotaKepler } from './nota-kepler.armador';
 
@@ -186,13 +186,14 @@ export class KeplerNotaSinkAdapter implements OnModuleDestroy {
 
     // Los acumulados (§8.15): kdc126 por cuenta y mayor, en el mes de la póliza; kdxg en el mes del documento.
     const a = plan.acumulados;
+    const tablaCuentas = tablaCuentasDe(w.tablaPoliza);
     const k = columnasKdc126(a.mes);
     for (const m of a.cuentas) {
       const x = await c.query(
-        `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
+        `UPDATE md.${tablaCuentas} SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
                               ${k.abono[0]} = ${k.abono[0]} + $2, ${k.abono[1]} = ${k.abono[1]} + $2
           WHERE btrim(c1) = $3`, [m.cargo, m.abono, m.cuenta]);
-      if (x.rowCount !== 1) throw new Error(`La cuenta ${m.cuenta} (kdc126) trae ${x.rowCount} filas en ${w.sucursal}: se esperaba una`);
+      if (x.rowCount !== 1) throw new Error(`La cuenta ${m.cuenta} (${tablaCuentas}) trae ${x.rowCount} filas en ${w.sucursal}: se esperaba una`);
     }
     await sumarAcumuladoAcreedor(c, {
       sucursal: w.sucursal, acreedor: a.acreedor, columna: a.kdxg.columna, importe: a.abonoAcreedor, fecha: a.kdxg.fecha, fechas: a.kdxg.fechas,
@@ -243,8 +244,9 @@ export class KeplerNotaSinkAdapter implements OnModuleDestroy {
       // ── Antes de nada: ¿ya está? (el UUID vuelve idempotente el reintento y el doble clic) ─────────────────────────
       const ya = (await c.query(NOTA_CON_UUID, [e.sucursal, uuid])).rows[0];
       if (ya) return { estado: 'ya_estaba', sucursal: e.sucursal, folio: ya.folio, capturo: ya.capturo };
-      const existe = (await c.query(`SELECT to_regclass($1) IS NOT NULL AS ok`, [`md.${tablaPoliza}`])).rows[0].ok;
-      if (!existe) return { estado: 'rechazado', motivo: `Kepler (${e.sucursal}) no tiene la tabla de pólizas del mes (${tablaPoliza})`, reintentable: false };
+      // [PGP.267] Apagado y no rechazado: se resuelve cuando Kepler abre el periodo o se corre el permiso, y no gasta intentos.
+      const sinAbrir = await periodoSinAbrir(c, e.sucursal, tablaPoliza);
+      if (sinAbrir) return { estado: 'apagado', motivo: sinAbrir };
 
       await c.query('BEGIN');
       await c.query(`SET LOCAL lock_timeout = '5s'`);
@@ -296,9 +298,9 @@ export class KeplerNotaSinkAdapter implements OnModuleDestroy {
 
       // ── Lo que Kepler CREARÍA si faltara, la Suite no lo crea: la fila de cada cuenta (y su mayor) en kdc126 ─────
       const cuentas = plan.acumulados.cuentas.map((m) => m.cuenta);
-      const hay = (await c.query(`SELECT btrim(c1) AS c1, count(*)::int AS n FROM md.kdc126 WHERE btrim(c1) = ANY($1::text[]) GROUP BY 1`, [cuentas])).rows as { c1: string; n: number }[];
+      const hay = (await c.query(`SELECT btrim(c1) AS c1, count(*)::int AS n FROM md.${tablaCuentasDe(tablaPoliza)} WHERE btrim(c1) = ANY($1::text[]) GROUP BY 1`, [cuentas])).rows as { c1: string; n: number }[];
       const faltan = cuentas.filter((x) => !hay.some((h) => h.c1 === x && h.n === 1));
-      if (faltan.length) return await rechazar(`Kepler (${e.sucursal}) no tiene exactamente una fila de ${faltan.join(', ')} en kdc126: se captura a mano`);
+      if (faltan.length) return await rechazar(`Kepler (${e.sucursal}) no tiene exactamente una fila de ${faltan.join(', ')} en ${tablaCuentasDe(tablaPoliza)}: se captura a mano`);
 
       // ── Las filas base: la nota plantilla (capturada por una persona), su renglón D y un renglón de póliza de nota ─
       const h = await c.query(

@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { columnasKdc126, revisarEscrituraFacturaNoFiscal } from '@megadulces/platform-core';
+import { columnasKdc126, revisarEscrituraFacturaNoFiscal, tablaCuentasDe } from '@megadulces/platform-core';
 
 import type { EscrituraTicket } from './kepler-ticket-preventa-sink.adapter';
 
@@ -145,7 +145,8 @@ export async function revisarEscrituraTicket(c: PoolClient, w: EscrituraTicket, 
   for (const [tabla, temps] of destinos) llavesRevisadas[tabla] = await choques(c, tabla, temps, fallas, avisos);
 
   // ── 3. Sin disparadores, reglas ni identidad en lo que se toca ─────────────────────────
-  const tocadas = [...destinos.map(([t]) => t), 'kdil', 'kdik', 'kdpv_folio_caja', 'sqliov', 'kdc126'];
+  const tablaCuentas = tablaCuentasDe(w.factura.plan.tablaPoliza);
+  const tocadas = [...destinos.map(([t]) => t), 'kdil', 'kdik', 'kdpv_folio_caja', 'sqliov', tablaCuentas];
   const disp = (await c.query(
     `SELECT cl.relname tabla, t.tgname nombre FROM pg_trigger t JOIN pg_class cl ON cl.oid = t.tgrelid JOIN pg_namespace n ON n.oid = cl.relnamespace
       WHERE n.nspname = 'md' AND cl.relname = ANY($1::text[]) AND NOT t.tgisinternal
@@ -185,7 +186,7 @@ export async function revisarEscrituraTicket(c: PoolClient, w: EscrituraTicket, 
     ['md.kdm1', 'UPDATE', 'c42'], ['md.kdm1', 'UPDATE', 'c43'], ['md.kdm2', 'UPDATE', 'c24'],
     ['md.kdil', 'UPDATE', 'c9'], ['md.kdil', 'UPDATE', 'c7'], ['md.kdik', 'UPDATE', 'c6'], ['md.kdik', 'UPDATE', 'c9'],
     ['md.kdpv_folio_caja', 'UPDATE', 'c49'], ['md.sqliov', 'UPDATE', 'c4'],
-    ['md.kdc126', 'SELECT', null], ...[...k.cargo, ...k.abono].map((col): [string, string, string] => ['md.kdc126', 'UPDATE', col]),
+    [`md.${tablaCuentas}`, 'SELECT', null], ...[...k.cargo, ...k.abono].map((col): [string, string, string] => [`md.${tablaCuentas}`, 'UPDATE', col]),
   ];
   const permisos: Record<string, boolean> = {};
   for (const [tabla, priv, col] of pide) {
