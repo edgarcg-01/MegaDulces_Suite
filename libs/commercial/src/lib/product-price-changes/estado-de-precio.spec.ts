@@ -46,7 +46,7 @@ describe('del ODS al armador [CPK.1.3]', () => {
     expect(e.ficha.costos[0]).toBeNull(); // c77 vacío no es «0»
     expect(e.lista).toHaveLength(1); // sólo la lista de su base
     expect(e.lista[0].descuentos[2]).toBeNull(); // el tercer descuento no está en el ODS
-    expect(e.tramos).toEqual([{ unidad: 'PZA', nivel: '0', markup: '5.000000', precio: '2.630000' }]);
+    expect(e.tramos).toEqual([{ unidad: 'PZA', nivel: '0', desde: '12.000000', hasta: '0.000000', markup: '5.000000', precio: '2.630000' }]);
   });
 
   it('nombra las bases que deberían tener la ficha y no la tienen', () => {

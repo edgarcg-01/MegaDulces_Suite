@@ -344,6 +344,8 @@ export * from './finance/salida-proveedor.contract';
 // `[PGP.113]` La factura de sucursal anterior al corte que Oficinas nunca registró se puede programar.
 export * from './finance/corte-suelta.contract';
 export * from './finance/corte-liberacion.contract';
+// `[PGP.266]` La factura que Caja General ya pagó en efectivo y Kepler todavía debe: no se paga otra vez.
+export * from './finance/pagada-en-caja.contract';
 // `[PGP.117]` A la semana, el pago que nadie pagó se libera del Calendario y queda en la bitácora.
 export * from './finance/pago-vencido.contract';
 // `[PGP.165]` El importe con letra del cheque (y del anexo de venta): centavos enteros, «un» delante de mil/millón/peso.

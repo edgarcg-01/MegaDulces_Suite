@@ -188,7 +188,8 @@ describe('[CSU.GL.1] la API: sólo lee, acotada al alcance', () => {
   it('lee sólo las sucursales del alcance (el CEDIS no tiene caja), y sin ninguna no lee', async () => {
     const a = svc(SOLO_04);
     await a.s.lista({});
-    expect((a.raw.mock.calls as unknown as [string, unknown[]][]).map(([, p]) => p.find(Array.isArray))).toEqual([['04'], ['04']]);
+    // [CSU.GL.6.3] La tercera lectura es la periodicidad de la sucursal (si timbra por semana), del mismo alcance. Cambio con el visto del dev en turno (ley 16).
+    expect((a.raw.mock.calls as unknown as [string, unknown[]][]).map(([, p]) => p.find(Array.isArray))).toEqual([['04'], ['04'], ['04']]);
     const b = svc(TODAS);
     await b.s.lista({});
     expect([...((b.raw.mock.calls as unknown as [string, unknown[]][])[0][1][0] as string[])].sort()).toEqual(['01', '02', '03', '04', '05', '06', '07', '08']);

@@ -11,7 +11,7 @@ import { causaDelFallo } from './respaldo-ruta.service';
 import { VentaRutaService } from './venta-ruta.service';
 
 const CLAVE = 'md.caja.camion';
-/** La carga a medio contar. `contados` va por renglón del embarque; lo que falta no está. */
+/** La carga a medio contar. `contados` va por renglón del traspaso; lo que falta no está. (`embarque` es su nombre en el libro.) */
 export interface CargaEnCurso { embarque: EmbarqueDeRuta; contados: Record<number, number>; i: number }
 /** El producto que se está anotando para que baje del camión. */
 export interface PorBajar { sku: string; producto: string; unidades: string[]; unidad: string }
@@ -20,10 +20,13 @@ interface Guardado { ruta: string; embarques: EmbarqueDeRuta[]; carga: CargaEnCu
 /**
  * `[RD.CAJA.6]` Lo que sube y lo que baja del camión. Vive aparte de la venta y escribe en el mismo libro.
  *
- *  · La carga se cuenta a ciegas: si no coincide con el embarque se cuenta otra vez, sin decir cuánto trae el papel. La
+ *  · La carga es el traspaso que la sucursal captura en Kepler. Con el mismo documento cuadra a veces el inventario de la ruta:
+ *    ésos van aparte y no se cuentan, salvo que quien está en el camión diga que sí subió mercancía.
+ *  · Se cuenta con el día abierto o cerrado: en Padre Hidalgo la de mañana se carga después del corte de hoy.
+ *  · La carga se cuenta a ciegas: si no coincide con el traspaso se cuenta otra vez, sin decir cuánto trae el papel. La
  *    comparación se ve al firmar, con quien supervisa enfrente.
- *  · El camión sale con lo contado, no con el embarque.
- *  · Lo que está a medias se guarda en el equipo: apagarlo no lo pierde, y sin señal se sigue con el embarque ya bajado.
+ *  · El camión sale con lo contado, no con el traspaso.
+ *  · Lo que está a medias se guarda en el equipo: apagarlo no lo pierde, y sin señal se sigue con el traspaso ya bajado.
  */
 @Injectable()
 export class CamionRutaService {
@@ -32,7 +35,10 @@ export class CamionRutaService {
   private readonly v = inject(VentaRutaService);
 
   readonly embarques = signal<EmbarqueDeRuta[]>([]);
-  /** Hasta cuándo estaba copiado Kepler en la última lectura: un embarque más nuevo todavía no sale. */
+  readonly cargas = computed(() => this.embarques().filter((e) => !e.ajuste));
+  /** Traspasos que la sucursal hizo para cuadrar el inventario de la ruta: lo dice su nota. */
+  readonly ajustes = computed(() => this.embarques().filter((e) => e.ajuste));
+  /** Hasta cuándo estaba copiado Kepler en la última lectura: un traspaso más nuevo todavía no sale. */
   readonly al = signal<string | null>(null);
   readonly leyendo = signal(false);
   readonly fallo = signal('');
@@ -54,7 +60,7 @@ export class CamionRutaService {
     await this.bajar();
   }
 
-  /** Los embarques que la ruta no ha recibido. Sin señal se queda lo que ya había bajado este equipo. */
+  /** Los traspasos que la ruta no ha recibido. Sin señal se queda lo que ya había bajado este equipo. */
   async bajar(): Promise<void> {
     if (this.leyendo()) return;
     this.leyendo.set(true);
@@ -66,8 +72,8 @@ export class CamionRutaService {
       this.al.set(r.data_as_of);
     } catch (e) {
       const causa = causaDelFallo(e), hay = this.embarques().length > 0;
-      this.fallo.set(causa === 'sin_red' ? 'Sin señal.' + (hay ? ' Puedes contar el embarque que ya bajó este equipo.' : ' Conéctate para bajar el embarque de hoy.')
-        : causa === 'sin_sesion' ? 'Tu sesión venció. Entra otra vez para bajar el embarque.' : 'No se pudo leer el embarque. Intenta otra vez; si sigue, avisa a Sistemas.');
+      this.fallo.set(causa === 'sin_red' ? 'Sin señal.' + (hay ? ' Puedes contar el traspaso que ya bajó este equipo.' : ' Conéctate para bajar el traspaso.')
+        : causa === 'sin_sesion' ? 'Tu sesión venció. Entra otra vez para bajar el traspaso.' : 'No se pudo leer el traspaso. Intenta otra vez; si sigue, avisa a Sistemas.');
     } finally { this.leyendo.set(false); }
     await this.quitarRecibidos();
     this.guardar();
@@ -79,8 +85,9 @@ export class CamionRutaService {
     if (ya.size) this.embarques.update((es) => es.filter((e) => !ya.has(e.serie + '|' + e.folio)));
   }
 
+  /** De todo el libro del equipo y no sólo del día abierto: la carga pudo contarse después del último corte. */
   private async recibidos(): Promise<Set<string>> {
-    return new Set((await this.v.eventosDelDia()).filter((e) => e.kind === 'carga_recibida').map((e) => { const p = e.payload as { serie?: string; folio?: string }; return p.serie + '|' + p.folio; }));
+    return new Set((await this.v.eventosDelEquipo()).filter((e) => e.kind === 'carga_recibida').map((e) => { const p = e.payload as { serie?: string; folio?: string }; return p.serie + '|' + p.folio; }));
   }
 
   // ── La carga ──
@@ -91,7 +98,7 @@ export class CamionRutaService {
     this.v.ir('carga');
   }
   seguirCarga(): void { this.otraVez.set(false); this.v.ir(this.completa() ? 'firmar-carga' : 'carga'); }
-  /** Tira el conteo, no el embarque: se puede volver a contar desde cero. */
+  /** Tira el conteo, no el traspaso: se puede volver a contar desde cero. */
   descartarCarga(): void { this.carga.set(null); this.guardar(); this.v.ir('camion'); }
 
   /** `null` si se guardó; si no, qué decirle a quien cuenta. */
@@ -100,7 +107,7 @@ export class CamionRutaService {
     if (!c || !r) return null;
     if (!/^\d+(\.\d{1,3})?$/.test(t)) return 'Escribe cuántos suben. Si no subió, toca «No subió ninguno».';
     const n = Number(t);
-    if (n !== r.cantidad && !this.otraVez()) { this.otraVez.set(true); return 'No coincide con el embarque. Cuenta este producto otra vez.'; }
+    if (n !== r.cantidad && !this.otraVez()) { this.otraVez.set(true); return 'No coincide con el traspaso. Cuenta este producto otra vez.'; }
     this.carga.set({ ...c, contados: { ...c.contados, [c.i]: r3(n) } });
     this.siguiente();
     return null;
@@ -163,7 +170,7 @@ export class CamionRutaService {
       const c = this.carga(), claves = new Set([t, ...(it ?? []).map((x) => x.c)]);
       if (!c) return;
       const de = c.embarque.renglones.map((r, i) => ({ r, i })).filter(({ r }) => claves.has(r.sku));
-      if (!de.length) return this.v.avisar('Ese producto no viene en el embarque ' + c.embarque.folio + '. Apártalo y avisa a quien supervisa.');
+      if (!de.length) return this.v.avisar('Ese producto no viene en el traspaso ' + c.embarque.folio + '. Apártalo y avisa a quien supervisa.');
       // El mismo producto puede venir en dos unidades: primero la que falta de contar.
       return this.irA((de.find(({ i }) => !(i in c.contados)) ?? de[0]).i);
     }
@@ -193,7 +200,7 @@ export class CamionRutaService {
         // Del libro y no de la pantalla: otra ventana pudo recibirlo.
         if ((await this.recibidos()).has(c.embarque.serie + '|' + c.embarque.folio)) {
           this.descartarCarga();
-          return this.v.avisar('El embarque ' + c.embarque.folio + ' ya se había recibido. No se guardó otra vez.', 'aviso');
+          return this.v.avisar('El traspaso ' + c.embarque.folio + ' ya se había recibido. No se guardó otra vez.', 'aviso');
         }
       }
       const acto = esCarga && c ? actoCargaRecibida(this.v.yo, ruta, c.embarque, this.renglonesContados()) : actoMercanciaRegresada(this.v.yo, ruta, this.regreso());

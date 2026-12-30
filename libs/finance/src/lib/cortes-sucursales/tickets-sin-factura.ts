@@ -1,5 +1,6 @@
 import type { ClaseTicketSinFactura, CorteTicketSinFacturaDto } from '@megadulces/contracts';
 import { corteComprobado, corteDelTicketSql, pagoDelTicketEnCorte } from './tickets-sin-factura.corte';
+import { GLOBAL_DIAS_ANTES, GLOBAL_DIAS_DESPUES } from './factura-global.sql';
 
 /**
  * `[CSU.35]` **Los tickets de contado que ninguna factura cubrió, renglón por renglón.** Anexo TF
@@ -17,7 +18,7 @@ import { corteComprobado, corteDelTicketSql, pagoDelTicketEnCorte } from './tick
  *    global viva y aun así conservan `c24` pendiente, saldo completo y estado `N` (`UD1002-0045164`: sus dos renglones
  *    están en la global `0000374`). Convertirlos por `c24` o por saldo habría facturado dos veces.
  * Las globales apuntan RENGLÓN por renglón (`kdm2.c19`–`c23`) y caen a −2…+1 días del ticket (medido en 07/08, sep–oct:
- * 17,942 tickets el mismo día, 861 al siguiente, 9 dos días antes): se buscan a ±`VENTANA_GLOBAL_DIAS` de cada día de
+ * 17,942 tickets el mismo día, 861 al siguiente, 9 dos días antes): se buscan en `VENTANA_GLOBAL` alrededor de cada día de
  * ticket, porque `kdm2` no tiene índice por el documento de origen. Las `U-D-5`/`U-D-12` apuntan desde la CABECERA
  * (`c36`–`c39`) y a cualquier distancia: se buscan sin ventana. `c24` queda como control de consistencia.
  *
@@ -41,8 +42,13 @@ import { corteComprobado, corteDelTicketSql, pagoDelTicketEnCorte } from './tick
  */
 export const DIAS_DE_GRACIA = 0;
 
-/** Días alrededor del ticket en que se busca la global que lo apunta (medido: −2…+1). */
-export const VENTANA_GLOBAL_DIAS = 5;
+/**
+ * Días antes y después del ticket en que se busca la global que lo apunta (medido con la diaria: −2…+1). `[CSU.GL.6.2]` Es la
+ * misma ventana con que la factura global dice qué global tomó un ticket (`GLOBAL_DIAS_ANTES`, `GLOBAL_DIAS_DESPUES`): una sola,
+ * para que la conversión vea la global de la semana. Un ticket del lunes va en la global fechada el domingo (6 días después), y
+ * una semana timbrada en Kepler puede ir fechada el lunes siguiente o más tarde. Con ±5 la conversión lo habría vuelto a facturar.
+ */
+export const VENTANA_GLOBAL = { antes: GLOBAL_DIAS_ANTES, despues: GLOBAL_DIAS_DESPUES } as const;
 
 /**
  * Consulta 1 (`?` = sucursales): los tickets `U-D-10` del cliente CONTADO en `A`/`N` con saldo, sin réplicas
@@ -113,7 +119,7 @@ export const SQL_TICKETS_CON_NOMBRE_SIN_FACTURA = sqlTicketsSinFactura('con_nomb
 
 /**
  * Consulta 2 (`parametrosFacturasDeLosTickets`): qué apunta una factura viva a esos tickets.
- *  · `g` renglones de globales `U-D-6` vivas fechadas en los días de los tickets ±`VENTANA_GLOBAL_DIAS`.
+ *  · `g` renglones de globales `U-D-6` vivas fechadas en los días de los tickets, dentro de `VENTANA_GLOBAL`.
  *  · `c` tickets de los que nace una `U-D-5`/`U-D-12` viva (liga de cabecera: cubre todos sus renglones).
  * La llave del ticket es `sucursal|caja|folio`. `c37`/`c38` son numeric: se comparan y se arman como número (como texto,
  * un `10.00` no sería `'10'`), igual que `c20`/`c21` en los renglones.
@@ -209,14 +215,14 @@ export function llaveTicket(t: { sucursal: string; caja: number | string; folio:
   return `${String(t.sucursal).trim()}|${Number(t.caja)}|${String(t.folio).trim()}`;
 }
 
-/** Parámetros de la consulta 2: sucursales, los días ±ventana, las llaves; sucursales y llaves otra vez. */
+/** Parámetros de la consulta 2: sucursales, los días de la ventana alrededor de cada ticket, las llaves; sucursales y llaves otra vez. */
 export function parametrosFacturasDeLosTickets(
   sucursales: readonly string[],
   tickets: readonly Pick<TicketSinFacturaCrudo, 'sucursal' | 'caja' | 'folio' | 'fecha'>[],
-  ventana = VENTANA_GLOBAL_DIAS,
+  ventana: { antes: number; despues: number } = VENTANA_GLOBAL,
 ): [string[], string[], string[], string[], string[]] {
   const dias = new Set<string>();
-  for (const t of tickets) for (let n = -ventana; n <= ventana; n++) dias.add(masDias(String(t.fecha).slice(0, 10), n));
+  for (const t of tickets) for (let n = -ventana.antes; n <= ventana.despues; n++) dias.add(masDias(String(t.fecha).slice(0, 10), n));
   const llaves = [...new Set(tickets.map(llaveTicket))];
   return [[...sucursales], [...dias].sort(), llaves, [...sucursales], llaves];
 }

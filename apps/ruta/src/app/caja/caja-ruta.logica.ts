@@ -3,7 +3,7 @@ import { expandirTier, type VerificadorSnapshotItem } from '@megadulces/contract
 import { celularDeMexico } from '@megadulces/contracts/pos/protocolo-caja';
 import { unidadesDelRespaldo } from '@megadulces/ui-web';
 import {
-  importeRenglon, LIMITE_CAMBIO, pesos, precioRenglon, r2, totalesCaja, type Acto, type ClienteTicket, type LineaCaja, type ProductoDeCaja, type TicketDelTurno,
+  importeRenglon, lineasDelTicket, LIMITE_CAMBIO, pesos, precioRenglon, r2, totalesCaja, type Acto, type ClienteTicket, type LineaCaja, type ProductoDeCaja, type TicketDelTurno,
 } from '@megadulces/ui-web/caja';
 
 /** El cliente del ticket. `permiso`: si aceptó recibir sus tickets por WhatsApp; `null` = nadie se lo ha preguntado. */
@@ -126,12 +126,24 @@ export function devolucionEnPapel(t: TicketDelTurno, donde: { ruta: string; sucu
   ];
 }
 
+/** Lo que el papel necesita de una venta. `cambio` `null`: no se sabe cuánto se dio, y no se escribe. */
+export type VentaEnPapel = Pick<VentaCobrada, 'folio' | 'at' | 'total' | 'recibido' | 'forma' | 'referencia' | 'lineas'> & { cambio: number | null; cliente: { nombre: string } | null; copia?: boolean };
+
+/** El papel de un ticket ya cobrado. Dice «COPIA» y no trae el cambio: no debe pasar por el original. */
+export function copiaEnPapel(t: TicketDelTurno, donde: { ruta: string; sucursal: string; vendedor: string }): string[] {
+  const p = t.pagos[0];
+  return ticketEnPapel({
+    folio: t.folio, at: t.at, total: t.total, recibido: t.total, cambio: null, forma: !p || p.forma === 'efectivo' ? 'Efectivo' : 'Transferencia', referencia: p?.referencia ?? null,
+    cliente: t.cliente, copia: true, lineas: lineasDelTicket(t).map((l) => ({ ...l, granel: l.unidad.toUpperCase() === 'KG' })),
+  }, donde);
+}
+
 /** El ticket en renglones de papel de 58 mm. Dice que es de práctica arriba y abajo: así no pasa por uno de verdad. */
-export function ticketEnPapel(v: VentaCobrada, donde: { ruta: string; sucursal: string; vendedor: string }): string[] {
+export function ticketEnPapel(v: VentaEnPapel, donde: { ruta: string; sucursal: string; vendedor: string }): string[] {
   const t = totalesCaja(v.lineas), raya = '-'.repeat(ANCHO_PAPEL);
   const vivos = v.lineas.filter((l) => !l.quitado);
   return [
-    'MEGA DULCES', ...partir('TICKET DE PRÁCTICA, SIN VALOR'), ...partir(donde.ruta + ', ' + donde.sucursal),
+    'MEGA DULCES', ...(v.copia ? ['COPIA'] : []), ...partir('TICKET DE PRÁCTICA, SIN VALOR'), ...partir(donde.ruta + ', ' + donde.sucursal),
     ...partir('Ticket ' + v.folio), HORA.format(new Date(v.at)), ...partir('Vendedor: ' + donde.vendedor),
     ...partir('Cliente: ' + (v.cliente?.nombre ?? 'Público en general')), raya,
     ...vivos.flatMap((l) => [...partir(l.nombre), ...dosLados(cantidadTexto(l) + ' a ' + pesos(precioRenglon(l).precio), pesos(importeRenglon(l)))]),
@@ -139,6 +151,6 @@ export function ticketEnPapel(v: VentaCobrada, donde: { ruta: string; sucursal: 
     ...(t.iva ? dosLados('Incluye IVA', pesos(t.iva)) : []), ...(t.ieps ? dosLados('Incluye IEPS', pesos(t.ieps)) : []),
     ...(t.ahorro ? dosLados('Ahorro por mayoreo', pesos(t.ahorro)) : []),
     ...dosLados(v.forma, pesos(v.recibido)), ...(v.referencia ? partir('Referencia ' + v.referencia) : []),
-    ...(v.forma === 'Efectivo' ? dosLados('Cambio', pesos(v.cambio)) : []), raya, ...partir('TICKET DE PRÁCTICA, SIN VALOR'),
+    ...(v.forma === 'Efectivo' && v.cambio !== null ? dosLados('Cambio', pesos(v.cambio)) : []), raya, ...partir('TICKET DE PRÁCTICA, SIN VALOR'),
   ];
 }

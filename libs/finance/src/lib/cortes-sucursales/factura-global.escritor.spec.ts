@@ -12,7 +12,7 @@ import {
 import { armarDias, type HechosTicketFacturaGlobal } from './factura-global';
 import { encabezadoFacturaGlobal } from './factura-global.encabezado';
 import {
-  concluirFacturaGlobal, pedirFacturaGlobal, prepararFacturaGlobal, ticketsDeLaGlobal,
+  concluirFacturaGlobal, llaveDeTicket, pedirFacturaGlobal, prepararFacturaGlobal, ticketsDeLaGlobal,
   type ContextoFacturaGlobal, type GlobalEnKepler, type GlobalPreparada, type PeticionFacturaGlobal, type RespuestaFacturaGlobal,
 } from './factura-global.escritor';
 import { pedidoDe } from './factura-global.pedido';
@@ -116,7 +116,9 @@ class KeplerFalso {
     if (this.alta === 'calla') return [null];
     const nuevo = folio(++this.contador);
     const lineas = hijo(f, 'k_mov')?.hijos ?? [];
-    this.globales.push({ folio: nuevo, total: Number(valor(f, 'k_monto')).toFixed(2), tickets: new Set(lineas.map((h) => (h.tipo === 'elm' ? valor(h.nodo, 'k_folPrv') : ''))).size });
+    const folios = new Set(lineas.map((h) => (h.tipo === 'elm' ? valor(h.nodo, 'k_folPrv') : '')));
+    // `[CSU.GL.6.2]` Como la consulta de verdad: la global dice qué tickets tomó (la caja, del ticket de ese folio).
+    this.globales.push({ folio: nuevo, total: Number(valor(f, 'k_monto')).toFixed(2), tickets: folios.size, llaves: this.tickets.filter((t) => folios.has(t.folio)).map(llaveDeTicket) });
     for (const t of this.tickets) t.estado = 'F';
     if (this.alta === 'escribe y calla') return [null];
     if (this.alta === 'sin ok') return [v('resLib')];
@@ -266,7 +268,7 @@ describe('[CSU.GL.3.1] concluir: la base de Kepler es el testigo', () => {
   const g = { peticion: { sucursal: '04', dia: DIA, fuera: [], tickets: [1, 2].map((n) => ({ caja: '3', folio: folio(n), importe: 5 })) }, totales: { subtotal: 10, descuento: 0, neto: 10, ieps: 0, iva: 0, total: 10 } };
   const alta: RespuestaFacturaGlobal = { estado: 'alta', folio: '0000123', uuid: 'U', poliza: '1' };
   const incierta: RespuestaFacturaGlobal = { estado: 'incierta', motivo: 'sin respuesta' };
-  const buena = { folio: '0000123', total: '10.00', tickets: 2 };
+  const buena = { folio: '0000123', total: '10.00', tickets: 2, llaves: g.peticion.tickets.map(llaveDeTicket) };
 
   it.each<[string, RespuestaFacturaGlobal, GlobalEnKepler[], object]>([
     ['dijo que sí y no está', alta, [], { estado: 'en_duda', motivo: expect.stringMatching(/no está/) }],
@@ -276,7 +278,7 @@ describe('[CSU.GL.3.1] concluir: la base de Kepler es el testigo', () => {
     ['quedaron dos', alta, [buena, { ...buena, folio: '0000124' }], { estado: 'escrita', avisos: [expect.stringMatching(/2 globales vivas/)] }],
     ['la rechazó pero ahí está', { estado: 'rechazada', error: 'x' }, [buena], { estado: 'en_duda' }],
     ['no contestó y está con los mismos tickets', incierta, [buena], { estado: 'escrita', folio: '0000123', uuid: null }],
-    ['no contestó y la que está es de otros tickets', incierta, [{ ...buena, tickets: 7 }], { estado: 'en_duda', motivo: expect.stringMatching(/con otros tickets/) }],
+    ['no contestó y la que está es de otros tickets', incierta, [{ ...buena, tickets: 7, llaves: [1, 2, 3, 4, 5, 6, 7].map((n) => `4|${folio(n)}`) }], { estado: 'en_duda', motivo: expect.stringMatching(/con otros tickets/) }],
     ['no contestó y no aparece', incierta, [], { estado: 'en_duda', motivo: expect.stringMatching(/No aparece en Kepler/) }],
     ['nunca se mandó', { estado: 'sin_enviar', motivo: 'm' }, [], { estado: 'sin_enviar', motivo: 'm' }],
   ])('%s', (_n, r, enKepler, esperado) => {

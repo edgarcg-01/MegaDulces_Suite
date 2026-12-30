@@ -58,6 +58,8 @@ import {
   type CapturaDeCambio,
   type RenglonDelPlan,
 } from '../cambios-precio';
+import { agruparNiveles, escalasDeHoy, escalasPorProponer, publicadoTexto, type EscalaTecleada } from '../precio-por-volumen';
+import { ComprasVolumenEditorComponent } from './compras-volumen-editor.component';
 
 /** El texto con que el servidor dice que falta el motivo: aquí el motivo tiene su propio campo. */
 const FALTA_EL_MOTIVO = 'falta el motivo';
@@ -70,6 +72,7 @@ const DOCUMENTO: Record<ProductPriceChangeKind, string> = {
   branch_cost: 'Lista o acuerdo de la sucursal',
   markup: 'Documento de respaldo',
   price: 'Documento de respaldo',
+  volume: 'Documento de respaldo',
 };
 
 const mayuscula = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -91,12 +94,14 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
  *  · Al proponer, la pantalla se queda: el motivo y la lista siguen puestos para el siguiente producto de la misma lista.
  *  · La lista es del proveedor del producto donde se adjuntó. Si el siguiente es de otro proveedor, se quita y se dice:
  *    con la de otro, un costo quedaba aprobado sin segunda firma (D4) y sin su respaldo.
+ *  · `[CPK.1.7.5]` «Precio por volumen» trae la escala de hoy puesta y dice qué queda a la vista en catálogo y pedidos.
+ *    Kepler no guarda su motivo en el historial, así que ahí no se promete. Con `?cambia=volumen` abre en esa opción.
  *  · Lo tecleado no se pierde: salir, recargar o buscar otro producto con campos escritos pide confirmación.
  */
 @Component({
   selector: 'app-compras-cambio-precio-nuevo',
   standalone: true,
-  imports: [FormsModule, RouterLink, ButtonModule, ConfirmDialogModule, InputTextModule, SelectModule, TableModule, ToastModule, LoadStateComponent, SegmentedComponent, CatalogoMenuComponent],
+  imports: [FormsModule, RouterLink, ButtonModule, ConfirmDialogModule, InputTextModule, SelectModule, TableModule, ToastModule, LoadStateComponent, SegmentedComponent, CatalogoMenuComponent, ComprasVolumenEditorComponent],
   providers: [MessageService, ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:beforeunload)': 'alCerrarVentana($event)' },
@@ -194,6 +199,10 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
                 }
               </div>
             }
+            @case ('volume') {
+              <app-compras-volumen-editor [escalas]="escalas()" [calculadas]="planVigente() ? (plan()?.volume?.scales ?? null) : null" [impuestos]="impuestos()"
+                                          (escalasChange)="escalas.set($event)" (deshacer)="dejarComoHoy($event)" />
+            }
             @default {
               <div class="cpn-campos">
                 @if (kind() === 'branch_cost') {
@@ -247,34 +256,43 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
             @for (m of frenos(); track m) {
               <p class="cpn-freno"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ m }}</p>
             }
+            @if (frenaElVolumen()) {
+              <button pButton type="button" class="p-button-outlined p-button-sm" id="cpn-a-volumen" (click)="cambiarTipo('volume')"><span class="p-button-label">Corregir precio por volumen</span></button>
+            }
             @for (m of avisos(); track m) {
               <p class="cpn-sub"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ m }}</p>
             }
             @if (notaTramos(); as n) {
               <p class="cpn-sub" id="cpn-nota-tramos"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ n }}</p>
             }
-            <p class="cpn-sub">Costos sin impuestos · precios {{ impuestos() }}</p>
+            <p class="cpn-sub">{{ kind() === 'volume' ? 'Precios ' + impuestos() : 'Costos sin impuestos · precios ' + impuestos() }}</p>
             <div class="dt-scope">
               <p-table [value]="lasQueCambian()" dataKey="clave" class="dt-stack surf-table surf-table--plain" size="small">
                 <ng-template #header>
-                  <tr><th>Casilla</th><th class="comm-num">Antes</th><th class="comm-num">Después</th><th>Sucursales</th></tr>
+                  <tr><th>{{ kind() === 'volume' ? 'Unidad' : 'Casilla' }}</th><th class="comm-num">Antes</th><th class="comm-num">Después</th><th>Sucursales</th></tr>
                 </ng-template>
                 <ng-template #body let-r>
                   <tr>
-                    <td role="cell" data-label="Casilla">{{ r.rotulo }}</td>
+                    <td role="cell" [attr.data-label]="kind() === 'volume' ? 'Unidad' : 'Casilla'">{{ r.rotulo }}</td>
                     <td role="cell" data-label="Antes" class="comm-num">{{ r.antes }}</td>
                     <td role="cell" data-label="Después" class="comm-num cpn-nuevo">{{ r.despues }}</td>
                     <td role="cell" data-label="Sucursales">{{ sucursales(r) }}</td>
                   </tr>
                 </ng-template>
                 <ng-template #footer>
-                  <tr><td colspan="4" class="cpn-sub">{{ p.fields_total }} casillas en {{ conCasillas() }} sucursales</td></tr>
+                  <tr><td colspan="4" class="cpn-sub">{{ kind() === 'volume' ? '' : p.fields_total + ' casillas ' }}{{ kind() === 'volume' ? 'En' : 'en' }} {{ conCasillas() }} sucursales</td></tr>
                 </ng-template>
                 <ng-template #emptymessage>
                   <tr><td colspan="4" class="cpn-sub">No cambia ninguna casilla.</td></tr>
                 </ng-template>
               </p-table>
             </div>
+            @if (publicados().length) {
+              <h3 class="cpn-h2 cpn-publicado">En el catálogo y los pedidos</h3>
+              <ul class="cpn-unidades" id="cpn-publicado">
+                @for (t of publicados(); track t) { <li>{{ t }}</li> }
+              </ul>
+            }
             @if (historial().length) {
               <details class="cpn-historial">
                 <summary>Historial de precios de Kepler ({{ historial().length }})</summary>
@@ -304,7 +322,7 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
             <label for="cpn-motivo">Motivo</label>
             <input pInputText id="cpn-motivo" autocomplete="off" [maxlength]="motivoMaximo" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)"
                    aria-describedby="cpn-motivo-cuenta" />
-            <small class="cpn-sub" id="cpn-motivo-cuenta">{{ motivo().trim().length }} de {{ motivoMaximo }} · se guarda en el historial de precios de Kepler</small>
+            <small class="cpn-sub" id="cpn-motivo-cuenta">{{ motivo().trim().length }} de {{ motivoMaximo }}{{ kind() === 'volume' ? '' : ' · se guarda en el historial de precios de Kepler' }}</small>
           </div>
           <div class="cpn-campo">
             <span class="cpn-label">{{ documento() }}{{ kind() === 'branch_cost' ? '' : ' (opcional)' }}</span>
@@ -356,6 +374,7 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
     .cpn-error, .cpn-freno { color: var(--bad-fg); font-size: var(--fs-sm); margin: var(--sp-1) 0; }
     .cpn-hoy { margin-bottom: var(--sp-5); }
     .cpn-unidades { margin: 0 0 var(--sp-2); padding-left: var(--sp-5); display: grid; gap: var(--sp-1); font-variant-numeric: tabular-nums; }
+    .cpn-publicado { margin-top: var(--sp-3); }
     .cpn-paso { margin: var(--sp-5) 0; }
     .cpn-campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--sp-3); margin-top: var(--sp-3); }
     .cpn-campo { display: grid; gap: var(--sp-1); align-content: start; }
@@ -385,7 +404,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly hoyDelDescuento = hoyDelDescuento;
   readonly haceCuanto = haceCuanto;
   readonly proveedorTexto = proveedorTexto;
-  readonly tipos: SegOption[] = (['supplier_cost', 'markup', 'price', 'branch_cost'] as ProductPriceChangeKind[]).map((k) => ({ label: TIPO_TEXTO[k], value: k }));
+  readonly tipos: SegOption[] = (['supplier_cost', 'markup', 'price', 'volume', 'branch_cost'] as ProductPriceChangeKind[]).map((k) => ({ label: TIPO_TEXTO[k], value: k }));
 
   readonly sku = signal('');
   readonly buscando = signal(false);
@@ -399,6 +418,8 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly descuentos = signal<[string, string, string]>(['', '', '']);
   readonly markups = signal<[string, string, string]>(['', '', '']);
   readonly precios = signal<[string, string, string]>(['', '', '']);
+  /** `[CPK.1.7.5]` Los niveles de cada unidad, con los de hoy ya puestos. */
+  readonly escalas = signal<EscalaTecleada[]>([]);
   readonly sucursal = signal('');
   readonly motivo = signal('');
   readonly evidencia = signal<{ key: string; file_name: string } | null>(null);
@@ -486,6 +507,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   /** No se puede proponer nada para este producto: se dice arriba y no se pide capturar (lo que se sabe no se pide). */
   readonly bloqueado = computed(() => this.avisosDelProducto().length > 0);
 
+  private readonly porProponer = computed(() => escalasPorProponer(this.escalas()));
   readonly captura = computed<CapturaDeCambio>(() => ({
     product_code: this.estado()?.product_code ?? '',
     kind: this.kind(),
@@ -494,6 +516,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
     discounts: this.descuentos(),
     markups: this.markups(),
     prices: this.precios(),
+    tiers: this.porProponer().tiers,
     branch: this.sucursal(),
     reason: '',
     evidence_key: this.evidencia()?.key ?? null,
@@ -507,6 +530,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly renglones = computed<RenglonDelPlan[]>(() => {
     const p = this.plan();
     const f = this.ficha();
+    if (p?.kind === 'volume') return agruparNiveles(p.servers);
     return p && f ? agruparPlan(p.servers, f.units, this.estado()?.supplier_names ?? {}, this.motivo()) : [];
   });
   readonly lasQueCambian = computed(() => this.renglones().filter((r) => !r.historial));
@@ -516,14 +540,18 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly frenos = computed(() => (this.plan()?.why_not ?? []).filter((m) => m !== FALTA_EL_MOTIVO).map(mayuscula));
   readonly avisos = computed(() => avisosDelPlan(this.plan()?.servers ?? []));
   /** Los precios por volumen: conservan el markup de su tramo, y cuántos se mueven un centavo por redondeo. */
-  readonly notaTramos = computed(() => notaDeTramos(this.plan()?.servers ?? []));
+  readonly notaTramos = computed(() => (this.plan()?.kind === 'volume' ? null : notaDeTramos(this.plan()?.servers ?? [])));
+  /** Qué precio por volumen queda a la vista en la Suite con el cambio. */
+  readonly publicados = computed(() => (this.plan()?.volume?.published ?? []).map(publicadoTexto));
+  /** El cambio lo frena un precio por volumen mal puesto: se corrige en su propia opción. */
+  readonly frenaElVolumen = computed(() => this.kind() !== 'volume' && this.frenos().some((m) => /precios? por volumen no sale/i.test(m)));
 
   /** D4: un costo del proveedor con su lista adjunta queda aprobado al proponerlo (la misma regla que el servidor). */
   readonly sinSegundaFirma = computed(() => this.kind() === 'supplier_cost' && !!this.evidencia());
 
   /** Hay algo tecleado en los campos del cambio (de cualquier tipo: cambiar de tipo no los borra). */
   readonly hayCampos = computed(() =>
-    [this.costo(), ...this.descuentos(), ...this.markups(), ...this.precios()].some((v) => v.trim() !== ''));
+    this.escalas().some((e) => e.tocada) || [this.costo(), ...this.descuentos(), ...this.markups(), ...this.precios()].some((v) => v.trim() !== ''));
 
   readonly sePuede = computed(() => {
     const p = this.plan();
@@ -531,7 +559,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
       && (this.kind() !== 'branch_cost' || !!this.evidencia());
   });
   readonly porQueNoBoton = computed(() => {
-    if (!this.propuesta()) return 'Falta capturar el cambio.';
+    if (!this.propuesta()) return (this.kind() === 'volume' && this.porProponer().falta) || 'Falta capturar el cambio.';
     if (!this.planVigente()) return 'Calculando lo que cambiaría…';
     if (this.frenos().length) return 'Este cambio no se puede proponer.';
     if ((this.plan()?.fields_total ?? 0) === 0) return 'No cambia ninguna casilla.';
@@ -551,6 +579,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   }
 
   ngOnInit(): void {
+    if (this.route.snapshot.queryParamMap.get('cambia') === 'volumen') this.kind.set('volume');
     const sku = this.route.snapshot.queryParamMap.get('sku');
     if (sku) { this.sku.set(sku); this.buscar(); }
   }
@@ -596,6 +625,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
     this.svc.estado(codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (st) => {
         this.estado.set(st);
+        this.escalas.set(this.escalasDe(st));
         this.buscando.set(false);
         // Lo que el sistema ya sabe no se pregunta: el proveedor de la ficha viene puesto.
         this.elegirProveedor(st.servers[0]?.supplier_code ?? '');
@@ -633,6 +663,18 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   /** Cambiar de tipo no borra lo tecleado en el otro: volver a él lo recupera (ninguna acción pierde trabajo). */
   cambiarTipo(v: string): void {
     this.kind.set(v as ProductPriceChangeKind);
+  }
+
+  private escalasDe(st: ProductPriceStateDto): EscalaTecleada[] {
+    const f = st.servers[0];
+    return f ? escalasDeHoy(f.tiers, f.units) : [];
+  }
+
+  /** Regresa una unidad a los niveles que tiene hoy en Kepler. */
+  dejarComoHoy(unidad: string): void {
+    const st = this.estado();
+    const hoy = st ? this.escalasDe(st).find((e) => e.unidad === unidad) : null;
+    if (hoy) this.escalas.update((es) => es.map((e) => (e.unidad === unidad ? hoy : e)));
   }
 
   poner(s: WritableSignal<[string, string, string]>, i: number, v: string): void {
@@ -736,6 +778,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
     this.descuentos.set(['', '', '']);
     this.markups.set(['', '', '']);
     this.precios.set(['', '', '']);
+    this.escalas.set([]);
     this.sucursal.set('');
     this.tocados.set(new Set());
     this.plan.set(null);

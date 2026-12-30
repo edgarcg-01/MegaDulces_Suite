@@ -14,7 +14,7 @@ import {
 import { environment } from '../../../../environments/environment';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { sePuedeCancelar, type Accion } from '../pages/factura-global-pedidos.shared';
-import { diaLargo, idDe } from '../pages/factura-global.shared';
+import { conMayuscula, idDe, ventaDe } from '../pages/factura-global.shared';
 import { money } from '../pages/finanzas-format';
 import { plural } from '../pages/tickets-sin-factura.shared';
 
@@ -22,6 +22,7 @@ import { plural } from '../pages/tickets-sin-factura.shared';
  * `[CSU.GL.4]` — **El pie del panel de un día: timbrar su global** (anexo TF §8i). Un solo botón principal según en qué va: timbrar,
  * buscar en Kepler la que quedó por confirmar, o seguir con la siguiente. Pedirla sólo la guarda: la hace el worker, y la
  * pantalla se entera leyendo los pedidos (`cambio` avisa que hay que leerlos otra vez).
+ * `[CSU.GL.6.3]` En una sucursal semanal, el renglón es la semana: la pregunta y los avisos la nombran de lunes a domingo.
  */
 @Component({
   selector: 'app-factura-global-timbrar',
@@ -59,7 +60,7 @@ import { plural } from '../pages/tickets-sin-factura.shared';
       @case ('recien') {
         @if (siguiente(); as s) {
           <div class="ft-fila">
-            <span class="ft-cuanto">Sigue {{ s.nombre }}, venta del {{ diaLargo(s.fecha) }}</span>
+            <span class="ft-cuanto">Sigue {{ s.nombre }}, {{ ventaDelSiguiente(s) }}</span>
             <button pButton type="button" class="ft-tap" (click)="abrirSiguiente.emit()"><span class="p-button-label">Abrir siguiente</span></button>
           </div>
         }
@@ -90,7 +91,7 @@ export class FacturaGlobalTimbrarComponent {
   readonly accion = input.required<Accion>();
   readonly ahora = input.required<number>();
   /** La que sigue lista para timbrar, para ofrecerla al terminar ésta. */
-  readonly siguiente = input<{ nombre: string; fecha: string } | null>(null);
+  readonly siguiente = input<{ nombre: string; fecha: string; dia?: { semana?: { desde: string; hasta: string } } } | null>(null);
   /** Hay que volver a leer los pedidos; `dia`, también el día y la lista (los tickets cambiaron). */
   readonly cambio = output<{ dia: boolean }>();
   readonly abrirSiguiente = output<void>();
@@ -107,7 +108,7 @@ export class FacturaGlobalTimbrarComponent {
   };
   readonly money = money;
   readonly plural = plural;
-  readonly diaLargo = diaLargo;
+  readonly ventaDelSiguiente = (s: { fecha: string; dia?: { semana?: { desde: string; hasta: string } } }): string => ventaDe({ fecha: s.fecha, semana: s.dia?.semana });
   readonly sePuedeCancelar = sePuedeCancelar;
   readonly ocupado = signal(false);
   /**
@@ -132,7 +133,7 @@ export class FacturaGlobalTimbrarComponent {
     const pregunta: Confirmation = {
       key: 'factura-global',
       header: `¿Timbrar la global de ${warehouseName(d.sucursal)}?`,
-      message: `Venta del ${diaLargo(d.fecha)}: ${plural(d.deben.tickets, 'ticket', 'tickets')} por ${money(d.deben.importe)} con impuestos. Queda timbrada ante el SAT: si algo está mal, hay que cancelarla en Kepler.`,
+      message: `${conMayuscula(ventaDe(d))}: ${plural(d.deben.tickets, 'ticket', 'tickets')} por ${money(d.deben.importe)} con impuestos. Queda timbrada ante el SAT: si algo está mal, hay que cancelarla en Kepler.`,
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Timbrar global', rejectLabel: 'Revisar otra vez', defaultFocus: 'reject',
       acceptButtonStyleClass: 'p-button-sm', rejectButtonStyleClass: 'p-button-text p-button-sm',
@@ -169,7 +170,7 @@ export class FacturaGlobalTimbrarComponent {
     if (!p) return;
     const body: DescartarPedidoFacturaGlobalBody = { motivo: motivo.trim() };
     this.mandar(this.http.post<DescartarPedidoFacturaGlobalDto>(`${this.url}/${p.id}/descartar`, body), 'descartar el pedido', (r) => {
-      if (r.ok) this.toast.add({ severity: 'info', summary: 'Pedido descartado', detail: `${warehouseName(p.sucursal)}, venta del ${diaLargo(p.fecha)}`, life: 6000 });
+      if (r.ok) this.toast.add({ severity: 'info', summary: 'Pedido descartado', detail: `${warehouseName(p.sucursal)}, ${ventaDe(p)}`, life: 6000 });
       else this.aviso.set({ texto: `No se descartó. ${r.motivo}.`, mal: true });
       this.cambio.emit({ dia: false });
     });

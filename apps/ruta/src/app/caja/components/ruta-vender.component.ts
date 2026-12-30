@@ -26,6 +26,7 @@ import { VentaRutaService } from '../venta-ruta.service';
           @if (siguiente(a.l); as s) { <p class="cr-mini">{{ s }}</p> }
         </section>
       }
+      <ng-content select="[avisos]" />
       @if (otros().length) {
         <ul class="cr-lista">
           @for (o of otros(); track o.i) {
@@ -45,7 +46,7 @@ import { VentaRutaService } from '../venta-ruta.service';
     </div>
     <div class="cr-pie">
       <div class="cr-entre">
-        <span><small>Total, con impuestos</small><strong class="cr-total">{{ dinero(v.totales().total) }}</strong>@if (v.totales().ahorro) { <small>Ahorro por mayoreo {{ dinero(v.totales().ahorro) }}</small> }</span>
+        <span><small>{{ deCuantos() }}</small><strong class="cr-total">{{ dinero(v.totales().total) }}</strong>@if (v.totales().ahorro) { <small>Ahorro por mayoreo {{ dinero(v.totales().ahorro) }}</small> }</span>
         <button type="button" class="cr-cta cr-media" [disabled]="!v.totales().renglones" (click)="v.ir('cobrar')">Cobrar</button>
       </div>
     </div>`,
@@ -56,6 +57,8 @@ export class RutaVenderComponent {
   private readonly vista = computed(() => this.v.lineas().map((l, i) => ({ l, i })).reverse());
   readonly actual = computed(() => this.vista().find((x) => x.i === this.v.sel() && !x.l.quitado) ?? null);
   readonly otros = computed(() => this.vista().filter((x) => x.i !== this.actual()?.i));
+  /** Cuántos productos lleva, para compararlos con lo que se entrega: con cinco ya no caben en la pantalla. */
+  readonly deCuantos = computed(() => { const n = this.v.totales().renglones; return 'Total' + (n ? ' de ' + n + (n === 1 ? ' producto' : ' productos') : '') + ', con impuestos'; });
   readonly recibe = computed(() => {
     const c = this.v.cliente(), t = c?.permiso ? terminaEn(c.whatsapp) : null;
     return t ? 'Ticket por WhatsApp, termina en ' + t : 'Ticket impreso o con código QR';

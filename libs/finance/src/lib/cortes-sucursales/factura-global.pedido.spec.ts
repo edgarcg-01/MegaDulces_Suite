@@ -59,22 +59,22 @@ describe('[CSU.GL.3.2] qué queda escrito', () => {
     }
   });
   it('una en duda sólo es la nuestra si Kepler tiene una, con los mismos tickets', () => {
-    const g = { folio: '0000313', total: '10.30', tickets: 2 };
-    expect(camposDeLaVerificacion({ tickets: 2 }, [g], AHORA)).toMatchObject({ status: 'escrito', kepler_folio: '0000313', kepler_total: 10.3, written_at: AHORA });
-    expect(camposDeLaVerificacion({ tickets: 2 }, [], AHORA)).toBeNull();
-    expect(camposDeLaVerificacion({ tickets: 3 }, [g], AHORA)).toBeNull();
-    expect(camposDeLaVerificacion({ tickets: 2 }, [g, { ...g, folio: '0000314' }], AHORA)).toBeNull();
+    const g = { folio: '0000313', total: '10.30', tickets: 2, llaves: ['1|0000001', '3|0000002'] };
+    expect(camposDeLaVerificacion({ request: T }, [g], AHORA)).toMatchObject({ status: 'escrito', kepler_folio: '0000313', kepler_total: 10.3, written_at: AHORA });
+    expect(camposDeLaVerificacion({ request: T }, [], AHORA)).toBeNull();
+    expect(camposDeLaVerificacion({ request: [...T, { caja: '3', folio: '0000003', importe: 1 }] }, [g], AHORA)).toBeNull();
+    expect(camposDeLaVerificacion({ request: T }, [g, { ...g, folio: '0000314' }], AHORA)).toBeNull();
   });
   it('⛔ una en duda sólo se descarta si Kepler contesta que no tiene la nuestra y ya pasó el tiempo en que podía aparecer', () => {
-    const f = (status: EstadoPedidoGlobal, min = MINUTOS_PARA_DESCARTAR + 1) => ({ status, tickets: 2, updated_at: hace(min) });
-    const g = { folio: '0000313', total: '10.30', tickets: 2 };
+    const f = (status: EstadoPedidoGlobal, min = MINUTOS_PARA_DESCARTAR + 1) => ({ status, request: T, updated_at: hace(min) });
+    const g = { folio: '0000313', total: '10.30', tickets: 2, llaves: ['1|0000001', '3|0000002'] };
     expect(motivoParaNoDescartar(f('en_duda'), [], AHORA)).toBeNull();
     expect(motivoParaNoDescartar(f('en_duda'), null, AHORA)).toMatch(/Kepler no contesta/);
     expect(motivoParaNoDescartar(f('en_duda'), [g], AHORA)).toMatch(/Kepler sí la tiene, con el folio 0000313/);
     // Recién quedó en duda (a las 08:50 de México): Kepler la puede estar haciendo todavía, y pedir otra timbraría dos veces.
     expect(motivoParaNoDescartar(f('en_duda', 10), [], AHORA)).toMatch(/puede seguir haciéndola\. Vuelve a buscarla a las 09:05/);
     // Otra global de ese día, con otros tickets, no es la nuestra: no la deja atorada.
-    expect(motivoParaNoDescartar(f('en_duda'), [{ ...g, tickets: 1 }], AHORA)).toBeNull();
+    expect(motivoParaNoDescartar(f('en_duda'), [{ ...g, tickets: 1, llaves: ['1|0000001'] }], AHORA)).toBeNull();
     expect(motivoParaNoDescartar(f('pendiente', 0), null, AHORA)).toBeNull();
     for (const status of ['escribiendo', 'escrito', 'rechazado'] as const) expect(motivoParaNoDescartar(f(status), [], AHORA)).not.toBeNull();
   });

@@ -19,6 +19,7 @@
 import type { Knex } from 'knex';
 import { casarPorImporte, CUADRE_TOLERANCIA_PESOS, redondea2 } from './caja-cuadre.engine';
 import { casarLibroConKepler, cobroDeRutaComoKepler, indexaLibro, juntaCuadres, llaveKeplerDelLibro, marcaEnLibro } from './caja-kepler-libro.engine';
+import { renglonesLigados } from './caja-pagos-ligados.query';
 import { fechaDeVentaDeclarada, leerVentaDeRuta } from './caja-ruta.engine';
 import type { HuecoEntrada, TipoHueco } from './caja-huecos.engine';
 import type { ConteoBoveda, MovBoveda } from './caja-boveda.engine';
@@ -164,7 +165,9 @@ async function huecosDelCuadre(trx: Trx, tenantId: string, from: string, to: str
       .where((w: Knex.QueryBuilder) => w.whereIn('origen_ref', keys).orWhereIn('declared_doc_ref', keys))
       .select('folio', 'estado', 'origen_tipo', 'origen_ref', 'declared_doc_ref'))
     : [];
-  for (const s of marcaEnLibro(solosK, indexaLibro(yaEnLibro as any[]))) {
+  // `[PGP.266]` R2 — Y el `X-D-26` cuyo dinero ya está en el libro por el documento que paga.
+  const ligados = await mide(t, 'cuadre', () => renglonesLigados(trx, keys));
+  for (const s of marcaEnLibro(solosK, indexaLibro([...(yaEnLibro as any[]), ...ligados]))) {
     if (s.en_libro) continue;
     if (s.signo == null || s.signo === 0) {
       salida.push({ tipo: 'sin_direccion', fecha: s.fecha, monto: s.importe, ref: s.key, etiqueta: `${s.key.split('|').slice(1, 3).join(' ')} llega de Kepler sin dirección (no se sabe si entra o sale)` });

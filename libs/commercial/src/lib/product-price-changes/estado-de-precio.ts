@@ -5,7 +5,7 @@
  * (`estado-de-precio.spec.ts`); el servicio sólo lee, llama aquí y guarda.
  */
 import { createHash } from 'node:crypto';
-import type { EstadoDePrecioEnServidor, PlanDePrecioEnServidor, PropuestaDePrecio } from '@megadulces/platform-core';
+import { normalizarVolumen, type EstadoDePrecioEnServidor, type PlanDePrecioEnServidor, type PropuestaDePrecio, type PropuestaDeVolumen } from '@megadulces/platform-core';
 import { warehouseName } from '@megadulces/contracts';
 import type {
   ProductPriceChangeKind,
@@ -29,7 +29,7 @@ export interface FilaFicha {
 export interface FilaLista { s: string; prov: string; costo: Texto; d1: Texto; d2: Texto; t1: Texto; t2: Texto; t3: Texto }
 export interface FilaTramo { s: string; u: string; n: string; desde: Texto; hasta: Texto; m: Texto; p: Texto }
 
-export const TIPOS_DE_CAMBIO: readonly ProductPriceChangeKind[] = ['supplier_cost', 'markup', 'price', 'branch_cost'];
+export const TIPOS_DE_CAMBIO: readonly ProductPriceChangeKind[] = ['supplier_cost', 'markup', 'price', 'branch_cost', 'volume'];
 /** El motivo va a la bitácora de Kepler (`kdpv_bitacora_precios.c9`). ⚠️ Su longitud en la base NO está medida
  *  (`[CPK.0.2]`, desde `md`): el tope de 80 es prudente, no medido. */
 export const MOTIVO_MAXIMO = 80;
@@ -65,7 +65,7 @@ export function armarEstados(fichas: FilaFicha[], lista: FilaLista[], tramos: Fi
         descuentos: [vacio(r.d1), vacio(r.d2), null] as [Texto, Texto, Texto],
         totales: [vacio(r.t1), vacio(r.t2), vacio(r.t3)] as [Texto, Texto, Texto],
       })),
-    tramos: tramos.filter((t) => t.s === f.s).map((t) => ({ unidad: t.u, nivel: t.n, markup: vacio(t.m), precio: vacio(t.p) })),
+    tramos: tramos.filter((t) => t.s === f.s).map((t) => ({ unidad: t.u, nivel: t.n, desde: vacio(t.desde), hasta: vacio(t.hasta), markup: vacio(t.m), precio: vacio(t.p) })),
   }));
 }
 
@@ -98,7 +98,7 @@ export function estadoADto(e: EstadoDePrecioEnServidor, tramos: FilaTramo[]): Pr
 /**
  * La huella de lo leído: si al aprobar no es la misma, lo vivo cambió desde que se propuso y la propuesta se vence
  * (§4.8). Mira sólo lo que entra al cálculo (no la descripción) y compara números como números, para que «10.000000» y
- * «10» no venzan nada.
+ * «10» no venzan nada. De un nivel de volumen mira también «desde» y «hasta» (`[CPK.1.7.2]`).
  */
 export function huellaDeEstados(estados: EstadoDePrecioEnServidor[]): string {
   const num = (v: Texto) => (v == null ? '' : Number.isFinite(Number(v)) ? String(Number(v)) : v.trim());
@@ -111,7 +111,7 @@ export function huellaDeEstados(estados: EstadoDePrecioEnServidor[]): string {
       l: [...e.lista].sort((a, b) => a.proveedor.localeCompare(b.proveedor))
         .map((r) => [r.proveedor, num(r.costo), ...r.descuentos.map(num), ...r.totales.map(num)]),
       t: [...e.tramos].sort((a, b) => `${a.unidad}|${a.nivel}`.localeCompare(`${b.unidad}|${b.nivel}`))
-        .map((t) => [t.unidad, num(t.nivel), num(t.markup), num(t.precio)]),
+        .map((t) => [t.unidad, num(t.nivel), num(t.desde ?? null), num(t.hasta ?? null), num(t.markup), num(t.precio)]),
     }));
   return createHash('sha256').update(JSON.stringify(canon)).digest('hex');
 }
@@ -125,7 +125,7 @@ const CLAVE = /^\S{1,30}$/;
 export interface PropuestaValidada {
   codigo: string;
   kind: ProductPriceChangeKind;
-  propuesta: PropuestaDePrecio;
+  propuesta: PropuestaDePrecio | PropuestaDeVolumen;
   /** Lo que se guarda en `proposed`: la captura normalizada, con su base de dinero (ley 2). */
   guardada: Record<string, unknown>;
   motivo: string | null;
@@ -144,7 +144,7 @@ export function validarPropuesta(dto: Partial<ProposeProductPriceChangeDto> | un
   if (!TIPOS_DE_CAMBIO.includes(kind)) e.push(`el tipo de cambio debe ser uno de ${TIPOS_DE_CAMBIO.join(', ')}`);
 
   const motivo = vacio(d.reason);
-  if (o.exigirMotivo && (!motivo || motivo.length < 3)) e.push('el motivo es obligatorio (mínimo 3 letras): va a la bitácora de Kepler');
+  if (o.exigirMotivo && (!motivo || motivo.length < 3)) e.push(`el motivo es obligatorio (mínimo 3 letras)${kind === 'volume' ? '' : ': va a la bitácora de Kepler'}`);
   if (motivo && motivo.length > MOTIVO_MAXIMO) e.push(`el motivo cabe en ${MOTIVO_MAXIMO} caracteres`);
   const evidencia = vacio(d.evidence_url);
   if (evidencia && evidencia.length > 1000) e.push('la liga de la evidencia es demasiado larga');
@@ -165,7 +165,9 @@ export function validarPropuesta(dto: Partial<ProposeProductPriceChangeDto> | un
     for (const c of campos) if (d[c] != null) e.push(`«${c}» no va en un cambio de tipo ${kind}`);
   };
 
-  let propuesta: PropuestaDePrecio | null = null;
+  if (kind !== 'volume') sobra(['tiers']);
+
+  let propuesta: PropuestaDePrecio | PropuestaDeVolumen | null = null;
   let guardada: Record<string, unknown> = {};
   let sucursal: string | null = null;
   if (kind === 'supplier_cost' || kind === 'branch_cost') {
@@ -196,6 +198,20 @@ export function validarPropuesta(dto: Partial<ProposeProductPriceChangeDto> | un
     sobra(['supplier_code', 'cost', 'discounts', 'markups', 'branch']);
     const precios = tres(d.prices, 'el precio', (x) => x > 0, 'mayor que cero');
     if (precios) { propuesta = { kind, precios }; guardada = { kind, prices: precios }; }
+  } else if (kind === 'volume') {
+    // `[CPK.1.7.3]` La captura llega en el inglés del contrato; las reglas viven en el armador (`normalizarVolumen`).
+    sobra(['supplier_code', 'cost', 'discounts', 'markups', 'prices', 'branch']);
+    const v = normalizarVolumen(Array.isArray(d.tiers)
+      ? d.tiers.map((x) => ({
+        unidad: x?.unit,
+        niveles: Array.isArray(x?.levels) ? x.levels.map((y) => ({ desde: y?.from, hasta: y?.to ?? null, markup: y?.markup ?? null, precio: y?.price ?? null })) : [],
+      }))
+      : null);
+    e.push(...v.errores);
+    if (!v.errores.length) {
+      propuesta = v.propuesta;
+      guardada = { kind, tiers: v.propuesta.unidades.map((u) => ({ unit: u.unidad, levels: u.niveles.map((y) => ({ from: y.desde, to: y.hasta, markup: y.markup, price: y.precio })) })) };
+    }
   }
 
   if (e.length || !propuesta) return { ok: false, errores: e.length ? e : ['la propuesta no está completa'] };
@@ -271,7 +287,9 @@ export function sePuedeProponer(a: {
     porQueNo.push(`${todas ? 'En todas las sucursales' : nombres(servidores)}: ${m}`);
   }
   const casillas = a.planes.reduce((n, p) => n + p.casillas.length, 0);
-  if (a.estados.length && !a.planes.some((p) => p.motivos.length) && casillas === 0) porQueNo.push('la propuesta no cambia la lista, el markup, el costo ni el precio');
+  if (a.estados.length && !a.planes.some((p) => p.motivos.length) && casillas === 0) {
+    porQueNo.push(a.kind === 'volume' ? 'los precios por volumen ya están así: no hay nada que cambiar' : 'la propuesta no cambia la lista, el markup, el costo ni el precio');
+  }
   if (!a.motivo || a.motivo.length < 3) porQueNo.push(FALTA_EL_MOTIVO);
   if (a.activo) porQueNo.push(porQueNoOtro(a.activo.folio, a.activo.status));
   return { puede: porQueNo.length === 0, porQueNo, casillas };

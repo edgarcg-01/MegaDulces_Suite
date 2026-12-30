@@ -38,8 +38,9 @@ import { money, dmy } from './finanzas-format';
 import { SUCURSALES_POS } from './finanzas-facturas-contado.component';
 import { fechaDeIso, isoDeFecha, plural, sumaImportes } from './tickets-sin-factura.shared';
 import {
-  DIAS_MAXIMOS, ETAPAS, FILTROS, atraso, camposDelTicket, diaLargo, enumera, estadoEnPalabras, gruposDelDia, idDe, lectura, pasaFiltro, porTimbrar, queSigue,
-  revision, sinNada, sinVenta, ticketsDelGrupo, timbradas, totalGlobales, totales, universo, type Filtro, type Grupo, type Renglon, type RenglonTicket, type Vista,
+  DIAS_MAXIMOS, ETAPAS, FILTROS, atraso, camposDelTicket, conMayuscula, cubre, diasDeVenta, enumera, estadoEnPalabras, gruposDelDia, idDe, lectura, nombreDelDia,
+  pasaFiltro, porTimbrar, queSigue, revision, seTimbraDesde, sinNada, sinVenta, ticketsDelGrupo, timbradas, totalGlobales, totales, universo, ventaDe, type Filtro,
+  type Grupo, type Renglon, type RenglonTicket, type Vista,
 } from './factura-global.shared';
 import { accionDe, capturaDe, enCurso, notaDelPedido, pedidaDesdeAqui, type Etapa } from './factura-global-pedidos.shared';
 import { FacturaGlobalTimbrarComponent } from '../components/factura-global-timbrar.component';
@@ -60,6 +61,9 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
  *
  * `[CSU.GL.4]` En una sucursal encendida, Contabilidad la timbra desde el panel (`app-factura-global-timbrar`); en las demás se
  * hace en Kepler y la pantalla lo dice. Aquí se leen los pedidos y, mientras haya uno en curso, se vuelven a leer solos.
+ *
+ * `[CSU.GL.6.3]` En una sucursal que timbra por semana, el renglón es la semana: «Semana abierta» mientras no cierra, y su panel
+ * la abre día por día («Por día») con cada ticket y su día.
  */
 @Component({
   selector: 'app-finanzas-factura-global',
@@ -137,17 +141,19 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                   <th scope="col" class="ta-r comm-num" pSortableColumn="total">Total con impuestos <p-sort-icon field="total" /></th>
                 </tr></ng-template>
                 <ng-template #body let-r>
-                  <tr [pSelectableRow]="r" [attr.aria-label]="'Abrir ' + r.nombre + ', ' + dmy(r.fecha)">
+                  <tr [pSelectableRow]="r" [attr.aria-label]="'Abrir ' + r.nombre + ', ' + diasDeVenta(r.dia)">
                     <td role="cell" data-label="Sucursal"><span class="fg-strong">{{ r.nombre }}</span></td>
-                    <td role="cell" data-label="Día de venta"><div class="fg-celda"><span class="num">{{ dmy(r.fecha) }}</span>@if (espera(r.fecha); as e) { <span class="fg-sub">{{ e }}</span> }</div></td>
+                    <td role="cell" data-label="Día de venta"><div class="fg-celda"><span class="num">{{ diasDeVenta(r.dia) }}</span>@if (subDelDia(r); as e) { <span class="fg-sub">{{ e }}</span> }</div></td>
                     <td role="cell" data-label="Estado"><div class="fg-celda">
                       @if (r.etapa) { <span class="fg-ico"><i class="pi" [class.pi-question-circle]="r.etapa === 'por_confirmar'" [class.pi-sync]="r.etapa === 'timbrando'" aria-hidden="true"></i> {{ enEtapa(r.etapa) }}</span> }
-                      @else if (r.dia.estado === 'por_timbrar') { <span class="fg-ico"><i class="pi pi-check" aria-hidden="true"></i> Lista</span> } @else { <span class="fg-ico"><i class="pi pi-clock" aria-hidden="true"></i> Falta un corte</span> }
-                      <span class="fg-sub">{{ r.dia.cortes.cerrados }} de {{ r.dia.cortes.total }} cortes cerrados</span></div></td>
+                      @else if (r.dia.estado === 'por_timbrar') { <span class="fg-ico"><i class="pi pi-check" aria-hidden="true"></i> Lista</span> }
+                      @else if (r.dia.estado === 'semana_abierta') { <span class="fg-ico"><i class="pi pi-calendar" aria-hidden="true"></i> Semana abierta</span> }
+                      @else { <span class="fg-ico"><i class="pi pi-clock" aria-hidden="true"></i> Falta un corte</span> }
+                      <span class="fg-sub">{{ subDelEstado(r) }}</span></div></td>
                     <td role="cell" class="ta-r num" data-label="Deben entrar">{{ n(r.tickets) }}</td>
                     @if (hayEsperan()) { <td role="cell" class="ta-r num" data-label="Esperan su corte">{{ n(r.esperan) }}</td> }
                     <td role="cell" class="ta-r num" data-label="Ya con factura">{{ n(r.fuera) }}</td>
-                    <td role="cell" class="ta-r num" data-label="Total con impuestos"><div class="fg-celda"><span class="fg-strong">{{ money(r.total) }}</span>@if (r.dia.estado === 'falta_corte') { <span class="fg-sub">hasta ahora</span> }</div></td>
+                    <td role="cell" class="ta-r num" data-label="Total con impuestos"><div class="fg-celda"><span class="fg-strong">{{ money(r.total) }}</span>@if (r.dia.estado === 'falta_corte' || r.dia.estado === 'semana_abierta') { <span class="fg-sub">hasta ahora</span> }</div></td>
                   </tr>
                 </ng-template>
                 <ng-template #footer><tr class="fg-total">
@@ -155,7 +161,7 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                   <td role="cell" class="ta-r num" data-label="Deben entrar">{{ n(suma().tickets) }}</td>
                   @if (hayEsperan()) { <td role="cell" class="ta-r num" data-label="Esperan su corte">{{ n(suma().esperan) }}</td> }
                   <td role="cell" class="ta-r num" data-label="Ya con factura">{{ n(suma().fuera) }}</td>
-                  <td role="cell" class="ta-r num" data-label="Total con impuestos"><div class="fg-celda"><span class="fg-strong">{{ money(suma().total) }}</span>@if (hayEsperan()) { <span class="fg-sub">hasta ahora</span> }</div></td>
+                  <td role="cell" class="ta-r num" data-label="Total con impuestos"><div class="fg-celda"><span class="fg-strong">{{ money(suma().total) }}</span>@if (hastaAhora()) { <span class="fg-sub">hasta ahora</span> }</div></td>
                 </tr></ng-template>
               </p-table>
             } @else {
@@ -171,10 +177,10 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                   <th scope="col" pSortableColumn="capturada">Timbrada <p-sort-icon field="capturada" /></th>
                 </tr></ng-template>
                 <ng-template #body let-r>
-                  <tr [pSelectableRow]="r" [attr.aria-label]="'Abrir la global de ' + r.nombre + ', ' + dmy(r.fecha)">
+                  <tr [pSelectableRow]="r" [attr.aria-label]="'Abrir la global de ' + r.nombre + ', ' + diasDeVenta(r.dia)">
                     <td role="cell" data-label="Factura"><span class="fg-mono fg-strong">{{ r.folios }}</span></td>
                     <td role="cell" data-label="Sucursal">{{ r.nombre }}</td>
-                    <td role="cell" class="num" data-label="Día de venta">{{ dmy(r.fecha) }}</td>
+                    <td role="cell" data-label="Día de venta"><div class="fg-celda"><span class="num">{{ diasDeVenta(r.dia) }}</span>@if (r.dia.semana) { <span class="fg-sub">Semanal</span> }</div></td>
                     <td role="cell" class="ta-r num" data-label="Tickets">@if (r.tickets) { {{ n(r.tickets) }} } @else { <span class="muted">Sin dato</span> }</td>
                     <td role="cell" class="ta-r num" data-label="Total con impuestos">@if (r.total !== null) { <span class="fg-strong">{{ money(r.total) }}</span> } @else { <span class="muted">Sin dato</span> }</td>
                     <td role="cell" class="fg-sep" data-label="Revisión"><div class="fg-tags">@if (r.etapa) { <p-tag [value]="enEtapa(r.etapa)" [severity]="r.etapa === 'por_confirmar' ? 'warn' : 'secondary'" /> } @if (r.dia.estado === 'cuadra') { <span>Cuadra</span> } @for (x of revision(r.dia); track x.texto) { <p-tag [value]="x.texto" [severity]="x.tono" /> }</div></td>
@@ -214,7 +220,7 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                 <span>con impuestos{{ deCuantos(dia) }}</span>
                 <span class="fg-hint">{{ lectura(dia) }}</span></p>
 
-              @if (sigue(); as s) { <p class="fg-note" role="note"><i class="pi" [class.pi-clock]="dia.estado === 'falta_corte'" [class.pi-exclamation-triangle]="dia.estado === 'difiere'" [class.pi-arrow-right]="dia.estado === 'por_timbrar'" aria-hidden="true"></i><span>{{ s }}</span></p> }
+              @if (sigue(); as s) { <p class="fg-note" role="note"><i class="pi" [class.pi-clock]="dia.estado === 'falta_corte'" [class.pi-calendar]="dia.estado === 'semana_abierta'" [class.pi-exclamation-triangle]="dia.estado === 'difiere'" [class.pi-arrow-right]="dia.estado === 'por_timbrar'" aria-hidden="true"></i><span>{{ s }}</span></p> }
 
               @if (nota(); as s) { <p class="fg-note" role="status"><i class="pi" [class.pi-sync]="accion() === 'timbrando'" [class.pi-check]="accion() === 'recien'" [class.pi-exclamation-triangle]="accion() !== 'timbrando' && accion() !== 'recien'" aria-hidden="true"></i><span>{{ s }}</span></p> }
               @if (pedidosErr() && dia.estado === 'por_timbrar') { <p class="fg-note" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i><span>No se pudo leer si se timbra desde aquí. <button type="button" class="fg-link" (click)="cargarPedidos()">Reintentar</button></span></p> }
@@ -270,16 +276,19 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                 <p-table [value]="ticketsVisibles()" size="small" class="surf-table dt-stack" [paginator]="ticketsVisibles().length > 25" [rows]="25" [(first)]="primerTicket" [pageLinks]="3" [showCurrentPageReport]="true" currentPageReportTemplate="{first}–{last} de {totalRecords}">
                   <ng-template #header><tr class="fg-thr">
                     <th scope="col" pSortableColumn="documento">Ticket <p-sort-icon field="documento" /></th>
+                    @if (semanal()) { <th scope="col" pSortableColumn="fecha">Día <p-sort-icon field="fecha" /></th> }
                     @if (conMotivo()) { <th scope="col" pSortableColumn="motivo">Motivo <p-sort-icon field="motivo" /></th> }
                     <th scope="col" class="ta-r comm-num" pSortableColumn="importe">Con impuestos <p-sort-icon field="importe" /></th>
                   </tr></ng-template>
                   <ng-template #body let-t><tr>
                     <td role="cell" data-label="Ticket"><div class="fg-celda"><span class="fg-mono">{{ t.documento }}</span><span class="fg-sub">Caja {{ t.caja }}</span>@if (!conMotivo() && t.motivo) { <span class="fg-sub">{{ t.motivo }}@if (t.papeles) {: <span class="fg-mono">{{ t.papeles }}</span>}</span> }</div></td>
+                    @if (semanal()) { <td role="cell" data-label="Día"><div class="fg-celda"><span class="num">{{ t.fecha ? dmy(t.fecha) : '' }}</span>@if (t.fecha) { <span class="fg-sub">{{ nombreDelDia(t.fecha) }}</span> }</div></td> }
                     @if (conMotivo()) { <td role="cell" data-label="Motivo"><div class="fg-celda"><span>{{ t.motivo }}</span>@if (t.papeles) { <span class="fg-sub fg-mono">{{ t.papeles }}</span> }</div></td> }
                     <td role="cell" class="ta-r num" data-label="Con impuestos">{{ money(t.importe) }}</td>
                   </tr></ng-template>
                   <ng-template #footer><tr class="fg-total">
                     <td role="cell"><span class="fg-strong">Total</span> <span class="fg-sub">{{ plural(ticketsVisibles().length, 'ticket', 'tickets') }}</span></td>
+                    @if (semanal()) { <td role="cell"></td> }
                     @if (conMotivo()) { <td role="cell"></td> }
                     <td role="cell" class="ta-r num" data-label="Con impuestos"><span class="fg-strong">{{ money(totalTickets()) }}</span></td>
                   </tr></ng-template>
@@ -292,6 +301,34 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                 <div class="fg-empty"><span>Ningún ticket con «{{ tq() }}».</span><button type="button" class="fg-link" (click)="tq.set('')">Ver todos</button></div>
               }
 
+              @if (d.dias; as dias) {
+                <h3 class="fg-h3">Por día</h3>
+                <p-table [value]="dias" size="small" class="surf-table dt-stack">
+                  <ng-template #header><tr class="fg-thr">
+                    <th scope="col" pSortableColumn="fecha">Día <p-sort-icon field="fecha" /></th>
+                    <th scope="col" pSortableColumn="cortes.cerrados">Cortes <p-sort-icon field="cortes.cerrados" /></th>
+                    <th scope="col" class="ta-r comm-num" pSortableColumn="deben.tickets">Deben entrar <p-sort-icon field="deben.tickets" /></th>
+                    <th scope="col" class="ta-r comm-num" pSortableColumn="deben.importe">Con impuestos <p-sort-icon field="deben.importe" /></th>
+                  </tr></ng-template>
+                  <ng-template #body let-x><tr>
+                    <td role="cell" data-label="Día"><div class="fg-celda"><span class="num">{{ dmy(x.fecha) }}</span><span class="fg-sub">{{ nombreDelDia(x.fecha) }}</span></div></td>
+                    <td role="cell" data-label="Cortes">@if (!x.cortes.total) { <span class="muted">Sin venta de contado</span> }
+                      @else if (x.cortes.cerrados === x.cortes.total) { <span class="fg-ico"><i class="pi pi-check" aria-hidden="true"></i> {{ plural(x.cortes.total, 'corte cerrado', 'cortes cerrados') }}</span> }
+                      @else { <div class="fg-celda"><span class="fg-ico"><i class="pi pi-clock" aria-hidden="true"></i> {{ x.cortes.cerrados }} de {{ x.cortes.total }} cerrados</span>@if (x.esperan.tickets) { <span class="fg-sub">{{ plural(x.esperan.tickets, 'ticket espera', 'tickets esperan') }}, {{ money(x.esperan.importe) }}</span> }</div> }</td>
+                    <td role="cell" class="ta-r num" data-label="Deben entrar">{{ n(x.deben.tickets) }}</td>
+                    <td role="cell" class="ta-r num" data-label="Con impuestos">{{ money(x.deben.importe) }}</td>
+                  </tr></ng-template>
+                  <ng-template #footer><tr class="fg-total">
+                    <td role="cell" colspan="2"><span class="fg-strong">Total</span></td>
+                    <td role="cell" class="ta-r num" data-label="Deben entrar">{{ n(dia.deben.tickets) }}</td>
+                    <td role="cell" class="ta-r num" data-label="Con impuestos"><span class="fg-strong">{{ money(dia.deben.importe) }}</span></td>
+                  </tr></ng-template>
+                </p-table>
+                <div class="dt-totales" role="group" aria-label="Total de los días"><p>Total</p><dl>
+                  <div><dt>Deben entrar</dt><dd>{{ n(dia.deben.tickets) }}</dd></div>
+                  <div><dt>Con impuestos</dt><dd><strong>{{ money(dia.deben.importe) }}</strong></dd></div>
+                </dl></div>
+              } @else {
               <h3 class="fg-h3">Por caja</h3>
               <p-table [value]="d.cajas" size="small" class="surf-table dt-stack">
                 <ng-template #header><tr class="fg-thr">
@@ -316,6 +353,7 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                 <div><dt>Deben entrar</dt><dd>{{ n(dia.deben.tickets) }}</dd></div>
                 <div><dt>Con impuestos</dt><dd><strong>{{ money(dia.deben.importe) }}</strong></dd></div>
               </dl></div>
+              }
 
               @if (conPie()) {
                 <app-factura-global-timbrar [dia]="dia" [pedido]="pedido() ?? null" [accion]="accion()" [ahora]="ahora()" [siguiente]="siguiente()" (cambio)="alCambiar($event)" (abrirSiguiente)="abrir(siguiente())" />
@@ -415,6 +453,8 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
   readonly lectura = lectura;
   readonly revision = revision;
   readonly enumera = enumera;
+  readonly diasDeVenta = diasDeVenta;
+  readonly nombreDelDia = nombreDelDia;
   readonly enEtapa = (e: Exclude<Etapa, null>): string => ETAPAS[e];
   readonly capturada = (p: PedidoFacturaGlobalDto): string => { const [f, h] = capturaDe(p).split(' '); return `${dmy(f)} ${h}`; };
   readonly hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
@@ -425,6 +465,13 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
   readonly porId = (_: number, r: Renglon): string => r.id;
   n(x: number): string { return x.toLocaleString('es-MX'); }
   espera(fecha: string): string { return atraso(fecha, this.hoy); }
+  /** `[CSU.GL.6.3]` Bajo el día de venta: si es una semana, y cuánto lleva esperando. */
+  subDelDia(r: Renglon): string { return [r.dia.semana ? 'Semanal' : '', this.espera(r.fecha)].filter(Boolean).join(', '); }
+  /** Bajo el estado: cuántos cortes cerraron o, en una semana abierta, desde cuándo se timbra. */
+  subDelEstado(r: Renglon): string {
+    const s = r.dia.semana;
+    return r.dia.estado === 'semana_abierta' && s ? `se timbra desde el ${dmy(seTimbraDesde(s))}` : `${r.dia.cortes.cerrados} de ${r.dia.cortes.total} cortes cerrados`;
+  }
 
   readonly vista = signal<Vista>('pend');
   readonly filtro = signal<Filtro>('');
@@ -467,6 +514,8 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
   });
   readonly suma = computed(() => totales(this.visibles()));
   readonly hayEsperan = computed(() => this.suma().esperan > 0);
+  /** `[CSU.GL.6.3]` Una semana abierta suma lo vendido hasta ayer: el total todavía crece. */
+  readonly hastaAhora = computed(() => this.hayEsperan() || this.visibles().some((r) => r.dia.estado === 'semana_abierta'));
   /** Los del pie, para la tabla apilada, donde el pie no se ve. */
   readonly totalesLista = computed<{ rotulo: string; valor: string; fuerte?: boolean }[]>(() => {
     const s = this.suma();
@@ -477,7 +526,7 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
         { rotulo: 'Deben entrar', valor: this.n(s.tickets) },
         ...(esperan ? [{ rotulo: 'Esperan su corte', valor: this.n(s.esperan) }] : []),
         { rotulo: 'Ya con factura', valor: this.n(s.fuera) },
-        { rotulo: esperan ? 'Total con impuestos, hasta ahora' : 'Total con impuestos', valor: total, fuerte: true },
+        { rotulo: this.hastaAhora() ? 'Total con impuestos, hasta ahora' : 'Total con impuestos', valor: total, fuerte: true },
       ];
     }
     return [
@@ -533,10 +582,12 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
       const listas = pend.filter((r) => pasaFiltro(r, 'por_timbrar'));
       const esperan = pend.filter((r) => pasaFiltro(r, 'falta_corte'));
       const dudas = pend.filter((r) => pasaFiltro(r, 'por_confirmar'));
+      const abiertas = pend.filter((r) => pasaFiltro(r, 'semana_abierta'));
       return [
         ...(dudas.length ? [{ label: 'Por confirmar', value: dudas.length, format: 'number' as const, tone: 'warn' as const, drill: 'por_confirmar', drillLabel: ver('Por confirmar', dudas.length, 'sólo ésas'), sub: [...new Set(dudas.map((r) => r.nombre))].join(', ') }] : []),
         { label: 'Listas para timbrar', value: listas.length, format: 'number', drill: 'por_timbrar', drillLabel: ver('Listas para timbrar', listas.length, 'sólo ésas'), sub: `${money(sumaImportes(listas, (r) => r.total))} con impuestos` },
         { label: 'Falta un corte', value: esperan.length, format: 'number', drill: 'falta_corte', drillLabel: ver('Falta un corte', esperan.length, 'sólo ésas'), sub: [...new Set(esperan.map((r) => r.nombre))].join(', ') || 'ninguna' },
+        ...(abiertas.length ? [{ label: 'Semana abierta', value: abiertas.length, format: 'number' as const, drill: 'semana_abierta', drillLabel: ver('Semana abierta', abiertas.length, 'sólo ésas'), sub: [...new Set(abiertas.map((r) => r.nombre))].join(', ') }] : []),
       ];
     }
     const t = totales(hist);
@@ -602,17 +653,22 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
 
   readonly abierto = computed(() => {
     const a = this.abre();
-    return a ? this.visibles().find((r) => r.sucursal === a.sucursal && r.fecha === a.fecha) ?? null : null;
+    return a ? this.visibles().find((r) => cubre(r.dia, a)) ?? null : null;
+  });
+  /** `[CSU.GL.6.3]` El renglón abierto: el leído, o el de la lista mientras llega. En una semana, su fecha es la de la lista, no la de la liga. */
+  private readonly elDia = computed<DiaFacturaGlobalDto | null>(() => {
+    const a = this.abre();
+    return a ? this.det()?.dia ?? this.data()?.dias.find((d) => cubre(d, a)) ?? null : null;
   });
   readonly tituloPanel = computed(() => SUCURSALES_POS.find((s) => s.codigo === this.abre()?.sucursal)?.nombre ?? '');
-  readonly subtituloPanel = computed(() => { const a = this.abre(); return a ? `Venta del ${diaLargo(a.fecha)}` : null; });
+  readonly subtituloPanel = computed(() => { const a = this.abre(); return a ? conMayuscula(ventaDe(this.elDia() ?? a)) : null; });
   readonly granTotal = computed(() => {
     const d = this.det()?.dia;
     if (!d) return '';
     const t = d.globales.length ? totalGlobales(d.globales) : d.deben.importe;
     return t === null ? 'Sin dato' : money(t);
   });
-  readonly pedido = computed(() => { const a = this.abre(); return a ? this.porDia().get(idDe(a)) : undefined; });
+  readonly pedido = computed(() => { const a = this.elDia() ?? this.abre(); return a ? this.porDia().get(idDe(a)) : undefined; });
   readonly accion = computed(() => {
     const dia = this.det()?.dia;
     return dia ? accionDe({ dia, pedido: this.pedido(), pedidos: this.pedidos(), permiso: this.puedeTimbrar(), ahora: this.ahora() }) : null;
@@ -624,7 +680,7 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
   /** La siguiente que se puede timbrar desde aquí, en el orden de la lista. */
   readonly siguiente = computed<Renglon | null>(() => this.pend().find((r) => accionDe({
     dia: r.dia, pedido: this.porDia().get(r.id), pedidos: this.pedidos(), permiso: this.puedeTimbrar(), ahora: this.ahora(),
-  }) === 'timbrar' && r.id !== (this.abre() ? idDe(this.abre() as { sucursal: string; fecha: string }) : '')) ?? null);
+  }) === 'timbrar' && r.id !== idDe(this.elDia() ?? this.abre() ?? { sucursal: '', fecha: '' })) ?? null);
   readonly opcionesGrupo = computed<SegOption[]>(() => {
     const d = this.det();
     return d ? gruposDelDia(d).map((g) => ({ label: `${g.titulo} (${this.n(g.n)})`, value: g.grupo })) : [];
@@ -634,13 +690,16 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
   readonly totalTickets = computed(() => sumaImportes(this.ticketsVisibles(), (t) => t.importe));
   /** Lo que debe entrar (o ya entró) no necesita motivo: la columna sólo va en los grupos que piden una explicación. */
   readonly conMotivo = computed(() => ['mas', 'menos', 'fuera'].includes(this.grupo()));
+  /** `[CSU.GL.6.3]` El panel es de una semana: los tickets dicen su día. */
+  readonly semanal = computed(() => !!this.det()?.dia?.semana);
   readonly primerTicket = linkedSignal<{ clave: string; n: number }, number>({
     source: () => ({ clave: [this.abre()?.sucursal, this.abre()?.fecha, this.grupo(), this.tq()].join('|'), n: this.ticketsVisibles().length }),
     computation: mismaPagina,
   });
   deCuantos(d: DiaFacturaGlobalDto): string {
-    if (!d.globales.length) return `, ${plural(d.deben.tickets, 'ticket', 'tickets')} de contado${d.estado === 'falta_corte' ? ' con su corte cerrado' : ''}`;
-    return d.tomados.tickets ? `, ${plural(d.tomados.tickets, 'ticket', 'tickets')} de contado de este día` : '';
+    const cerrado = d.estado === 'falta_corte' || (d.estado === 'semana_abierta' && d.esperan.tickets > 0);
+    if (!d.globales.length) return `, ${plural(d.deben.tickets, 'ticket', 'tickets')} de contado${cerrado ? ' con su corte cerrado' : ''}`;
+    return d.tomados.tickets ? `, ${plural(d.tomados.tickets, 'ticket', 'tickets')} de contado de ${d.semana ? 'esta semana' : 'este día'}` : '';
   }
 
   /** La dirección sigue a la pantalla sólo después de leer la que llegó: se comparte y vuelve al mismo lugar (T.5). */
@@ -693,7 +752,7 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
     this.pedidos.set(p);
     const terminaron = p.pedidos.filter((x) => { const y = antes.get(idDe(x)); return !!y && y.id === x.id && enCurso(y) && !enCurso(x) && x.estado !== 'descartado'; });
     for (const x of terminaron) {
-      const donde = `${SUCURSALES_POS.find((s) => s.codigo === x.sucursal)?.nombre ?? ''}, venta del ${dmy(x.fecha)}`;
+      const donde = `${SUCURSALES_POS.find((s) => s.codigo === x.sucursal)?.nombre ?? ''}, ${x.desde ? `semana del ${dmy(x.desde)} al ${dmy(x.fecha)}` : `venta del ${dmy(x.fecha)}`}`;
       if (x.estado === 'escrito') this.toast.add({ severity: 'success', summary: `Global ${x.folio} timbrada`, detail: donde, life: 9000 });
       else this.toast.add({ severity: 'warn', summary: x.estado === 'en_duda' ? 'Global por confirmar' : 'No se timbró la global', detail: `${donde}. ${x.nota ?? ''}`, life: 12_000 });
     }
@@ -794,7 +853,11 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
         rows: this.visibles(),
         cols: [
           { header: 'Sucursal', get: (r: Renglon) => r.nombre },
-          { header: 'Día de venta', get: (r: Renglon) => r.fecha, type: 'date' },
+          // `[CSU.GL.6.3]` Con una semana en la lista, cada renglón dice de qué día a qué día: el de un día, el mismo dos veces.
+          ...(this.visibles().some((r) => r.dia.semana) ? [
+            { header: 'Venta desde', get: (r: Renglon) => r.dia.semana?.desde ?? r.fecha, type: 'date' as const },
+            { header: 'Venta hasta', get: (r: Renglon) => r.fecha, type: 'date' as const },
+          ] : [{ header: 'Día de venta', get: (r: Renglon) => r.fecha, type: 'date' as const }]),
           { header: 'Estado', get: (r: Renglon) => estadoEnPalabras(r) },
           { header: 'Cortes cerrados', get: (r: Renglon) => `${r.dia.cortes.cerrados} de ${r.dia.cortes.total}` },
           { header: 'Factura', get: (r: Renglon) => r.folios },
@@ -827,13 +890,15 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
     const d = this.det();
     if (!a || !d || this.exportando()) return;
     this.exportando.set(true);
+    const s = d.dia?.semana;
     try {
-      await exportXlsx(`factura-global-${this.tituloPanel()}-${a.fecha}`, gruposDelDia(d).map(({ grupo, titulo }) => ({
+      await exportXlsx(`factura-global-${this.tituloPanel()}-${s ? `${s.desde}-${s.hasta}` : a.fecha}`, gruposDelDia(d).map(({ grupo, titulo }) => ({
         name: titulo,
-        title: `${titulo} · ${this.tituloPanel()}, venta del ${dmy(a.fecha)}`,
+        title: `${titulo} · ${this.tituloPanel()}, ${s ? `semana del ${dmy(s.desde)} al ${dmy(s.hasta)}` : `venta del ${dmy(a.fecha)}`}`,
         rows: ticketsDelGrupo(d.tickets, grupo),
         cols: [
           { header: 'Ticket', get: (t: RenglonTicket) => t.documento },
+          ...(s ? [{ header: 'Día de venta', get: (t: RenglonTicket) => t.fecha ?? '', type: 'date' as const }] : []),
           { header: 'Caja', get: (t: RenglonTicket) => t.caja, type: 'int' as const },
           { header: 'Motivo', get: (t: RenglonTicket) => t.motivo },
           { header: 'Documentos', get: (t: RenglonTicket) => t.papeles },

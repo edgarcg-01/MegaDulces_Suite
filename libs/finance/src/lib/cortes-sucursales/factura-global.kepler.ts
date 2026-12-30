@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { normalizarSucursal, urlDeServidor, valorDeEnv, type Env, type Resolucion, type SesionKepler } from '@megadulces/platform-core';
 import { Client } from 'pg';
 
+import { periodoDeLaGlobal, type TicketPedido } from './factura-global-docnew.armador';
 import {
   concluirFacturaGlobal, globalesDelDia, pedirFacturaGlobal, prepararFacturaGlobal,
   type ConclusionFacturaGlobal, type ContextoFacturaGlobal, type EncabezadoFacturaGlobal, type GlobalEnKepler, type PeticionFacturaGlobal,
@@ -60,9 +61,12 @@ export class FacturaGlobalKeplerAdapter {
     }
   }
 
-  /** Las globales vivas de ese día en Kepler; `null` si no contesta (no es lo mismo que ninguna). */
-  async globales(sucursal: string, dia: string): Promise<GlobalEnKepler[] | null> {
-    return this.conKepler(sucursal, (c) => globalesDelDia(c, sucursal, dia)).catch(() => null);
+  /**
+   * Las globales vivas de ese día en Kepler; `null` si no contesta (no es lo mismo que ninguna). `[CSU.GL.6.2]` Las fechadas en el
+   * periodo (`desde` a `dia`) y las que tomaron alguno de `tickets`, cada una con los suyos.
+   */
+  async globales(sucursal: string, dia: string, desde = dia, tickets: readonly Pick<TicketPedido, 'caja' | 'folio'>[] = []): Promise<GlobalEnKepler[] | null> {
+    return this.conKepler(sucursal, (c) => globalesDelDia(c, sucursal, dia, desde, tickets)).catch(() => null);
   }
 
   /** Prepara, pide y comprueba en la base de Kepler. **Timbra ante el SAT.** */
@@ -80,7 +84,7 @@ export class FacturaGlobalKeplerAdapter {
         const r = await pedirFacturaGlobal(ctx, prep.valor, { encendida: true });
         if (r.estado === 'sin_enviar') return r;
         // Pudo haberse timbrado: si no se puede mirar su base, es duda y no «no se mandó».
-        const enKepler = await this.globales(p.sucursal, p.dia);
+        const enKepler = await this.globales(p.sucursal, p.dia, periodoDeLaGlobal(p).desde, p.tickets);
         if (!enKepler) return { estado: 'en_duda', motivo: `${'motivo' in r ? r.motivo : 'Kepler contestó'}, y después no se pudo leer Kepler para comprobarlo`, detalle: 'detalle' in r ? r.detalle : undefined };
         return concluirFacturaGlobal(prep.valor, r, enKepler);
       });

@@ -1,5 +1,5 @@
 /* [RD.CAJA.2] [RD.CAJA.3] La caja de ruta. Sin encapsular: todo cuelga de .cr y lo comparten sus pantallas. */
-.cr { display: flex; flex-direction: column; height: 100dvh; max-width: 40rem; margin: 0 auto; background: var(--card-bg); color: var(--text-main); font-size: var(--fs-h3); }
+.cr { position: relative; display: flex; flex-direction: column; height: 100dvh; max-width: 40rem; margin: 0 auto; background: var(--card-bg); color: var(--text-main); font-size: var(--fs-h3); }
 .cr *, .cr *::before { box-sizing: border-box; }
 .cr h1, .cr h2, .cr h3, .cr p, .cr ul { margin: 0; padding: 0; }
 .cr button, .cr a, .cr input { font: inherit; color: inherit; }
@@ -20,10 +20,14 @@
 .cr .cr-aviso { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); background: var(--warn-soft-bg); color: var(--warn-soft-fg); font-weight: var(--fw-medium); line-height: 1.35; }
 .cr .cr-aviso span { flex: 1; }
 .cr .cr-aviso button { width: 44px; height: 44px; flex: none; background: none; border: 0; }
+/* El aviso flota sobre la cabecera, sin tapar «Volver»: si empujara la pantalla, el dedo que iba al 4 caería en el 1. El fondo va doble porque en oscuro el suave es traslúcido. */
+.cr > .cr-aviso { position: absolute; z-index: 1; top: calc(var(--borde-arriba) + var(--sp-1)); left: 56px; right: var(--sp-2); background: linear-gradient(var(--warn-soft-bg), var(--warn-soft-bg)), var(--card-bg); border: 1px solid var(--warn-border); border-radius: var(--r-md); box-shadow: var(--shadow-float); font-size: var(--fs-body); }
+.cr > .cr-aviso.cr-malo { background: linear-gradient(var(--bad-soft-bg), var(--bad-soft-bg)), var(--card-bg); border-color: var(--bad-border); }
 .cr .cr-malo { background: var(--bad-soft-bg); color: var(--bad-soft-fg); }
 .cr .cr-fijo { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); font-size: var(--fs-body); }
 .cr .cr-cuerpo { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
-.cr .cr-cuerpo > * { flex: none; }
+.cr .cr-cuerpo > *, .cr .cr-fijos > * { flex: none; }
+.cr .cr-fijos { display: contents; }
 .cr .cr-pie { padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + var(--borde-abajo)); border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: var(--sp-2); }
 .cr .cr-entre { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .cr .cr-entre > span > * { display: block; }
@@ -32,6 +36,8 @@
 .cr .cr-total { font-size: var(--fs-h1); line-height: 1.15; }
 .cr .cr-cta { min-height: 56px; width: 100%; padding: 0 var(--sp-4); border: 0; border-radius: var(--r-sm); background: var(--action); color: var(--action-ink); font-size: var(--fs-lg); font-weight: var(--fw-bold); }
 .cr .cr-cta:active { background: var(--action-press); }
+/* Lo que quita, cancela, devuelve o cierra sin firma no lleva el color de cobrar. */
+.cr .cr-peligro, .cr .cr-peligro:active { background: var(--bad-soft-fg); color: var(--card-bg); }
 .cr .cr-media { width: 176px; flex: none; }
 .cr .cr-sec, .cr .cr-tecla, .cr .cr-paso, .cr .cr-cant { min-height: 48px; padding: 0 var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--card-bg); font-weight: var(--fw-medium); }
 .cr :is(.cr-sec, .cr-tecla, .cr-paso, .cr-cant, .cr-ren, .cr-cliente):active { background: var(--overlay-active); }

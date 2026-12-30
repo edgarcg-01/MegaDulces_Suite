@@ -28,7 +28,7 @@ import { TecladoNumComponent } from './teclado-num.component';
     </div>
     <div class="cr-pie">
       @if (!transferencia()) { <div class="cr-entre"><span>Cambio</span><strong class="cr-total">{{ cambio() === null ? '—' : dinero(cambio()!) }}</strong></div> }
-      <button type="button" class="cr-cta" [disabled]="v.guardando()" (click)="cobrar()">{{ transferencia() ? 'Cobrar transferencia' : 'Cobrar efectivo' }}</button>
+      <button type="button" class="cr-cta" [disabled]="v.guardando() || !listo()" (click)="cobrar()">{{ transferencia() ? 'Cobrar transferencia' : 'Cobrar efectivo' }}</button>
     </div>`,
 })
 export class RutaCobrarComponent {
@@ -39,6 +39,8 @@ export class RutaCobrarComponent {
   readonly total = computed(() => this.v.totales().total);
   readonly recibido = computed(() => (this.texto() ? r2(Number(this.texto())) : 0));
   readonly cambio = computed(() => (errorRecibido(this.recibido(), this.total()) ? null : r2(this.recibido() - this.total())));
+  /** Ya se escribió algo con qué cobrar. Si no alcanza, el botón sigue vivo y dice cuánto falta. */
+  readonly listo = computed(() => (this.transferencia() ? !!this.referencia().trim() : this.recibido() > 0));
   readonly probables = computed(() => pagosProbables(this.total()));
   protected readonly dinero = pesos;
   cambiarForma(t: boolean): void { this.transferencia.set(t); this.v.aviso.set(null); }

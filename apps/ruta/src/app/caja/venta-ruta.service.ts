@@ -18,8 +18,8 @@ import { DatosRutaService } from '../datos/datos-ruta.service';
 import { PreciosRutaService } from '../datos/precios-ruta.service';
 import { SesionService } from '../sesion/sesion.service';
 import { ALMACEN_DE_LA_CAJA } from './almacen-de-la-caja';
-import { RespaldoRutaService } from './respaldo-ruta.service';
-import { comoRegresa, diaDe, entregaDelTicket, errorRecibido, nombreUnidad, productoDeCopia, sinSupervisor, type ClienteRuta, type VentaCobrada } from './caja-ruta.logica';
+import { RespaldoRutaService, queHacer } from './respaldo-ruta.service';
+import { comoRegresa, diaDe, entregaDelTicket, errorRecibido, nombreUnidad, productoDeCopia, sinSupervisor, type ClienteRuta, type Entrega, type VentaCobrada } from './caja-ruta.logica';
 
 /** Quién recibió el corte, en palabras; `null` si nadie. */
 function quienRecibio(e: { authorized_by: string | null; payload: Record<string, unknown> }): string | null {
@@ -27,7 +27,7 @@ function quienRecibio(e: { authorized_by: string | null; payload: Record<string,
 }
 
 export type Vista = 'abriendo' | 'detenida' | 'empezar' | 'vender' | 'buscar' | 'cantidad' | 'cliente' | 'cobrar' | 'cobrado'
-  | 'quitar' | 'tickets' | 'devolver' | 'comprobante' | 'corte' | 'entregar' | 'recibir' | 'entregado' | 'equipo'
+  | 'quitar' | 'tickets' | 'devolver' | 'comprobante' | 'ticket' | 'corte' | 'entregar' | 'recibir' | 'entregado' | 'equipo'
   | 'camion' | 'carga' | 'firmar-carga' | 'regreso' | 'firmar-regreso';
 export interface Aviso { tipo: 'error' | 'aviso'; texto: string }
 /** El renglón al que se le escribe la cantidad: uno del ticket, o uno a granel que todavía no entra. */
@@ -85,6 +85,8 @@ export class VentaRutaService implements OnDestroy {
   /** El día que quedó abierto de otra fecha, o `null`. */
   readonly diaViejo = computed(() => { const t = this.turno(), d = t && diaDe(t.abierto_at); return d && d !== diaDe(new Date()) ? d : null; });
   readonly porQuitar = signal<PorQuitar | null>(null);
+  /** El ticket cobrado que se está viendo: para darle otra copia al cliente o devolverlo. */
+  readonly abierto = signal<TicketDelTurno | null>(null);
   readonly porDevolver = signal<TicketDelTurno | null>(null);
   readonly devueltos = computed(() => this.tickets().filter((t) => t.devuelto));
   /** Las piezas del corte. Se guardan en el equipo: apagarlo a medio conteo no lo pierde. */
@@ -193,16 +195,16 @@ export class VentaRutaService implements OnDestroy {
   readonly puedeRegistrar = computed(() => !this.respaldo.estado().registrada && this.permisos_.has(Permission.STORE_POS_CAJA_REGISTRAR));
 
   async registrarEquipo(sucursal: string, ruta: string): Promise<void> {
-    await this.guardar('No se registró el equipo. Revisa la señal y toca otra vez.', async () => {
+    await this.guardar('No se registró el equipo. Toca otra vez; si sigue, avisa a Sistemas.', async () => {
       // El libro ya escrito es de su sucursal: registrarlo en otra dejaría esos movimientos sin respaldo.
       const id = await this.libro.identidad();
       if (id.warehouse_code && id.warehouse_code !== sucursal && (await this.almacen.ultimo())) return this.avisar('Este equipo ya guardó movimientos de ' + (warehouseName(id.warehouse_code) || id.warehouse_code) + '. Regístralo ahí.');
       let nombre: string;
       try { nombre = await this.respaldo.registrar(sucursal, ruta); }
       catch (e) {
-        const dice = (e as { error?: { message?: unknown } })?.error?.message;
-        if (typeof dice !== 'string') throw e;
-        return this.avisar('No se registró: ' + dice);
+        // Sólo un rechazo de la central trae un texto para personas; lo demás se dice por su causa, sin culpar a la señal.
+        const { status, error } = e as { status?: number; error?: { message?: unknown } }, dice = error?.message;
+        return this.avisar(typeof dice === 'string' && [400, 409, 422].includes(status ?? 0) ? 'No se registró: ' + dice : 'No se registró el equipo. ' + queHacer(e));
       }
       await this.iniciar();
       this.avisar('Listo: este equipo es «' + nombre + '» de ' + (warehouseName(sucursal) || sucursal) + '.', 'aviso');
@@ -484,6 +486,9 @@ export class VentaRutaService implements OnDestroy {
 
   // ── Devolver ──
   verTickets(): void { this.ir('tickets'); void this.contarVentas().catch(() => this.avisar('No se pudieron leer los tickets de este equipo. Vuelve a entrar.')); }
+  verTicket(t: TicketDelTurno): void { this.abierto.set(t); this.ir('ticket'); }
+  /** Cómo recibe otra copia: con lo que ese cliente tiene hoy en la lista de la ruta. */
+  entregaDe(t: TicketDelTurno): Entrega { const id = t.cliente?.id; return entregaDelTicket((id ? this.clientes().find((c) => c.id === id) : null) ?? null, !this.sinSenal()); }
   pedirDevolver(t: TicketDelTurno): void { if (t.devuelto) return; this.porDevolver.set(t); this.ir('devolver'); }
 
   /** El ticket entero y sólo del día abierto (D9). El dinero regresa ya; la mercancía queda pendiente de que la vea el supervisor. */
@@ -550,7 +555,7 @@ export class VentaRutaService implements OnDestroy {
   }
 
   async deviceId(): Promise<string> { return (await this.libro.identidad()).device_id; }
-  eventosDelDia(): Promise<EventoCaja[]> { return this.libro.eventosDelTurno(); }
+  eventosDelEquipo(): Promise<EventoCaja[]> { return this.almacen.desdeElUltimo([]); }
 
   /** Conteo a ciegas: lo esperado y la diferencia van al libro y no se le enseñan a quien cuenta. Cierra el día. Sin `sello`, nadie lo recibió. */
   async entregarCorte(sello: Sello | null = null): Promise<void> {
