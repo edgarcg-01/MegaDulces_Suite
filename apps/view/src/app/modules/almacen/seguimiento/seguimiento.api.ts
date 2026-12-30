@@ -81,6 +81,8 @@ export interface FollowUpRow {
   variance_qty: number | null;
   unit_cost: number | null;
   variance_value: number | null;
+  /** La existencia que el inventario dio por buena al cerrar, en la unidad base. `null` = no se contó. */
+  final_qty: number | null;
   status: string;
   owner: Persona | null;
   map_bins: string[];

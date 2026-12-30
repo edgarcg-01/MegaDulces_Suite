@@ -22,7 +22,7 @@ const RECUENTO: NonNullable<FollowUpRow['recount']> = {
 const fila = (id: string, o: Partial<FollowUpRow> = {}): FollowUpRow => ({
   task_id: id, item_id: `i${id}`, product_id: 'p', sku: `1000${id}`, name: `Producto ${id}`, abc_class: 'A', kind: 'recontar', close_class: 'P',
   follow_up_group: 'A', unit_base: 'PZA', units: [{ unit: 'PZA', factor: 1, native: true }], expected_qty: 500, counted_qty: 12, counted_source: null,
-  variance_qty: -488, unit_cost: 1, variance_value: 488, status: 'hecha', owner: PERSONA, map_bins: ['TA011'], counted_bins: ['BA012'], recount: RECUENTO,
+  variance_qty: -488, unit_cost: 1, variance_value: 488, final_qty: 12, status: 'hecha', owner: PERSONA, map_bins: ['TA011'], counted_bins: ['BA012'], recount: RECUENTO,
   verdict: 'no_cuadra', rectification: -20, rectification_value: -20, finding: 'mal_conteo', cancel_reason: null, rectified: null, ...o,
 });
 const SIN_CONTAR: Partial<FollowUpRow> = { status: 'pendiente', owner: null, recount: null, verdict: null, rectification: null, rectification_value: null, finding: null };

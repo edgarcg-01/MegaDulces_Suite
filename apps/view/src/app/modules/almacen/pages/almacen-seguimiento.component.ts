@@ -25,7 +25,14 @@ import {
 import {
   avisoDelPulso, cantidad, cantidadConSigno, coincide, colaDeLaOpcion, conteos, diaYHora, dinero, filtrar, lineaDeHistoria, lineaDePersona, nombreDeUnidad, personas, porQueNoSeRectifica,
   rectificable, resultado, resumen, sePuedeVolverAContar, sinFichaPorContar, textoDeRectificada, textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
+  aplicaExtras, hayExtras, keplerParaFiltro, motivosParaFiltro, ordenar, personasParaFiltro, SIN_EXTRAS,
+  type Direccion, type FiltrosExtra, type OpcionDeFiltro, type Orden,
 } from '../seguimiento/seguimiento.logic';
+
+/** «Ana (12)»: el filtro dice cuántas filas te va a dejar antes de que lo elijas. */
+function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }[] {
+  return opciones.map((o) => ({ value: o.value, texto: `${o.label} (${o.count})` }));
+}
 
 /**
  * ⭐⭐ `[ICR.SEG.4]` **Seguimiento del inventario — la pantalla de Prevención** (C3 del plan del seguimiento; tipo
@@ -120,21 +127,57 @@ import {
                  placeholder="SKU o nombre" aria-label="Buscar producto" enterkeyhint="search" autocomplete="off" />
         </div>
 
+        <!-- Cada filtro se ofrece sólo si esta lista tiene de dónde elegir: uno siempre vacío es ruido. -->
+        <div class="sg-filtros sg-filtros--extra">
+          @if (opcPersonas().length > 1) {
+            <p-select class="sg-sel" [options]="opcPersonas()" [ngModel]="extras().persona" (ngModelChange)="ponerExtra('persona', $event)"
+                      optionLabel="texto" optionValue="value" [showClear]="true" placeholder="Quién lo contó"
+                      ariaLabel="Filtrar por quién lo contó" appendTo="body"></p-select>
+          }
+          @if (opcMotivos().length > 1) {
+            <p-select class="sg-sel" [options]="opcMotivos()" [ngModel]="extras().motivo" (ngModelChange)="ponerExtra('motivo', $event)"
+                      optionLabel="texto" optionValue="value" [showClear]="true" placeholder="Motivo de cierre"
+                      ariaLabel="Filtrar por motivo de cierre" appendTo="body"></p-select>
+          }
+          @if (opcKepler().length > 1) {
+            <p-select class="sg-sel" [options]="opcKepler()" [ngModel]="extras().kepler" (ngModelChange)="ponerExtra('kepler', $event)"
+                      optionLabel="texto" optionValue="value" [showClear]="true" placeholder="Enviado a Kepler"
+                      ariaLabel="Filtrar por si ya se envió a Kepler" appendTo="body"></p-select>
+          }
+          <input pInputText type="number" inputmode="decimal" class="sg-monto" min="0" step="100"
+                 [ngModel]="extras().montoMinimo" (ngModelChange)="ponerExtra('montoMinimo', $event)"
+                 placeholder="Desde $ (sin IVA)" aria-label="Ver sólo diferencias desde este monto, sin IVA" />
+          @if (hayFiltrosExtra()) {
+            <button pButton type="button" [text]="true" size="small" (click)="limpiarExtras()">
+              <span class="p-button-icon p-button-icon-left pi pi-filter-slash" aria-hidden="true"></span>
+              <span class="p-button-label">Quitar filtros</span>
+            </button>
+          }
+        </div>
+
         <!-- [ICR.SEG.9] Sin .dt-scope la consulta de contenedor no tiene qué medir y .dt-stack no apilaba a 390 px. -->
         <div class="dt-scope">
         <p-table [value]="visibles()" selectionMode="single" dataKey="task_id" size="small" [rowHover]="true"
-                 [paginator]="visibles().length > tam" [rows]="tam"
+                 [paginator]="visibles().length > tam" [rows]="tam" [customSort]="true" removableSort (sortFunction)="alOrdenar($any($event))"
                  class="surf-table surf-table--plain surf-table--sticky dt-stack dt-aire" (onRowSelect)="abrir($any($event).data)" (onRowUnselect)="abrir($any($event).data)">
           <ng-template #header>
             <tr>
-              <th>Producto</th>
-              <th class="comm-num">UxC</th>
-              <th class="comm-num">Sistema</th>
-              <th class="comm-num">Conteo</th>
-              <th class="comm-num">Encontró</th>
-              <th class="comm-num">Diferencia</th>
-              <th class="comm-num">Rectificación</th>
-              <th>Resultado</th>
+              <th scope="col" pSortableColumn="producto">Producto <p-sort-icon field="producto" /></th>
+              <th scope="col" class="comm-num">UxC</th>
+              <!-- Sistema, Conteo y Encontró NO se ordenan: cada fila trae su propia unidad (paq, pz, kg) y
+                   el número crudo no se puede comparar entre productos. El rótulo lo dice. -->
+              <th scope="col" class="comm-num" title="Cada producto en su unidad: no se puede ordenar">Sistema</th>
+              <th scope="col" class="comm-num" title="Cada producto en su unidad: no se puede ordenar">Conteo</th>
+              <th scope="col" class="comm-num" title="Cada producto en su unidad: no se puede ordenar">Encontró</th>
+              <!-- Existencia final = la cantidad con la que el CIERRE se quedó, que no siempre es el conteo:
+                   en el folio INV-2026-00034, 294 renglones cerraron con una cantidad distinta de la contada
+                   (CHOC EST SUIZO: contó 23,936 y cerró en 23,336). Hoy la pantalla no la muestra en ningún
+                   lado, así que ese ajuste del cierre no se ve. Sale de la MISMA expresión que Diferencia. -->
+              <th scope="col" class="comm-num"
+                  title="La cantidad con la que cerró el inventario, que no siempre es la contada. Cada producto en su unidad: no se puede ordenar">Existencia final</th>
+              <th scope="col" class="comm-num" pSortableColumn="diferencia">Diferencia <p-sort-icon field="diferencia" /></th>
+              <th scope="col" class="comm-num" pSortableColumn="rectificacion">Rectificación <p-sort-icon field="rectificacion" /></th>
+              <th scope="col" pSortableColumn="resultado">Resultado <p-sort-icon field="resultado" /></th>
             </tr>
           </ng-template>
           <ng-template #body let-r>
@@ -148,6 +191,8 @@ import {
               <td class="comm-num dt-num" data-label="Sistema" role="cell">{{ cant(r.expected_qty, r.unit_base) }}</td>
               <td class="comm-num dt-num" data-label="Conteo" role="cell">{{ cant(r.counted_qty, r.unit_base) }}</td>
               <td class="comm-num dt-num sg-fuerte" data-label="Encontró" role="cell">{{ cant(r.recount?.quantity, r.unit_base) }}</td>
+              <!-- La existencia que quedó buena al cerrar el conteo, en la unidad base de la ficha. -->
+              <td class="comm-num dt-num" data-label="Existencia final" role="cell">{{ cant(r.final_qty, r.unit_base) }}</td>
               <td class="comm-num dt-num" data-label="Diferencia" role="cell"><div>
                 <span>{{ signo(r.variance_qty, r.unit_base) }}</span>
                 <span class="sg-tenue sg-bloque">{{ pesos(r.variance_value) }}</span>
@@ -173,11 +218,11 @@ import {
             </tr>
           </ng-template>
           <ng-template #emptymessage>
-            <tr><td colspan="8" class="sg-tenue">Ningún producto con este filtro.</td></tr>
+            <tr><td colspan="9" class="sg-tenue">Ningún producto con este filtro.</td></tr>
           </ng-template>
         </p-table>
         </div>
-        <p class="sg-pie">Mostrando {{ visibles().length }} de {{ cuantos().todos }} productos, de mayor a menor valor de la diferencia del inventario. Montos sin IVA.</p>
+        <p class="sg-pie">Mostrando {{ visibles().length }} de {{ cuantos().todos }} productos, {{ comoEstaOrdenado() }}. Montos sin IVA; cada cantidad, en la unidad de su producto.</p>
       }
     </app-load-state>
 
@@ -227,6 +272,9 @@ import {
             <dt>Inventario</dt><dd>{{ cant(r.counted_qty, r.unit_base) }}</dd>
             <dt>Encontró la sucursal</dt><dd>{{ cant(r.recount?.quantity, r.unit_base) }}</dd>
             <dt>Kepler al recontar</dt><dd>{{ cant(r.recount?.kepler_at_recount, r.unit_base) }}</dd>
+            <!-- Va antes de la diferencia porque es de donde sale: cuando no coincide con «Inventario», el
+                 cierre movió la cantidad, y ésta es la única vista donde eso se ve renglón por renglón. -->
+            <dt>Con la que cerró</dt><dd>{{ cant(r.final_qty, r.unit_base) }}</dd>
             <dt>Diferencia del inventario</dt><dd>{{ signo(r.variance_qty, r.unit_base) }} · {{ pesos(r.variance_value) }}</dd>
             <dt>Rectificación</dt><dd>{{ signo(r.rectification, r.unit_base) }}@if (r.rectification_value != null) { · {{ pesos(r.rectification_value) }} }</dd>
             <dt>Costo unitario sin IVA</dt><dd>{{ pesos2(r.unit_cost) }}</dd>
@@ -414,6 +462,11 @@ export class AlmacenSeguimientoComponent {
   readonly filtro = signal<Filtro>('todos');
   readonly busqueda = signal('');
 
+  /** Los filtros que no son el segmentado, y el orden que eligió quien mira. */
+  readonly extras = signal<FiltrosExtra>(SIN_EXTRAS);
+  readonly ordenCampo = signal<Orden | null>(null);
+  readonly ordenDir = signal<Direccion>('desc');
+
   readonly sembrando = signal<string | null>(null);
   readonly avisoSiembra = signal<{ texto: string; reglas: boolean } | null>(null);
 
@@ -449,7 +502,31 @@ export class AlmacenSeguimientoComponent {
   readonly cuantos = computed(() => conteos(this.filas()));
   readonly visibles = computed(() => {
     const q = this.busqueda();
-    return filtrar(this.filas(), this.filtro()).filter((r) => coincide(r, q));
+    const x = this.extras();
+    const base = filtrar(this.filas(), this.filtro()).filter((r) => coincide(r, q) && aplicaExtras(r, x));
+    // El orden se hace acá, no en la tabla: así lo no medido queda arriba mire a donde mire (ley 12).
+    return ordenar(base, this.ordenCampo(), this.ordenDir());
+  });
+
+  /** Las opciones de cada filtro salen de las filas de ESTA lista, nunca de un catálogo fijo. */
+  readonly opcPersonas = computed(() => conCuenta(personasParaFiltro(this.filas())));
+  readonly opcMotivos = computed(() => conCuenta(motivosParaFiltro(this.filas())));
+  readonly opcKepler = computed(() => conCuenta(keplerParaFiltro(this.filas())));
+  readonly hayFiltrosExtra = computed(() => hayExtras(this.extras()));
+
+  /** El pie dice por qué está ordenado así: un orden que no se declara es un orden que engaña. */
+  readonly comoEstaOrdenado = computed(() => {
+    const campo = this.ordenCampo();
+    if (!campo) return 'de mayor a menor valor de la diferencia del inventario';
+    const sube = this.ordenDir() === 'asc';
+    switch (campo) {
+      case 'producto': return sube ? 'por producto, de la A a la Z' : 'por producto, de la Z a la A';
+      case 'resultado': return sube ? 'por resultado, de la A a la Z' : 'por resultado, de la Z a la A';
+      case 'rectificacion':
+        return sube ? 'de menor a mayor valor de la rectificación' : 'de mayor a menor valor de la rectificación';
+      default:
+        return sube ? 'de menor a mayor valor de la diferencia' : 'de mayor a menor valor de la diferencia';
+    }
   });
   readonly filtros = computed<SegOption[]>(() => {
     const c = this.cuantos();
@@ -508,6 +585,28 @@ export class AlmacenSeguimientoComponent {
       if (id && id !== this.countId()) this.countId.set(id);
     });
     this.recargar();
+  }
+
+  /** Cambia un filtro dejando los otros como están. Un valor vacío lo apaga, no lo pone en cero. */
+  ponerExtra(cual: keyof FiltrosExtra, valor: unknown): void {
+    const limpio = valor === '' || valor === undefined || valor === null || (typeof valor === 'number' && !isFinite(valor))
+      ? null
+      : valor;
+    this.extras.update((x) => ({ ...x, [cual]: limpio }) as FiltrosExtra);
+  }
+
+  limpiarExtras(): void {
+    this.extras.set(SIN_EXTRAS);
+  }
+
+  /**
+   * La tabla avisa qué columna tocaron; el orden lo hace `visibles()`.
+   * Al tercer clic PrimeNG manda el campo vacío y se vuelve al orden del servidor.
+   */
+  alOrdenar(e: { field?: string | null; order?: number }): void {
+    const campo = (e.field ?? null) as Orden | null;
+    this.ordenCampo.set(campo);
+    this.ordenDir.set(e.order === 1 ? 'asc' : 'desc');
   }
 
   recargar(): void {

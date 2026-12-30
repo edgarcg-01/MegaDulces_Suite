@@ -94,7 +94,15 @@ const datosDelTelefono = (filtro: string) => `
                ELSE round(abs(CASE WHEN t.close_counted_qty IS NOT NULL THEN t.close_counted_qty
                                    WHEN t.close_class::text IN ('D', 'DV') THEN 0::numeric
                                    WHEN t.adjustment_action = 'ajusta' THEN t.final_qty
-                                   ELSE t.count_1 END - coalesce(t.expected_qty, 0::numeric)) * t.unit_cost, 2) END)::float8 AS variance_value
+                                   ELSE t.count_1 END - coalesce(t.expected_qty, 0::numeric)) * t.unit_cost, 2) END)::float8 AS variance_value,
+         -- La existencia que el inventario dio por buena al cerrar, en la unidad base de la ficha. Sale de la
+         -- MISMA expresión que el valor de la diferencia de arriba: calculada aparte, las dos columnas podrían
+         -- dejar de cuadrar entre sí, que es justo lo que la ley de los tres controles existe para evitar.
+         (CASE WHEN t.close_class::text IN ('U', 'N') THEN NULL
+               WHEN t.close_counted_qty IS NOT NULL THEN t.close_counted_qty
+               WHEN t.close_class::text IN ('D', 'DV') THEN 0::numeric
+               WHEN t.adjustment_action = 'ajusta' THEN t.final_qty
+               ELSE t.count_1 END)::float8 AS final_qty
     FROM tarea t
     LEFT JOIN catalog.products p ON p.id = t.product_id AND p.tenant_id = t.tenant_id
     LEFT JOIN capturas k ON k.count_id = t.count_id AND k.item_id = t.item_id
@@ -189,6 +197,12 @@ export interface FollowUpRow {
   unit_cost: number | null;
   /** Valor de la diferencia del inventario, sin IVA. `null` = no se pudo medir (entra primero). */
   variance_value: number | null;
+  /**
+   * La existencia que el inventario dio por buena al cerrar, en la unidad base de la ficha.
+   * Sale de la MISMA expresión que `variance_value`, para que las dos columnas no se separen.
+   * `null` = el producto se cerró sin contarse (`U`/`N`): no es cero, es que no se midió.
+   */
+  final_qty: number | null;
   status: string;
   owner: Persona | null;
   map_bins: string[];
@@ -571,7 +585,8 @@ export class SeguimientoService {
       `SELECT v.item_id::text AS item_id, v.product_id::text AS product_id, v.sku, v.product_name, v.abc_class, v.close_class,
               v.follow_up, v.follow_up_group, v.expected_qty::float8 AS expected_qty, v.counted_qty::float8 AS counted_qty,
               v.counted_source, v.variance_qty::float8 AS variance_qty, v.unit_cost::float8 AS unit_cost,
-              v.variance_value::float8 AS variance_value, v.counted_by::text[] AS counted_by, v.counted_bins, v.map_bins,
+              v.variance_value::float8 AS variance_value, v.final_qty::float8 AS final_qty,
+              v.counted_by::text[] AS counted_by, v.counted_bins, v.map_bins,
               r.id::text AS task_id, r.status, r.taken_by::text AS taken_by, r.quantity::float8 AS quantity,
               r.qty_unit, r.qty_factor::float8 AS qty_factor, r.qty_factor_source, r.recounted_by::text AS recounted_by,
               r.recounted_at, r.book_qty::float8 AS book_qty, r.book_read_at, r.cancel_reason, r.note,
@@ -616,6 +631,7 @@ export class SeguimientoService {
         variance_qty: num(f['variance_qty']),
         unit_cost: costo,
         variance_value: num(f['variance_value']),
+        final_qty: num(f['final_qty']),
         status: String(f['status']),
         owner: dueno ? { user_id: dueno, name: nombre.get(dueno) ?? null } : null,
         map_bins: (f['map_bins'] as string[] | null) ?? [],
