@@ -1497,7 +1497,7 @@ crédito llegan sin factura viva que cubrir (anticipo de verdad, o una factura q
 
 | # | Decisión | Recomendación |
 |---|---|---|
-| **D23** | ¿Se abre el anticipo como rebanada de CSU.51, aunque cambia el alcance de CAU? | **Primero la medición** (lectura de producción, autorizada por Francisco) y la decisión con la cifra, revisada con quien lleva lo fiscal. Ni código ni ficha completa antes |
+| **D23** | ¿Se abre el anticipo como rebanada de CSU.51, aunque cambia el alcance de CAU? | **Primero la medición** (lectura de producción, autorizada por Francisco) y la decisión con la cifra, revisada con quien lleva lo fiscal. Ni código ni ficha completa antes. **Con la cifra, Edgar decidió el 2026-12-30 no abrirlo por ahora** |
 
 **✅ Respuesta de Edgar (2026-12-30): sí a D23, primero la medición.** Con la cifra se decide, junto con quien lleva lo fiscal. Hasta entonces
 el anticipo se sigue capturando en Kepler, como hoy.
@@ -1518,7 +1518,7 @@ una práctica nueva y fiscal (el anticipo lleva su CFDI y otro documento para ap
 varias facturas (lo reparte CAU.4.5) o un cobro que todavía no se captura que un anticipo. **No medido:** los cobros `U-A-7` vivos sin
 aplicar, el dinero que el cliente dejó a favor («anticipo de hecho»); sale de otra lectura.
 
-⬜ **Propuesta de Francisco con esta cifra (2026-12-30), falta decidirla con Edgar y con quien lleva lo fiscal: no abrir R4b por ahora.** Lo
+✍️ **Decidido por Edgar el 2026-12-30, como lo propuso Francisco con esta cifra: R4b no se abre por ahora.** Lo
 que queda va a R4a y a «Por decidir»; si Contabilidad quiere empezar a usar el anticipo, se decide aparte con ella.
 
 Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada ficha pasa por una crítica de Codex en sólo lectura.
