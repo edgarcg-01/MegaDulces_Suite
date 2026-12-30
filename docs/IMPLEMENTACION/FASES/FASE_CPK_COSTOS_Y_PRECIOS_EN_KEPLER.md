@@ -38,7 +38,7 @@ ESTADO:    🔨 — R1 en prod, sin un cambio real todavía (cero al 2026-12-24)
 | **Heredado** | Nada escribe hoy la ficha del producto. Sí existe la pieza que escribe la ficha del **cliente** casilla por casilla, con su interruptor, su bandeja de intentos y su ensayo con ROLLBACK (§3.1). Diez consumidores leen el precio o el costo (§3.2). |
 | **Decisiones** | D1–D9 propuestas y confirmadas por Francisco el 2026-12-20, con lo que implica cada una (§5, §5.1). Edgar validó D1–D9 el 2026-12-20. D10, ¿el costo de la ficha lleva IEPS?: Francisco propuso «sin IEPS» en la tarjeta y Edgar la validó el 2026-12-20. D11, ¿qué hace la Suite con un tramo de volumen que no sale de la fórmula?: Francisco la propuso y Edgar la validó el 2026-12-23, tal como se recomendó; ya está en el armador (§4.12). Además, el costo de una sucursal también conserva el volumen (§4.12): Francisco lo confirmó el 2026-12-23. Quedan abiertos la segunda firma en cambios de costo (D4) y los 5 ejemplos de N5. Lo que esta fase no puede resolver: quién cambió cada precio hasta hoy, porque Kepler no lo guarda. |
 | **Rebanadas** | R0 lo que falta medir · R1 propuesta y aprobación sin escribir, con el Concentrador de testigo · R2 la Suite escribe costo y margen (ola 1) en las 9 + el Concentrador · R3 ficha descriptiva (ola 2) · R4 unidades, códigos, impuestos y SAT (ola 3) · R5 cerrar la puerta vieja (§6). |
-| **Pruebas** | 58 escenarios con su respuesta, a la escala del pico (217 productos × 10 servidores, con fallos), y simulacro con gente en una copia (§7). La fecha del simulacro la fija Edgar. El plan ya pasó por una crítica adversarial en sólo lectura (§12). |
+| **Pruebas** | 77 escenarios con su respuesta, a la escala del pico (217 productos × 10 servidores, con fallos), y simulacro con gente en una copia (§7). La fecha del simulacro la fija Edgar. El plan ya pasó por una crítica adversarial en sólo lectura (§12). |
 | **Firma de Edgar** | **R1 firmada** el 2026-12-20 en la tarjeta de decisiones: validó «Arranca R1» y D1–D9 tal como las propuso Francisco. Queda por confirmar D9, que choca con la veda de la 02 (§5); D10 quedó validada el 2026-12-20 (sin IEPS) y D11 el 2026-12-23 (el tramo a un centavo se recalcula); el cambio de árbitro de D7 se le avisó en la tarjeta. R2 en vivo sigue sin firma: necesita el ensayo del escritor y su condición de 100 %. Su diseño está en §4.16; Francisco propuso D12–D16 el 2026-12-24 y Edgar las validó el 2026-12-29; **el «sí» a R2 va aparte y sigue pendiente**, igual que el acceso de D8. **El precio por volumen en R1 (§4.17) tiene su «sí»** desde el 2026-12-29: validó D17–D21 en la tarjeta. |
 
 ---
@@ -903,6 +903,186 @@ y de ahí lo copian la caja y la ingesta.
     | M4 | Si Kepler cobra distinto una escala 0, 1, 2 que una 1, 2, 3 con los mismos rangos | Ventas de productos cuya escala ya cambió de numeración |
     | M5 | Qué valor teclea la gente en Kepler para «en adelante» | La misma foto de M2 |
 
+18. **R1 · Markup, precio y volumen en una sola ficha, con los precios sugeridos** (`[CPK.1.8]`, diseño del 2026-12-30,
+    **sin el «sí» de Edgar todavía**; criticado en sólo lectura, §12.3). Francisco lo pidió al practicar R1 en la copia: el
+    markup y el descuento por volumen se cambian uno tras otro, porque se rozan los límites, y hoy son dos propuestas.
+
+    **Ficha**
+
+    | | |
+    |---|---|
+    | Acto | Que el markup, el precio y los niveles por volumen de un producto queden aprobados juntos, con una firma y un folio |
+    | Quién | Propone Compras. Aprueba uno de los cuatro de D4, nunca quien propuso. Captura quien lleva el catálogo |
+    | Cuándo | Cada vez que se cambia un markup o un precio de venta. Uso diario |
+    | Tamaño | **Grande**: decide dinero, participan tres papeles y lo leen cotizaciones, pedidos, etiquetas y precio de caja. No escribe en Kepler. Lleva migración |
+    | Datos | Los precios de una sucursal de 104 productos leídos en prod el 24 de diciembre. No es todo el catálogo |
+    | Heredado | Los dos armadores, la API, las dos pantallas, las llaves y los dos testigos de R1. No nace otra tabla ni otra bandeja |
+    | Lo que no resuelve | Escribir en Kepler (R2) ni el costo del proveedor, que sigue aparte: lleva documento y otra regla de firma (D4) |
+
+    **Por qué hoy son dos vueltas.** Un producto admite un solo cambio abierto (`ux_ppc_activo`, §4.8). Con «Markup» y «Precio por
+    volumen» separados, el segundo espera a que el primero se apruebe, se capture y se vea en Kepler. Entre los dos, un nivel
+    por volumen puede quedar más caro que el precio normal.
+
+    **Qué sugiere la Suite.** Se teclea el markup nuevo de una unidad y el servidor calcula, en este orden:
+    1. **El precio exacto** de esa unidad: costo × (1 + markup) × impuestos, como Kepler (§2.1).
+    2. **Los niveles por volumen de esa unidad conservan su distancia, en puntos,** contra el markup normal (D23). Si el normal baja
+       de 21 a 18, un nivel de 15 baja a 12. La distancia se mide contra el markup tecleado, no contra el que sale de redondear.
+    3. **El redondeo:** cada precio, con impuestos, sube al siguiente .00 o .50 (D24). El que ya termina así no se mueve.
+    4. **El tope:** si redondear sube el precio exacto más de 2 %, se deja el exacto y se dice (D24).
+    5. **Que no se empaten:** cada nivel se compara, al centavo, con el precio final del anterior. Si por redondear queda igual o más
+       caro, se queda con su precio exacto (D26). Si aun así no baja, porque los exactos ya eran iguales al centavo o porque el
+       anterior se tecleó a mano, se avisa y decide la persona.
+    6. **El markup que se captura** es el de 4 decimales que da ese precio al centavo. Si ninguno lo da, se deja el precio exacto.
+       Kepler guarda el porcentaje, no el precio.
+
+    Ejemplo inventado, costo de $40.00 sin impuestos, el markup normal pasa de 21 a 18:
+
+    | | Hoy | Exacto | Sugerido | Markup que se captura |
+    |---|---|---|---|---|
+    | Precio normal | $48.40 | $47.20 | **$47.50** | 18.7500 |
+    | De 3 a 9 | $46.00 | $44.80 | **$45.00** | 12.5000 |
+    | De 10 en adelante | $44.80 | $43.60 | **$44.00** | 10.0000 |
+
+    **La persona manda.** Todo se puede corregir: markup, precio, cantidades y niveles. Lo tecleado a mano no se redondea ni se
+    vuelve a calcular, aunque después cambie el markup normal; queda marcado «a mano» y «Volver a lo sugerido» lo regresa. Quien
+    aprueba ve cuál fue sugerido y cuál a mano.
+
+    **La Suite sólo sugiere en la unidad que se toca.** Cambiar la pieza no propone nada para la caja: se avisa si la caja deja de
+    convenir. Pero guardar la ficha en Kepler copia el costo de la lista a las tres unidades: si el de otra unidad no coincidía, su
+    precio y sus niveles también se mueven. **Esos movimientos salen en la tabla como «también cambia» y se firman con el resto.**
+    «Redondear precios» sugiere en todas las unidades, partiendo de su markup de hoy.
+
+    **La regla es un dato (ley 5).** Vive en `commercial.pricing_settings`, donde `redondeo_modo` está vacío a propósito, a la
+    espera de Dirección. El modo `50` que ya existe **no sirve**: va al .00 o .50 más cercano y puede bajar el precio. Se agrega
+    uno que sólo sube, y el tope en su propia columna. **Vacía, la Suite calcula los niveles pero no redondea:** así se apaga.
+
+    **Lo medido** (476 precios, contando niveles; la regla aplicada a los precios de hoy):
+
+    | Medición | Resultado |
+    |---|---|
+    | Ya terminan en .00 o .50 | 21 |
+    | Existe un markup de 4 decimales que da el precio redondeado exacto | Los 476 |
+    | Cuánto sube un precio | La mitad, 0.07 % o menos; 9 de cada 10, 1.21 % o menos |
+    | Pasan del tope de 2 % y se quedan como están | 27; ninguno vale más de $25 |
+    | Pares de niveles seguidos que quedarían empatados con el tope, sin el paso 5 | 3 de 262; otros 8 ya hoy no bajan |
+    | Los mismos pares con la regla completa, moviendo el markup −3, −1, 0 y +2 puntos | Ningún empate nuevo |
+    | Productos donde la caja, por pieza, no es más barata que el último nivel suelto | 21 de 96 ya hoy; la regla agrega 1 |
+
+    **El cambio que se agrega: `kind = 'price_sheet'`**
+    - Un producto, una o varias de sus unidades, para las nueve sucursales (D3). Por unidad: markup normal y, si tiene, la escala
+      completa de niveles, con las mismas reglas de §4.17.
+    - **Reemplaza a «Markup», «Precio» y «Precio por volumen»** en la pantalla. La API deja de aceptar propuestas nuevas de esos
+      tres. Las que estén abiertas siguen su camino: se aprueban, se rechazan, se cancelan y el testigo las cierra. Lo cerrado se
+      sigue leyendo igual, y las ligas de hoy a «Precio por volumen» abren la ficha única.
+    - Sirve también para cambiar una sola cosa: sólo el precio, sólo los niveles, o un producto sin niveles.
+    - El plan es uno solo. No se pegan los dos armadores: se arma el estado final de cada servidor y de ahí sale **una sola casilla
+      por campo**. Si no, el precio de un nivel saldría dos veces, con dos valores. Distingue tres clases de unidad: la que se
+      edita, la que Kepler mueve de paso y la que no cambia.
+    - Siempre lleva segunda firma, aunque traiga documento (D4, D19).
+    - La vista previa entrega una huella de Kepler, de la regla usada y de la versión del cálculo. Proponer la exige y aprobar la
+      vuelve a revisar: **si algo de eso cambió, vence.** Se guardan por separado lo tecleado, lo sugerido y lo elegido. Un
+      cambio de regla posterior no toca lo ya aprobado.
+
+    **Frena:** lo mismo que §4.12 y §4.17. Un nivel que hoy no sale de su fórmula no frena si está en una unidad que se edita; en
+    otra unidad sí, porque Kepler lo movería al guardar la ficha (D11).
+
+    **Avisa, sin frenar** (D20), a quien propone y a quien aprueba:
+    - los avisos de §4.17: bajo el costo, más caro que el normal, más caro con más cantidad;
+    - la caja, por pieza, deja de ser más barata que el último nivel suelto. Dice si ya era así;
+    - el markup baja y aun así el precio sube por el redondeo, o al revés;
+    - un precio que no termina en .00 ni .50, con su motivo: tope, empate, sin markup exacto o a mano;
+    - qué precio por volumen se publica antes y después, comparado contra el precio normal **nuevo**. Hoy la vista previa usa el
+      mismo normal en los dos lados y diría que un nivel no se publica cuando sí.
+
+    **Cómo se captura en Kepler.** Son dos pantallas: la ficha y, por cada unidad con niveles, la de volumen. La Suite da una sola
+    lista, en este orden: niveles de las unidades que bajan, ficha, niveles de las que suben. Cada paso dice en cuántas sucursales
+    ya se vio, y pide no seguir hasta que estén las nueve. ⚠️ **Baja el riesgo de cobrar un nivel más caro que el normal a media
+    captura; no lo elimina:** si una sucursal no contesta el primer paso y sí el segundo, ahí queda más caro hasta que se vuelve a
+    guardar. La Suite lo marca. Sólo se evita del todo cuando la Suite escriba (R2).
+
+    **El testigo** da un solo veredicto; no se suman los dos de hoy, porque uno puede vencer lo que el otro ve a medias. Por sucursal:
+
+    | Lo que se ve | Qué hace |
+    |---|---|
+    | Todo lo que se teclea quedó como se aprobó, en las nueve | Cierra. Si un precio calculado salió distinto, cierra «con casillas distintas», como hoy |
+    | Una parte sí y otra sigue como antes | «A medias»: dice cuál falta y dónde. Ni cierra ni vence |
+    | Otro valor en lo que se teclea, ya asentado, y nada a medias | Vence, como hoy |
+    | Otro valor en una sucursal y a medias en otra | Manda «a medias», y muestra el valor ajeno. Una persona completa o cancela |
+    | Una parte que no cambiaba | No cuenta como captura, y tampoco se espera |
+    | Niveles que Kepler recalculó con su markup de antes | No cuentan como captura |
+    | El espejo no ha llegado | «Sin dato» |
+
+    Lo que lleva más de un día a medias se marca en la bandeja. Cancelar conserva lo que se vio y dice que Kepler no se regresa; la
+    propuesta siguiente parte de lo que Kepler tiene. El testigo revisa primero lo que lleva más tiempo sin revisarse, para que lo
+    detenido no tape a lo nuevo.
+
+    **Etiquetas.** El precio normal ya avisa por la bitácora. El de volumen se suma como en D21, también desde este tipo y también en
+    las unidades que Kepler movió de paso, que hoy no traen su cantidad y se perderían. En un mismo día, el producto se cuenta una
+    vez; si las dos capturas caen en días distintos, son dos avisos.
+
+    **El redondeo se pierde cuando cambia el costo.** Kepler conserva el porcentaje y recalcula: el precio vuelve a terminar en
+    cualquier centavo. Por eso el producto aparece en «Precios por redondear» cuando su costo nuevo ya se vio en Kepler (D27). Es una
+    lista que se deriva, no una propuesta guardada: no aparta el producto, no se duplica y desaparece sola. Al abrirla, la ficha ya
+    trae lo sugerido; quien la propone es una persona.
+
+    **El motor de margen (D25).** Hoy sugiere precios terminados en .99. Debe usar la misma regla: dos sugerencias distintas para el
+    mismo producto se contradicen. Se toca lo que lee `d1_candidato_99` y su alza, los textos de la pantalla y la prueba comparativa
+    de .99, que tiene celdas asignadas y ningún precio aplicado. **Es una fase de Edgar: se acuerda con él y va en su propia entrega.**
+    El cálculo del motor vive en vistas de la base, no en su servicio: se cambian ahí, sin quitar los modos que usa la prueba. La regla
+    queda escrita en el servidor y en la base; una prueba exige que las dos den lo mismo, con impuestos, el tope justo y la regla vacía.
+
+    **Pantalla** (`/compras/catalogo/cambios/nuevo`, tipo `captura`)
+
+    ```
+    Qué cambia:  Costo · Costo de una sucursal · [ Markup y precios ]
+
+    Producto …                                                   [ Redondear precios ]
+    ┌──────────────────────┬───────────┬───────────┬──────────────┬────────────────────┐
+    │ Pieza · costo $40.00 │ Hoy       │ Markup    │ Precio nuevo │                    │
+    │ Normal               │ $48.40    │ [ 18.75 ] │ [  47.50 ]   │ sugerido           │
+    │ De [ 3 ] a 9         │ $46.00    │ [ 12.50 ] │ [  45.00 ]   │ sugerido           │
+    │ De [ 10 ] en adelante│ $44.80    │ [  9.00 ] │ [  43.60 ]   │ a mano · Volver    │
+    ├──────────────────────┼───────────┼───────────┼──────────────┼────────────────────┤
+    │ Caja de 24           │ …         │ [      ]  │ [      ]     │ $… por pieza       │
+    └──────────────────────┴───────────┴───────────┴──────────────┴────────────────────┘
+    Tecleaste 18 %. Con el precio en .50 queda en 18.75 %.
+    ⚠ La caja sale a $… por pieza: más cara que comprar 10 sueltas.
+    Motivo …   Documento (opcional) …                                   [ Proponer ]
+    ```
+
+    1. **Ve, en orden:** cada unidad con su precio normal y sus niveles juntos; hoy contra nuevo; los avisos; el botón.
+    2. **No ve:** el número de nivel ni las casillas de Kepler. El detalle completo queda a un clic.
+    3. **Alcance:** el markup tecleado no desaparece cuando el redondeo lo mueve: se dice. A 390 px cada renglón es una tarjeta.
+    4. **Quien aprueba ve esta misma tabla,** con los avisos arriba, y no una lista de casillas. En la práctica se aprobaron 14
+       propuestas en 18 segundos, y algunas traían un error puesto a propósito: la segunda firma sola no los detiene.
+    5. **Ligas:** desde Catálogo › Precios y desde un costo nuevo ya capturado, con el producto puesto.
+    6. **Le toca:** sí. Es el mismo acto y la misma gente; se quitan dos opciones.
+
+    **Rebanadas** (una entrega cada una, en este orden)
+
+    | Item | Qué | Prueba que la cierra |
+    |---|---|---|
+    | `[CPK.1.8.1]` C0 | Migración: el tipo `price_sheet`, el modo de redondeo que sólo sube y su tope. Nace vacío | Batería de base con su negativa |
+    | `[CPK.1.8.2]` C1 | La sugerencia (pasos 1 a 6) y el plan único | Escenarios 59 a 67, 73 y 74; contra los 104 productos, sin cambio tecleado no propone nada |
+    | `[CPK.1.8.3]` C2 | API: vista previa, propuesta y detalle; deja de aceptar los tres tipos viejos | Escenarios 68, 69 y 75 contra Postgres real con el rol de la app |
+    | `[CPK.1.8.4]` C2 | El testigo de las dos partes y el aviso a sucursales | Escenarios 70 a 72, 76 y 77 |
+    | `[CPK.1.8.5]` C3 | La ficha única, la vista de quien aprueba y la lista para capturar | Mirada en escritorio, Fold y celular, claro y oscuro |
+    | `[CPK.1.8.6]` C4 | El simulacro con esta ficha, en lugar de las tres opciones. El de R1 que falta con personas espera a esta versión | Aprobado por quien propone, quien aprueba y quien captura |
+    | `[CPK.1.8.7]` | El motor de margen con la misma regla (D25) | La pantalla del motor y la ficha sugieren lo mismo para el mismo producto |
+    | `[CPK.1.8.8]` | La ficha lista después de un costo nuevo (D27) | Un costo visto en Kepler pone el producto en la lista una vez; al redondearlo, sale |
+
+    Las pruebas de hoy que proponen «Markup», «Precio» o «Precio por volumen» cambian con `[CPK.1.8.3]`: se pide permiso entonces, con
+    la lista. Nada sale a prod durante la veda del inventario de la 02 (29-dic al 5-ene).
+
+    **Sin medir:**
+
+    | # | Qué | Cómo se cierra |
+    |---|---|---|
+    | M6 | Cuánto margen agrega .00/.50 con el tope de 2 %, y cuánto contra .99 | Una consulta de sólo lectura en prod. Supone que se vende lo mismo y a precio de ficha |
+    | M7 | Si el cliente compra menos cuando sube el precio | No se deduce de la consulta. Se compara la venta antes y después en lo que se cambie |
+    | M8 | Cuántas veces al mes un costo nuevo borra el redondeo | Otra consulta de sólo lectura, sobre la bitácora de precios |
+    | M9 | Si guardar la ficha en Kepler con la pantalla de volumen abierta pisa algo | Con quien captura, en la copia |
+
 ---
 
 ## 5. Decisiones
@@ -932,6 +1112,12 @@ Primero las propone Francisco; Edgar valida, negocia o impone después. **Propue
 | **D19** | ¿Quién aprueba un cambio de volumen? | Aceptada el 2026-12-29, como se recomienda | **Recomendación:** siempre segunda firma de uno de los cuatro, aunque traiga documento. Es markup, y D4 dice que el markup lo aprueba alguien más | **Validada** el 2026-12-29, sin nota |
 | **D20** | ¿Un nivel bajo el costo, o más caro que la ficha, frena o avisa? | Aceptada el 2026-12-29, como se recomienda | **Recomendación:** avisa, y quien aprueba lo ve arriba. Hoy existen los dos casos y puede haber razón comercial | **Validada** el 2026-12-29, sin nota |
 | **D21** | ¿Se avisa a las sucursales cuando cambia un precio por volumen? | Aceptada el 2026-12-29, como se recomienda | Kepler no deja rastro de estos cambios, así que hoy no se avisa. **Recomendación:** sí, en el mismo aviso de cambios de precio, cuando la Suite lo ve en Kepler | **Validada** el 2026-12-29, sin nota |
+| **D22** | ¿Markup, precio y volumen en una sola ficha? (§4.18) | Pedido y aceptado el 2026-12-30 | Una propuesta, una firma y un folio. Reemplaza tres opciones de la pantalla. El costo del proveedor sigue aparte. **Es el «sí» para construir `[CPK.1.8]`** | Pendiente |
+| **D23** | Al cambiar el markup, ¿qué pasa con los niveles por volumen? | Aceptada el 2026-12-30, como se recomienda | **Recomendación:** cada nivel conserva su distancia, en puntos, contra el markup normal, siempre y no sólo cuando se enciman. Se puede corregir a mano | Pendiente |
+| **D24** | ¿Los precios se redondean? | Pedido el 2026-12-30; el tope, aceptado como se recomienda | Siempre hacia arriba, a .00 o .50, en pieza y en caja, con impuestos. **Recomendación:** si sube más de 2 %, se deja el precio exacto. Es una política de precios: la firma Dirección, y vive como dato con dueño | Pendiente |
+| **D25** | ¿El motor de margen cambia de .99 a .00/.50? | Aceptada el 2026-12-30, como se recomienda | Si no cambia, la Suite sugiere dos precios para el mismo producto. Cierra la prueba comparativa de .99, que no tiene precios aplicados. Toca una fase de Edgar | Pendiente |
+| **D26** | Si dos niveles quedan con el mismo precio por el redondeo, ¿qué se hace? | Aceptada el 2026-12-30, como se recomienda | **Recomendación:** el de más cantidad se queda con su precio exacto. Si aun así no baja, avisa y decide la persona | Pendiente |
+| **D27** | Cuando cambia el costo se pierde el redondeo, ¿qué se hace? | Aceptada el 2026-12-30, como se recomienda | **Recomendación:** el producto aparece en una lista, «Precios por redondear», y la ficha abre con lo sugerido para que una persona la proponga. Va al final (`[CPK.1.8.8]`) | Pendiente |
 
 ### 5.1 Confirmaciones de Francisco (2026-12-20, segunda vuelta)
 
@@ -1040,6 +1226,25 @@ se emparejen (D7).
 | 56 | Volumen: el nivel de sobra sigue en el espejo y el reconciliador no ha terminado | «Sin dato», no «otro valor». Control: con el reconciliador al día, sí es otro valor |
 | 57 | Volumen: el aviso automático corre dos veces el mismo día | Conserva el cambio de volumen en las dos |
 | 58 | Volumen: la misma propuesta repetida con las unidades en otro orden | «Ya estaba»; no se duplica ni da conflicto |
+| 59 | Ficha única: el markup normal baja 3 puntos y hay dos niveles | Los dos bajan 3 puntos; los tres precios terminan en .00 o .50 |
+| 60 | Ficha única: el precio exacto ya termina en .50 | No se mueve |
+| 61 | Ficha única: redondear sube más de 2 % | Se deja el exacto y dice por qué. Control: con 2 % justo, redondea |
+| 62 | Ficha única: dos niveles quedarían con el mismo precio | El de más cantidad conserva su exacto, más bajo |
+| 63 | Ficha única: un nivel corregido a mano y después cambia el markup normal | Ese nivel no se mueve; los demás sí |
+| 64 | Ficha única: se cambia la pieza y la caja deja de convenir | Avisa, sin mover la caja. Si ya era así, lo dice |
+| 65 | Ficha única: el markup baja un poco y el redondeo sube el precio | Avisa que el precio sube |
+| 66 | Ficha única: la regla de redondeo está vacía | Calcula los niveles y deja los precios exactos |
+| 67 | Ficha única: un nivel que no sale de su fórmula, en la unidad que se edita y en otra | En la que se edita, se corrige; en otra, frena |
+| 68 | Ficha única: cambia la regla de redondeo entre proponer y aprobar | Vence. Control: sin cambio, se aprueba |
+| 69 | Ficha única: la misma propuesta dos veces, con las unidades en otro orden | «Ya estaba»; un solo folio |
+| 70 | Ficha única: se captura la ficha y no los niveles, o al revés | «A medias», con lo que falta; no cierra ni vence |
+| 71 | Ficha única: entre las dos capturas, Kepler recalcula los niveles viejos | No cuenta como captura ni como otro valor |
+| 72 | Ficha única: cambian el precio normal y el primer nivel | La tienda recibe un aviso y el producto se cuenta una vez |
+| 73 | Ficha única: dos niveles con el mismo precio exacto al centavo, o un nivel a mano más barato que el siguiente | Avisa; no inventa un precio |
+| 74 | Ficha única: se edita la pieza y el costo de la caja en la ficha no es el de la lista | La caja sale como «también cambia», con su precio y sus niveles, y se firma |
+| 75 | Ficha única: la regla o Kepler cambian entre la vista previa y proponer | No se propone; se vuelve a calcular y se muestra |
+| 76 | Ficha única: una sucursal no recibe los niveles y sí la ficha | «A medias», y marca que ahí el nivel quedó más caro que el normal |
+| 77 | Ficha única: sólo cambian los niveles, o el producto no tiene niveles | Cierra sin esperar la parte que no cambiaba |
 
 **Escala:** el pico medido, 217 productos × 10 servidores en una corrida, con fallos independientes por
 servidor, y el tiempo medido contra la meta que se fije.
@@ -1122,6 +1327,7 @@ por escrito.
 | 2026-12-29 | R1 · Volumen C3 (`[CPK.1.7.5]`): «Proponer cambio» ofrece «Precio por volumen» y el detalle de lo aprobado dice qué se teclea en Kepler, renglón por renglón. Cambia contra el boceto de la ficha: «Hasta» se calcula en vez de teclearse. La liga también está en Catálogo › Precios, para quien puede proponer | Claude |
 | 2026-12-29 | R1 · Volumen (`[CPK.1.7.6]`): la tienda se entera de un precio por volumen cuando la Suite lo ve en Kepler. Sin migración: se deriva del cambio cerrado. El día es el del cierre, porque «desde cuándo se veía» puede caer en un día cuyo aviso ya salió. El historial de precios de un producto no los trae todavía | Claude |
 | 2026-12-29 | R1 · Volumen C4 (`[CPK.1.7.7]`): el simulacro queda con trece casos; los tres nuevos son de volumen. El robot encontró dos defectos, ya corregidos: el editor perdía un campo al teclear muy seguido, y un precio que en Kepler no se recalculó cerraba el cambio sin decirlo. La regla de cierre que validó Edgar sigue igual: ahora además avisa | Claude |
+| 2026-12-30 | Francisco practicó los trece casos en la copia; no cuenta como el simulacro con quien captura. Pidió juntar markup, precio y volumen en una ficha, con precios sugeridos a .00 o .50. Aceptó D22 a D27, y que el simulacro con quien captura espere a esta versión. Diseño en §4.18, sin código | Claude |
 
 ---
 
@@ -1180,3 +1386,23 @@ completa y la segunda firma. **No sustituye el «sí» de Edgar.**
 | «En adelante» necesita un valor exacto | 999999; M5 |
 | La misma captura en otro orden daba conflicto | Se normaliza antes de comparar; escenario 58 |
 | Las cantidades se pintarían como pesos | Rótulos propios en la pantalla |
+
+### 12.3 Crítica de la ficha única (sólo lectura, 2026-12-30)
+
+Codex revisó el diseño contra el código antes de cerrar §4.18. Conservaría una propuesta, una firma y un folio, la segunda firma
+obligatoria y separar lo sugerido de lo elegido. **No sustituye el «sí» de Edgar.**
+
+| Hallazgo | Qué se hizo |
+|---|---|
+| El orden de captura no garantiza que un nivel nunca quede más caro que el normal | Cierto. Se declara como riesgo que baja, no que desaparece; cada paso dice en cuántas sucursales se vio; escenario 76 |
+| Los dos testigos juntos pueden vencer lo que está a medias, o cerrar de más | Un solo veredicto con su tabla. Cerrar «con casillas distintas» se conserva: es regla ya validada |
+| La regla de empates no garantiza precios que bajan | Se compara al centavo contra el precio final anterior; lo que no se resuelve se avisa; escenario 73 |
+| Tocar una unidad puede mover otra, si la ficha y la lista no traen el mismo costo | «También cambia», a la vista y firmado; escenario 74 |
+| Pegar los dos armadores da dos valores para un mismo campo | Se arma el estado final y sale una casilla por campo |
+| Esperar una parte que no cambia dejaría el folio abierto para siempre | Lo que no cambia no se espera; escenario 77 |
+| Muchos folios a medias taparían a los nuevos en la revisión | Se revisa primero lo que lleva más tiempo sin revisarse, y se marca lo de más de un día |
+| Preparar la propuesta después de un costo podía duplicarla y apartar el producto | Es una lista derivada; la propuesta la hace una persona |
+| La huella no incluía la regla, y la vista previa podía diferir de lo propuesto | La huella suma regla y versión, y se exige al proponer; escenario 75 |
+| La vista previa y las etiquetas necesitan más que agregar el tipo | El precio normal nuevo entra a la comparación; los niveles movidos de paso llevan su cantidad |
+| Faltaba decir qué pasa con lo abierto de los tipos viejos | Sigue su camino hasta cerrarse |
+| El motor calcula en vistas de la base, y no todo precio tiene un markup exacto | Se cambian las vistas en su entrega; sin markup exacto, queda el precio exacto |
