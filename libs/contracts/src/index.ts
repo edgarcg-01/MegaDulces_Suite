@@ -200,6 +200,7 @@ export * from './http/box-labels.contract';
 // `[PQ.112.12]` La caja tiene número: la etiqueta horizontal de la recepción por escaneo y el color del rollo por mes.
 export * from './http/receiving-boxes.contract';
 export * from './http/recepcion-por-oc.contract';
+export * from './http/reclamos-recepcion.contract';
 // `[SDB.1]` Salidas de bodega: lo que el almacenista saca de la bodega para surtir el piso (sólo control).
 export * from './http/salidas-de-bodega.contract';
 // [MCP.1] Mesa de Control de Preventa: pedido PD- de la Suite ligado a su documento de Kepler.

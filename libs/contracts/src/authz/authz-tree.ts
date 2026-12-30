@@ -437,9 +437,9 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           { id: 'compras-costo-estandar', label: 'Costo estándar', route: '/compras/costo-estandar', view: [Permission.COMPRAS_COSTO_ESTANDAR_VER], manage: [] },
           { id: 'compras-descuentos', label: 'Descuentos y apoyos', route: '/compras/descuentos', view: [Permission.COMPRAS_DESCUENTOS_VER], manage: [Permission.COMPRAS_DESCUENTOS_GESTIONAR] },
           { id: 'compras-hallazgos', label: 'Hallazgos', route: '/compras/hallazgos', view: [Permission.COMPRAS_HALLAZGOS_VER], manage: [Permission.COMPRAS_HALLAZGOS_GESTIONAR] },
-          // WMS-REC.8 — misma pareja de permisos que Hallazgos (la bandeja es del
-          // comprador), así que otorgar Hallazgos habilita las dos vistas a propósito.
-          { id: 'compras-reclamos', label: 'Reclamos de recepción', route: '/compras/reclamos', view: [Permission.COMPRAS_HALLAZGOS_VER], manage: [Permission.COMPRAS_HALLAZGOS_GESTIONAR] },
+          // WMS-REC.8 — se ve con el permiso de Hallazgos (la bandeja es del comprador). [PQ.112.19] Decidir pide la llave que
+          // sólo tiene Compras: la de gestionar hallazgos también la tienen tiendas, Finanzas, Mercadotecnia y Tesorería.
+          { id: 'compras-reclamos', label: 'Reclamos de recepción', route: '/compras/reclamos', view: [Permission.COMPRAS_HALLAZGOS_VER], manage: [Permission.COMPRAS_COSTO_DECIDIR] },
           // `[FLT.15]` Tercera bandeja del mismo comprador, mismo par de permisos. Lo que llega
           // acá lo captura el mostrador: es la única señal de demanda que ningún feed puede ver,
           // porque una venta que no ocurrió no deja rastro en el ERP.

@@ -10,6 +10,24 @@
 
 ## [Unreleased]
 
+### Added — Compras › Reclamos de recepción: lo que no cuadra al recibir llega a Compras (PQ.112.19 · 2026-12-29)
+- Al cerrar la recepción de una compra, cada producto que faltó o llegó de más entra a «Reclamos de recepción» y a Compras le llega un aviso en la campana. Quien recibe no se detiene.
+- Compras decide ahí: nota de crédito, devolución, llega después, nos lo quedamos o el vale está mal. Una decisión se puede cambiar mientras el reclamo siga abierto, y todas quedan guardadas con quién y cuándo.
+- Si varios productos del mismo vale se resuelven igual, se deciden juntos. Si otra persona ya decidió, la pantalla lo dice en vez de pisarla.
+- Decide sólo Compras. Los demás puestos que ya entraban a la bandeja la siguen viendo, sin botones.
+- Una recepción que se cierra sin vale se compara cuando Recepción lo captura en Kepler.
+- La campana de Compras dice cuántos reclamos faltan por decidir.
+- La lista se filtra por sucursal, por lo que pasó y por fechas, dice cuánto falta por reclamar con impuestos y se exporta a Excel.
+- Internal: migración `pq112_19_diferencias_a_compras` (`commercial.receiving_claims`: origen por el cierre de la OC, `decision`, `decisions` y el tipo `sobrante`; `commercial.purchase_entry_kepler_writes.compared_at`). Decidir, cerrar y capturar la cantidad piden `COMPRAS_COSTO_DECIDIR`; antes, `COMPRAS_HALLAZGOS_GESTIONAR`. Los reclamos de una OC todavía no entran al cumplimiento del proveedor.
+
+### Changed — Andén › Recibir compra: la cantidad ya viene puesta (PQ.112.13 · 2026-12-29)
+- Al escanear un producto, la cantidad se llena con lo que falta del vale de Kepler. Sólo se anota la caducidad y se guarda. Si llegó otra cantidad, se cambia ahí mismo y la pantalla dice cuánto va de más o de menos.
+- En la PDA todo el producto cabe en la pantalla: el mes se toca en vez de teclearlo, la cantidad se ajusta con «−» y «+», y el teclado del teléfono no se abre. Son dos toques por producto.
+- «Otra fecha» reparte las cajas de un producto que viene con dos caducidades, sin registrarlo dos veces.
+- Si dos personas reciben lo mismo, o el vale cambia mientras se recibe, la pantalla lo dice y no deja contar dos veces las mismas cajas.
+- Lo que se escanea mientras se guarda ya no se pierde. Un código de barras que es de varios productos se pregunta en cada caja.
+- Un renglón del vale en cero ya no impide que se escriba la orden de entrada en Kepler.
+- Internal: el navegador ya no ofrece traducir la Suite (`translate="no"` en `apps/view/src/index.html`, vale para toda la app). Migración `pq112_13_recibir_con_el_vale`: dos columnas nuevas en `commercial.receiving_scan_lines`.
 ### Fixed — Kepler: lo que la Suite escriba en enero de 2027 se suma en 2027 (PGP.267 · 2026-12-30)
 - Pagos, gastos, notas, traspasos, cobros, facturas no fiscales y tickets de preventa sumaban siempre en los acumulados de 2026. Ahora usan los del año de cada documento.
 - Mientras Kepler no abra el año nuevo o falte el permiso, la Suite no escribe y dice por qué. Casi todo se reintenta solo; un pago a proveedor hay que volver a mandarlo.

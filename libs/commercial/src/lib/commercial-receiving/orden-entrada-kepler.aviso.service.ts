@@ -2,14 +2,14 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { CANAL_FUENTE_KEPLER, MiradaAlAviso, PgListenService, TenantKnexService, todayMx } from '@megadulces/platform-core';
 
 import { TIPO_INTERRUPTOR } from './orden-entrada-kepler.pasada';
-import { OrdenEntradaKeplerService, TABLA_ORDEN_ENTRADA } from './orden-entrada-kepler.service';
+import { DIAS_PARA_COMPARAR, OrdenEntradaKeplerService, TABLA_ORDEN_ENTRADA } from './orden-entrada-kepler.service';
 
 /** Lo que se espera tras el primer aviso: la ingesta trae varios documentos seguidos. */
 const ESPERA_MS = 60_000;
 
 /**
- * La firma de lo que le importa a la pasada, por tenant: cada recepción por escribir (estado e intentos), los vales que
- * el ODS ya tiene de su OC y el interruptor. Si nada de eso cambió, no hay a qué conectarse. Una fila `escribiendo`
+ * La firma de lo que le importa a la pasada, por tenant: cada recepción por escribir (estado e intentos) o por comparar con
+ * su vale (`[PQ.112.19]`), los vales que el ODS ya tiene de su OC y el interruptor. Si nada de eso cambió, no hay a qué conectarse. Una fila `escribiendo`
  * cambia la firma cada 10 minutos (lo que tarda en volverse retomable si el proceso murió a media escritura).
  */
 const FIRMA_SQL = `
@@ -22,7 +22,8 @@ const FIRMA_SQL = `
         SELECT count(*) AS n, string_agg(btrim(k.c43), '' ORDER BY k.c6) AS estados FROM kepler_ods.kdm1 k
          WHERE k.sucursal = w.sucursal AND k.c1 = w.sucursal AND k.c2 = 'X' AND k.c3 = 'A' AND k.c4 = 37
            AND k.c39 = w.oc_folio AND k.c37 = 35 AND k.c38 = 1) v ON true
-     WHERE w.status IN ('pendiente', 'apagado', 'en_duda', 'escribiendo')), '')
+     WHERE w.status IN ('pendiente', 'apagado', 'en_duda', 'escribiendo')
+        OR (w.compared_at IS NULL AND w.closed_at > now() - interval '${DIAS_PARA_COMPARAR} days')), '')
   || '|' || coalesce((SELECT string_agg(sucursal || ':' || encendida::text || ':' || coalesce(tope_dia, 0) || ':' || reinicia_acumulados::text, ',' ORDER BY sucursal)
                         FROM commercial.kepler_push_switch WHERE tipo = ?), '') AS firma`;
 

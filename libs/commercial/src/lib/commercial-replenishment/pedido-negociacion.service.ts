@@ -198,7 +198,7 @@ export class PedidoNegociacionService {
       const pol = await trx.raw(`SELECT expected_discount_rate::numeric AS tasa, source FROM commercial.supplier_discount_policy
                   WHERE tenant_id = ? AND proveedor_code = ? AND active AND expected_discount_rate > 0 LIMIT 1`, [tenantId, p.sup_code]);
       const recl = await trx.raw(`SELECT count(*) FILTER (WHERE supplier_id = ?)::int AS del_proveedor, count(*)::int AS en_la_base
-                   FROM commercial.receiving_claims WHERE tenant_id = ?`, [p.sup_id, tenantId]);
+                   FROM commercial.receiving_claims WHERE tenant_id = ? AND kind <> 'sobrante'`, [p.sup_id, tenantId]);
       const recs = rec.rows as { dias_credito: number | null; n: number; monto: string }[];
       const compras = recs.reduce((s, r) => s + n(r.monto), 0);
       const pg = pago.rows[0] as { desc_pago: string; pagos: number; sin: number; monto_sin: string; ult_sin: string | null };

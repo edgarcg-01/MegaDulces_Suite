@@ -6,6 +6,7 @@ import {
   type ProductoDeLaOc,
   type RegistrarRecibidoRequest,
 } from '@megadulces/contracts';
+import { comoElVale, conVale, type ValeDelProducto } from './cantidad-del-vale';
 
 /**
  * `[PQ.112.13]` Recibir el camión contra la OC — lo que la pantalla decide sin el servidor, aparte para probarlo solo.
@@ -19,7 +20,7 @@ export interface CajaEnCurso {
   mes: string | null | undefined;
 }
 
-/** El producto que se está recibiendo: lo escaneado hasta ahora, todavía sin guardar. */
+/** El producto que se está recibiendo, todavía sin guardar: lo que falta del vale, o lo escaneado si no hay vale. */
 export interface ProductoEnCurso {
   sku: string;
   nombre: string | null;
@@ -33,6 +34,8 @@ export interface ProductoEnCurso {
   solo_piezas?: boolean;
   /** El código con que se reconoció (el que se escanea para sumar cajas); null si se tocó en la lista, sin código. */
   codigo: string | null;
+  /** El código es de varios productos y la persona escogió éste: la siguiente caja se vuelve a preguntar. */
+  codigo_ambiguo?: boolean;
   /** Se tocó en la lista porque su caja no trae código: cada caja se suma con un toque. */
   sin_codigo?: boolean;
   /** Las fechas de cajas ya escaneadas que se cambiaron después: falta decir si esas cajas también cambian. */
@@ -47,6 +50,18 @@ export interface ProductoEnCurso {
   sueltas: number | null;
   /** Lo tecleado en kilos, tal cual (se lee con `leerKilos`). */
   kilos: string;
+  /** Lo que el vale trae y lo que falta de este producto; con eso se llenó la cantidad (`cantidad-del-vale.ts`). */
+  vale?: ValeDelProducto | null;
+  /** Con la cantidad del vale: cuántas cajas pasó por el lector. No la mueven; sólo se comparan. */
+  escaneadas?: number;
+  /** Con cuántas leídas ya dijo cuál cantidad vale. */
+  dicha?: number;
+  /** La persona escribió la cantidad: el vale ya no la cambia. */
+  corregida?: boolean;
+  /** Lo que falta del vale cambió y la cantidad escrita ya no cabe: falta decir cuántas llegaron. */
+  revisar?: boolean;
+  /** Se mandó a guardar y no contestó: se repite igual. */
+  sinRespuesta?: boolean;
 }
 
 const MES = /^(\d{4})-(\d{2})$/;
@@ -68,8 +83,9 @@ export function mesEnEtiqueta(mes: string | null | undefined): string | null {
   return d ? mesCorto(d) : null;
 }
 
+/** Lo dice la unidad base de la ficha. La orden dice KG de productos que se cuentan por paquete: sólo decide si no hay ficha. */
 export function vaPorKilo(p: Pick<ProductoEnCurso, 'unidad_base' | 'unidad_pedida'>): boolean {
-  return abreviaturaDeUnidad(p.unidad_base) === 'kg' || abreviaturaDeUnidad(p.unidad_pedida) === 'kg';
+  return abreviaturaDeUnidad(p.unidad_base || p.unidad_pedida) === 'kg';
 }
 
 /** Un producto nuevo en curso, con su llave de envío. */
@@ -84,6 +100,12 @@ export function nuevoEnCurso(
 /** Escanear otra caja del mismo producto: lleva el mes propuesto (el de la anterior), o queda por anotar. */
 export function sumarCaja(p: ProductoEnCurso): ProductoEnCurso {
   return { ...p, cajas: [...p.cajas, { mes: p.mesPropuesto }] };
+}
+
+/** − y + con el total escrito: hasta las ya escaneadas se cuenta caja por caja; de ahí en adelante es el total. */
+export function moverTotal(p: ProductoEnCurso, d: 1 | -1): ProductoEnCurso {
+  const n = Math.max(0, (p.totalTecleado ?? 0) + d);
+  return { ...p, revisar: false, ...(p.cajas.length && n <= p.cajas.length ? { cajas: p.cajas.slice(0, n), totalTecleado: null } : { totalTecleado: n }) };
 }
 
 /** Quitar la última caja escaneada (deshacer un disparo de más). */
@@ -118,6 +140,38 @@ export function confirmarFechas(p: ProductoEnCurso, cambiar: boolean): ProductoE
   return { ...p, cajas, porConfirmar: [] };
 }
 
+/** Con el total ya puesto y una fecha anotada, quedan al menos dos cajas para repartir en dos fechas. */
+export function cabeOtraFecha(p: ProductoEnCurso): boolean {
+  return p.totalTecleado != null && p.mesPropuesto !== undefined && cajasARegistrar(p) - p.cajas.length >= 2;
+}
+
+/**
+ * El total ya está puesto y vienen dos caducidades: `n` cajas se quedan con la anotada y a las demás les falta la suya. Se
+ * guardan juntas, con la numeración corrida.
+ */
+export function otraFecha(p: ProductoEnCurso, n: number): ProductoEnCurso {
+  if (!cabeOtraFecha(p) || !Number.isInteger(n) || n < 1 || p.cajas.length + n >= cajasARegistrar(p)) return p;
+  const conEsta = Array.from({ length: n }, () => ({ mes: p.mesPropuesto }));
+  return { ...p, cajas: [...p.cajas, ...conEsta], mesPropuesto: undefined, porConfirmar: [], corregida: p.vale ? true : p.corregida };
+}
+
+/** Siempre fue una sola fecha: todas toman la primera. */
+export function unaSolaFecha(p: ProductoEnCurso): ProductoEnCurso {
+  return p.cajas.length ? { ...p, cajas: conVale(p) ? [] : p.cajas.map(() => ({ mes: p.cajas[0].mes })), mesPropuesto: p.cajas[0].mes, porConfirmar: [] } : p;
+}
+
+/** «8 cajas AGO 27 · 4 cajas FEB 28», en el orden en que se anotaron. */
+export function porFecha(p: ProductoEnCurso): Array<{ mes: string | null | undefined; cajas: number }> {
+  const grupos: Array<{ mes: string | null | undefined; cajas: number }> = [];
+  const total = cajasARegistrar(p);
+  for (const mes of [...p.cajas.map((c) => c.mes), ...Array.from({ length: total - p.cajas.length }, () => p.mesPropuesto)]) {
+    const g = grupos.find((x) => x.mes === mes);
+    if (g) g.cajas++;
+    else grupos.push({ mes, cajas: 1 });
+  }
+  return grupos;
+}
+
 /** Cómo se cuenta lo que no va en caja, en la unidad del producto: «Piezas sueltas», «Paquetes que llegaron». */
 export function rotuloSueltas(p: Pick<ProductoEnCurso, 'unidad_base' | 'solo_piezas'>): string {
   const u = abreviaturaDeUnidad(p.unidad_base);
@@ -136,6 +190,13 @@ export function cajasSinMes(p: ProductoEnCurso): number {
   return p.cajas.filter((c) => c.mes === undefined).length;
 }
 
+/** De dónde salió la cantidad: pasó todas por el lector, aceptó la del vale o la escribió. */
+function conteoDe(p: ProductoEnCurso, tecleado: boolean): RegistrarRecibidoRequest['conteo'] {
+  if (!conVale(p)) return tecleado ? 'tecleado' : 'escaneado';
+  if (p.escaneadas && p.escaneadas === cajasARegistrar(p)) return 'escaneado';
+  return comoElVale(p) ? 'vale' : 'tecleado';
+}
+
 /** El pedido que se manda, o el motivo por el que todavía no se puede guardar (en las palabras de quien recibe). */
 export function armarPedido(
   p: ProductoEnCurso,
@@ -148,11 +209,18 @@ export function armarPedido(
     if (!k.ok) return { ok: false, motivo: k.motivo };
     kilos = k.kilos;
   }
+  if (p.revisar) return { ok: false, motivo: 'Di cuántas llegaron.' };
   const tecleado = p.totalTecleado != null && p.totalTecleado > p.cajas.length;
+  // Con el vale se puede dejar sin cajas y recibir sólo lo suelto; sin nada, no hay qué guardar.
+  const soloSuelto = conVale(p) && !!p.sueltas;
   // Un total menor que lo ya escaneado no se adivina: o faltó contar las escaneadas, o sobra una caja.
-  if (!kilo && p.totalTecleado === 0) return { ok: false, motivo: 'Escribe el total de cajas.' };
+  if (!kilo && p.totalTecleado === 0 && !soloSuelto) return { ok: false, motivo: 'Escribe el total de cajas.' };
   if (!kilo && p.totalTecleado != null && p.totalTecleado < p.cajas.length) {
-    return { ok: false, motivo: `Ya escaneaste ${p.cajas.length} cajas: el total las incluye y no puede ser menor.` };
+    return {
+      ok: false,
+      motivo: conVale(p) ? `${p.cajas.length} cajas ya tienen su fecha: el total no puede ser menor.`
+        : `Ya escaneaste ${p.cajas.length} cajas: el total las incluye y no puede ser menor.`,
+    };
   }
   if (cajasSinMes(p)) return { ok: false, motivo: 'Anota la caducidad de la caja.' };
   if (cajasPorConfirmar(p)) return { ok: false, motivo: 'Di qué fecha llevan las cajas ya escaneadas.' };
@@ -168,10 +236,12 @@ export function armarPedido(
     sucursal,
     sku: p.sku,
     codigo_escaneado: p.codigo,
-    conteo: tecleado ? 'tecleado' : 'escaneado',
+    conteo: conteoDe(p, tecleado),
     cajas,
     sueltas: p.sueltas && p.sueltas > 0 ? p.sueltas : null,
     kilos,
+    // Sin vale también se dice: si aparece uno mientras se cuenta, el servidor sabe que esta cantidad no lo vio.
+    vale: p.vale ? { folio: p.vale.folio, falta: p.vale.falta.base } : null,
   };
   const problema = validarRecibido(pedido);
   return problema ? { ok: false, motivo: problema } : { ok: true, pedido };

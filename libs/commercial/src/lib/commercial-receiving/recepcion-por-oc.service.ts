@@ -22,12 +22,15 @@ import {
   type OcParaRecibirDetalle,
   type OcsParaRecibirResponse,
   type ProductoDeLaOc,
+  type ProductoEnElVale,
+  type ProductoParaCaja,
   type RecibidoRegistrado,
   type RegistrarRecibidoRequest,
   type RegistrarRecibidoResponse,
   type RenglonRecibido,
   type SucursalesParaRecibirResponse,
   type EtiquetasDeLoRecibidoResponse,
+  type ValeDeLaRecepcion,
 } from '@megadulces/contracts';
 import { AREA_RECEPCION } from './recepcion-por-oc.area';
 import { RecepcionEtiquetasGateway } from './recepcion-etiquetas.gateway';
@@ -35,6 +38,7 @@ import { kdiiPorCodigo } from '../shared/kdii-lectura';
 import { SQL_OC_ABIERTA } from '../commercial-replenishment/oc-abiertas';
 import { resolverLecturaEnLaOc, type LigaViva } from './recepcion-por-oc.lectura';
 import { mesPasado, ReceivingBoxesService } from './receiving-boxes.service';
+import { conteoDelEnvio, enConflictoConElVale, esKilo, leerValeDeLaOc, mismoSku, productosDelVale, type ValeLeido } from './vale-de-la-oc';
 
 /**
  * Lo que el servidor sabe de quien pide, más allá de su usuario: si supervisa la recepción
@@ -51,8 +55,6 @@ const MAX_MOTIVO = 300;
 const MOTIVO_FECHA = 'La fecha se anotó mal al recibir';
 const FOLIO = /^[0-9A-Za-z-]{1,20}$/;
 const OC_DOCTYPE = 'XA3501';
-const mismoSku = (v: string | null | undefined): string => String(v ?? "").trim().toUpperCase();
-const esKilo = (u: string | null | undefined): boolean => /^(KG|KGS|KILO|KILOS)$/i.test(String(u ?? '').trim());
 
 interface FilaRecibido {
   id: string;
@@ -73,12 +75,15 @@ interface RecibidoDeUnSku {
   sueltas: number;
   unidad_base: string | null;
   kilos: number | null;
+  /** Todo lo anterior junto en unidad base: lo que se compara con el vale. */
+  base: number;
 }
 
 /**
  * `[PQ.112.13]` **Recibir contra la OC, en sombra** (E2a de la recepción por escaneo en CEDIS, anexo R §9b).
  *
- *  · La OC se muestra SIN las cantidades pedidas (DR13, conteo ciego): sólo qué productos trae y qué ya se recibió.
+ *  · Si Recepción ya capturó el vale en Kepler, cada producto dice cuánto trae y cuánto falta, y con eso se llena la cantidad
+ *    (DR39, Edgar 2026-12-29, que quita el conteo a ciegas de DR13). Lo pedido en la OC no se propone: manda el vale.
  *  · Lo escaneado se resuelve dentro de la OC (`resolverLecturaEnLaOc`); un código que Kepler no conoce lo liga quien
  *    recibe a un producto de la OC y queda pendiente de Compras (DR20, E3); lo que no venía en la OC se registra y se
  *    marca (DR26).
@@ -150,18 +155,42 @@ export class RecepcionPorOcService {
       const cabeza = await this.cabeza(trx, sucursal, folio);
       const renglones = await this.renglones(trx, sucursal, folio);
       const recibido = await this.recibidoPorSku(trx, sucursal, folio);
+      const v = await leerValeDeLaOc(trx, sucursal, folio);
+      const fichas = await this.cajas.fichas(trx, sucursal, [...new Set(v.renglones.map((r) => r.sku))]);
+      const delVale = productosDelVale(v.renglones, basePorSku(recibido), fichas);
+      const baseDe = new Map(fichas.map((f) => [mismoSku(f.sku), f.unidad_base]));
+      const sinMedida = new Set(v.renglones.map((r) => mismoSku(r.sku)).filter((k) => k && !delVale.has(k)));
       const productos: ProductoDeLaOc[] = renglones.map((r) => {
         const x = [...recibido.entries()].find(([sku]) => mismoSku(sku) === mismoSku(r.sku))?.[1];
         return {
           sku: r.sku, nombre: r.nombre, unidad_pedida: r.unidad,
-          cajas_recibidas: x?.cajas ?? 0, sueltas_recibidas: x?.sueltas ?? 0, unidad_base: x?.unidad_base ?? null, kilos_recibidos: x?.kilos ?? null,
+          cajas_recibidas: x?.cajas ?? 0, sueltas_recibidas: x?.sueltas ?? 0, unidad_base: x?.unidad_base ?? baseDe.get(mismoSku(r.sku)) ?? null, kilos_recibidos: x?.kilos ?? null,
+          vale: delVale.get(mismoSku(r.sku)) ?? null, vale_sin_medida: sinMedida.has(mismoSku(r.sku)),
         };
       });
       const enLaOc = new Set(renglones.map((r) => mismoSku(r.sku)));
       const fuera: ProductoDeLaOc[] = [...recibido.entries()]
         .filter(([sku]) => !enLaOc.has(mismoSku(sku)))
-        .map(([sku, x]) => ({ sku, nombre: x.nombre, unidad_pedida: '', cajas_recibidas: x.cajas, sueltas_recibidas: x.sueltas, unidad_base: x.unidad_base, kilos_recibidos: x.kilos }));
-      return { sucursal, folio, doc_date: cabeza.doc_date, proveedor_nombre: cabeza.proveedor_nombre, productos, fuera_de_oc: fuera };
+        .map(([sku, x]) => ({
+          sku, nombre: x.nombre, unidad_pedida: '', cajas_recibidas: x.cajas, sueltas_recibidas: x.sueltas, unidad_base: x.unidad_base, kilos_recibidos: x.kilos,
+          vale: delVale.get(mismoSku(sku)) ?? null, vale_sin_medida: sinMedida.has(mismoSku(sku)),
+        }));
+      // Lo que el vale trae, no venía en la OC y nadie ha recibido: también se espera, y se abre tocándolo.
+      const yaEstan = new Set([...enLaOc, ...fuera.map((p) => mismoSku(p.sku))]);
+      for (const f of fichas) {
+        const vale = delVale.get(mismoSku(f.sku));
+        if (!vale || yaEstan.has(mismoSku(f.sku))) continue;
+        fuera.push({ sku: f.sku, nombre: f.nombre, unidad_pedida: '', cajas_recibidas: 0, sueltas_recibidas: 0, unidad_base: f.unidad_base, kilos_recibidos: null, vale });
+      }
+      for (const sku of sinMedida) {
+        if (yaEstan.has(sku)) continue;
+        const f = fichas.find((x) => mismoSku(x.sku) === sku);
+        fuera.push({ sku: f?.sku ?? sku, nombre: f?.nombre ?? null, unidad_pedida: '', cajas_recibidas: 0, sueltas_recibidas: 0, unidad_base: f?.unidad_base ?? null, kilos_recibidos: null, vale: null, vale_sin_medida: true });
+      }
+      return {
+        sucursal, folio, doc_date: cabeza.doc_date, proveedor_nombre: cabeza.proveedor_nombre, productos, fuera_de_oc: fuera,
+        vale: v.vale ? { folio: v.vale.folio } : null, vales: v.vales.length,
+      };
     });
   }
 
@@ -176,8 +205,8 @@ export class RecepcionPorOcService {
 
   /**
    * `GET commercial/receiving/oc/:folio/product?sucursal=&sku=` — un producto de la OC por su clave, para el que no trae
-   * código de barras (Padre Hidalgo, 2026-12-24). No pasa por `leer`: ahí se buscan los códigos, y la clave puede no
-   * estar entre ellos o ser el código de otro producto.
+   * código de barras (Padre Hidalgo, 2026-12-24) o que el vale trae y no venía en la OC. No pasa por `leer`: ahí se buscan
+   * los códigos, y la clave puede no estar entre ellos o ser el código de otro producto.
    */
   async producto(folioRaw: string, sucursalRaw: string, skuRaw: string): Promise<LecturaEnLaOc> {
     const sucursal = this.sucursal(sucursalRaw);
@@ -185,13 +214,15 @@ export class RecepcionPorOcService {
     await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
     return this.tenantKnex.run(async (trx) => {
       await this.cabeza(trx, sucursal, folio);
-      const r = (await this.renglones(trx, sucursal, folio)).find((x) => mismoSku(x.sku) === mismoSku(String(skuRaw ?? '')));
-      if (!r) throw new NotFoundException('Ese producto no viene en esta OC.');
-      const [ficha] = await this.cajas.fichas(trx, sucursal, [r.sku]);
-      if (!ficha) throw new NotFoundException(`El producto ${r.sku} no está en la ficha de ${warehouseName(sucursal) || sucursal}.`);
+      const pedido = String(skuRaw ?? '').trim();
+      const r = (await this.renglones(trx, sucursal, folio)).find((x) => mismoSku(x.sku) === mismoSku(pedido));
+      const [ficha] = await this.cajas.fichas(trx, sucursal, [r?.sku ?? pedido]);
+      const vale = ficha ? await this.valeDelProducto(trx, sucursal, folio, ficha) : null;
+      if (!r && !vale) throw new NotFoundException('Ese producto no viene en esta OC ni en su vale.');
+      if (!ficha) throw new NotFoundException(`El producto ${r?.sku ?? pedido} no está en la ficha de ${warehouseName(sucursal) || sucursal}.`);
       return {
-        tipo: 'producto', sku: r.sku, nombre: ficha.nombre ?? r.nombre, unidad_pedida: r.unidad || null,
-        caja: ficha.caja ?? null, unidad_base: ficha.unidad_base, liga_pendiente: false, fuera_de_oc: false,
+        tipo: 'producto', sku: ficha.sku, nombre: ficha.nombre ?? r?.nombre ?? null, unidad_pedida: r?.unidad || null,
+        caja: ficha.caja ?? null, unidad_base: ficha.unidad_base, liga_pendiente: false, fuera_de_oc: !r, vale,
       };
     });
   }
@@ -279,15 +310,21 @@ export class RecepcionPorOcService {
       const [ficha] = await this.cajas.fichas(trx, sucursal, [sku]);
       if (!ficha) throw new NotFoundException(`El producto ${sku} no está en la ficha de ${warehouseName(sucursal) || sucursal}.`);
       if (pedidas.length && !ficha.caja) throw new ConflictException(ficha.sin_caja ?? 'Este producto no tiene caja.');
-      if (kilos != null && !esKilo(ficha.unidad_base) && !esKilo(pedido?.unidad)) {
+      // La unidad base manda: la OC dice KG de productos que se cuentan por paquete, y esos kilos entrarían a Kepler como paquetes.
+      if (kilos != null && !esKilo(ficha.unidad_base)) {
         throw new BadRequestException('Este producto no va por kilo: cuenta sus cajas o sus piezas.');
       }
+
+      const contra = body.vale !== undefined ? await this.contraElVale(trx, tenantId, sucursal, folio, ficha, body, { cajas: pedidas.length, sueltas, kilos }) : null;
+      const conteo = contra ? contra.conteo : body.conteo === 'vale' ? 'tecleado' : body.conteo;
 
       const [fila] = await trx('commercial.receiving_scan_lines')
         .insert({
           tenant_id: tenantId, sucursal, oc_folio: folio, sku, nombre: ficha.nombre, unidad_base: ficha.unidad_base,
           codigo_escaneado: body.codigo_escaneado?.trim() || null, fuera_de_oc: !pedido, sueltas, kilos,
-          conteo: pedidas.length ? body.conteo : null, request_key: llave, dia_recepcion: dia, created_by: quien ?? 'sin usuario', updated_by: quien,
+          // Sin cajas sólo se dice contra un vale (se aceptó o se corrigió su cantidad): pasar por el lector es de las cajas.
+          conteo: pedidas.length || (contra?.folio && conteo !== 'escaneado') ? conteo : null,
+          voucher_folio: contra?.folio ?? null, voucher_missing: contra?.falta ?? null, request_key: llave, dia_recepcion: dia, created_by: quien ?? 'sin usuario', updated_by: quien,
         })
         .returning(['id', 'sucursal', 'sku', 'nombre', 'fuera_de_oc', 'sueltas', 'kilos', 'estado']);
       const recibido = recibidoDeFila(fila as FilaRecibido);
@@ -481,6 +518,33 @@ export class RecepcionPorOcService {
 
   // ── piezas ─────────────────────────────────────────────────────────────────────────────────────
 
+  /** Lo que el vale trae de un producto y lo que falta; `null` si no hay vale contra cuál recibir o no lo trae. */
+  private async valeDelProducto(
+    trx: Knex, sucursal: string, folio: string, ficha: ProductoParaCaja, leido?: ValeLeido,
+  ): Promise<(ProductoEnElVale & ValeDeLaRecepcion) | null> {
+    const v = leido ?? (await leerValeDeLaOc(trx, sucursal, folio));
+    if (!v.vale) return null;
+    const p = productosDelVale(v.renglones, basePorSku(await this.recibidoPorSku(trx, sucursal, folio)), [ficha]).get(mismoSku(ficha.sku));
+    return p ? { ...p, folio: v.vale.folio } : null;
+  }
+
+  /**
+   * El envío contra el vale con que se llenó su cantidad. Un producto a la vez por OC: con la cantidad ya puesta, dos personas
+   * que aceptan el mismo producto registrarían las mismas cajas dos veces, y la segunda tiene que ver lo de la primera.
+   */
+  private async contraElVale(
+    trx: Knex, tenantId: string, sucursal: string, folio: string, ficha: ProductoParaCaja,
+    body: RegistrarRecibidoRequest, envio: { cajas: number; sueltas: number; kilos: number | null },
+  ): Promise<{ conteo: RegistrarRecibidoRequest['conteo']; folio: string | null; falta: number | null }> {
+    await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`pq112.13:producto:${tenantId}:${sucursal}:${folio}:${mismoSku(ficha.sku)}`]);
+    const leido = await leerValeDeLaOc(trx, sucursal, folio);
+    const hoy = await this.valeDelProducto(trx, sucursal, folio, ficha, leido);
+    const base = envio.cajas * (ficha.caja?.uxc ?? 0) + envio.sueltas + (envio.kilos ?? 0);
+    const choque = enConflictoConElVale(body.vale ?? null, hoy, base, ficha, leido.vales.length);
+    if (choque) throw new ConflictException(choque);
+    return { conteo: conteoDelEnvio(body.conteo, envio.cajas, base, hoy), folio: hoy?.folio ?? null, falta: hoy?.falta.base ?? null };
+  }
+
   private async leerEn(trx: Knex, sucursal: string, folio: string, codigo: string): Promise<LecturaEnLaOc> {
     await this.cabeza(trx, sucursal, folio);
     const renglones = await this.renglones(trx, sucursal, folio);
@@ -490,6 +554,7 @@ export class RecepcionPorOcService {
     if (r.tipo === 'caja_etiquetada') return { tipo: 'caja_etiquetada', numero: r.numero, caja: await this.cajaYaRecibida(trx, r.numero) };
     if (r.tipo !== 'producto') return r;
     const [ficha] = await this.cajas.fichas(trx, sucursal, [r.sku]);
+    const vale = ficha ? await this.valeDelProducto(trx, sucursal, folio, ficha) : null;
     return {
       tipo: 'producto',
       sku: r.sku,
@@ -499,6 +564,7 @@ export class RecepcionPorOcService {
       unidad_base: ficha?.unidad_base ?? 'PZA',
       liga_pendiente: r.liga_pendiente,
       fuera_de_oc: r.fuera_de_oc,
+      vale,
     };
   }
 
@@ -527,7 +593,7 @@ export class RecepcionPorOcService {
     return rows[0];
   }
 
-  /** Los productos de la OC, uno por SKU, sin la cantidad pedida (DR13). */
+  /** Los productos de la OC, uno por SKU. La cantidad pedida no viaja: la que se propone es la del vale (DR39). */
   private async renglones(trx: Knex, sucursal: string, folio: string): Promise<Array<{ sku: string; nombre: string | null; unidad: string }>> {
     const { rows } = await trx.raw(
       `SELECT btrim(sku) AS sku, max(NULLIF(btrim(nombre), '')) AS nombre, upper(min(btrim(unidad))) AS unidad
@@ -546,16 +612,17 @@ export class RecepcionPorOcService {
       `SELECT s.sku, max(s.nombre) AS nombre,
               COALESCE(sum(b.n), 0)::int AS cajas,
               COALESCE(sum(s.sueltas), 0)::float8 AS sueltas, max(s.unidad_base) AS unidad_base,
-              sum(s.kilos)::float8 AS kilos
+              sum(s.kilos)::float8 AS kilos,
+              (COALESCE(sum(b.piezas), 0) + COALESCE(sum(s.sueltas), 0) + COALESCE(sum(s.kilos), 0))::float8 AS base
          FROM commercial.receiving_scan_lines s
-         LEFT JOIN LATERAL (SELECT count(*) AS n FROM commercial.receiving_boxes b
+         LEFT JOIN LATERAL (SELECT count(*) AS n, sum(b.uxc) AS piezas FROM commercial.receiving_boxes b
                              WHERE b.scan_line_id = s.id AND b.estado = 'vigente') b ON true
         WHERE s.sucursal = ? AND s.oc_folio = ? AND s.estado = 'vigente'
         GROUP BY s.sku`,
       [sucursal, folio],
     );
     return new Map((rows as Array<{ sku: string } & RecibidoDeUnSku>)
-      .map((r) => [r.sku, { nombre: r.nombre, cajas: Number(r.cajas), sueltas: Number(r.sueltas), unidad_base: r.unidad_base, kilos: r.kilos == null ? null : Number(r.kilos) }]));
+      .map((r) => [r.sku, { nombre: r.nombre, cajas: Number(r.cajas), sueltas: Number(r.sueltas), unidad_base: r.unidad_base, kilos: r.kilos == null ? null : Number(r.kilos), base: Number(r.base) }]));
   }
 
   private async ligaViva(trx: Knex, sucursal: string, codigo: string): Promise<LigaViva | null> {
@@ -636,6 +703,13 @@ export class RecepcionPorOcService {
 /** `[PQ.112.6]` La llave del candado del cierre de una OC: la comparten registrar, anular (compartido) y cerrar (exclusivo). */
 export function llaveDelCierre(tenantId: string, sucursal: string, folio: string): string {
   return `pq112.6:cierre:${tenantId}:${sucursal}:${folio}`;
+}
+
+/** Lo recibido de cada producto en unidad base, con la clave comparable. */
+function basePorSku(recibido: ReadonlyMap<string, RecibidoDeUnSku>): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const [sku, x] of recibido) m.set(mismoSku(sku), (m.get(mismoSku(sku)) ?? 0) + x.base);
+  return m;
 }
 
 function recibidoDeFila(f: FilaRecibido): RecibidoRegistrado {

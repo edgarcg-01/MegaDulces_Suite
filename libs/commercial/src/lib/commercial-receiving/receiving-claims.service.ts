@@ -10,8 +10,19 @@ import {
   TenantContextService,
   applySmartSearchConCodigo,
 } from '@megadulces/platform-core';
+import {
+  decisionesPara,
+  estadoDeLaDecision,
+  TEXTO_DE_LA_DECISION,
+  type CerrarReclamoRequest,
+  type DecidirReclamoRequest,
+  type DecisionDelReclamo,
+  type DecisionDeReclamo,
+  type ReclamosSinDecidirResponse,
+} from '@megadulces/contracts';
 import type { Knex } from 'knex';
 import { classifyReceivingOrigin, type ReceivingOrigin } from './receiving-origin';
+import { responsableDelReclamo } from './reclamo-responsable';
 import { classifyShipmentOrigin, parseTransferRef } from './receiving-transfer';
 import { almacenDeSucursal } from './receiving-transfer-expiry';
 import {
@@ -25,7 +36,6 @@ import {
   claimDedupKeyCaptura,
   claimQtyFor,
   nextClaimStatus,
-  responsibleFor,
 } from './receiving-claim';
 
 /**
@@ -47,6 +57,11 @@ import {
  * inventario (`close()` da de alta sólo `received_qty`) y la nota de crédito real vive en
  * Kepler, que es read-only. El monto es estimación para priorizar y lo dice.
  */
+/** Quién contó ese producto al recibir la OC. Quien cierra la recepción puede ser otra persona. */
+const CONTO_SQL = `(SELECT string_agg(DISTINCT l.created_by, ', ' ORDER BY l.created_by) FROM commercial.receiving_scan_lines l
+  WHERE l.tenant_id = c.tenant_id AND l.sucursal = pw.sucursal AND l.oc_folio = pw.oc_folio AND l.estado = 'vigente'
+    AND upper(btrim(l.sku)) = c.sku) AS counted_by`;
+
 /** Un renglón del vale tal como lo lee el cierre para levantar el reclamo. */
 interface RenglonReclamable {
   id: string;
@@ -332,23 +347,9 @@ export class ReceivingClaimsService {
       }
       origin = classifyReceivingOrigin(session.supplier_code, docName);
     }
-    const responsible = responsibleFor(origin, session.supplier_code);
-
     // Proveedor del catálogo (para que el reclamo le pegue al fill rate). Traspaso:
     // almacén de origen SÓLO si el crosswalk capturado a mano lo resuelve.
-    const supplier =
-      responsible.responsible_kind === 'supplier' && session.supplier_code
-        ? await trx('catalog.suppliers')
-            .whereRaw('UPPER(TRIM(code)) = UPPER(TRIM(?))', [session.supplier_code])
-            .whereNull('deleted_at')
-            .first('id')
-        : null;
-    const transferOrigin = almacenQueEmbarco
-      ? { warehouse_id: almacenQueEmbarco }
-      : responsible.responsible_kind === 'branch' && session.supplier_code
-        ? await this.findTransferOriginTx(trx, session.supplier_code)
-        : null;
-    return { costBySku, responsible, supplier, transferOrigin };
+    return { costBySku, ...(await responsableDelReclamo(trx, origin, session.supplier_code, almacenQueEmbarco)) };
   }
 
   // ── Bandeja ────────────────────────────────────────────────────────────────
@@ -366,6 +367,7 @@ export class ReceivingClaimsService {
     kind?: string;
     supplier_id?: string;
     warehouse_id?: string;
+    warehouse_code?: string;
     date_from?: string;
     date_to?: string;
     search?: string;
@@ -388,17 +390,20 @@ export class ReceivingClaimsService {
           })
           .leftJoin('catalog.suppliers as s', function () {
             this.on('s.tenant_id', '=', 'c.tenant_id').andOn('s.id', '=', 'c.supplier_id');
-          });
+          })
+          // [PQ.112.19] El folio de la OC de una recepción cerrada en la Suite.
+          .leftJoin('commercial.purchase_entry_kepler_writes as pw', 'pw.id', 'c.entry_write_id');
         if (q.responsible_kind && ['supplier', 'branch'].includes(q.responsible_kind))
           b.where('c.responsible_kind', q.responsible_kind);
         if (q.kind && (CLAIM_KINDS as unknown as string[]).includes(q.kind)) b.where('c.kind', q.kind);
         if (q.supplier_id) b.where('c.supplier_id', q.supplier_id);
         if (q.warehouse_id) b.where('c.warehouse_id', q.warehouse_id);
+        if (q.warehouse_code) b.where('w.code', q.warehouse_code);
         if (q.date_from) b.where('c.opened_at', '>=', `${q.date_from} 00:00:00`);
         if (q.date_to) b.where('c.opened_at', '<=', `${q.date_to} 23:59:59`);
         // [BU.4.2] + código de barras del producto del reclamo.
         applySmartSearchConCodigo(b, q.search, {
-          columns: ['c.folio', 'c.sku', 'c.product_name', 'c.responsible_label', 'c.responsible_code', 's.name'],
+          columns: ['c.folio', 'pw.oc_folio', 'c.sku', 'c.product_name', 'c.responsible_label', 'c.responsible_code', 's.name'],
           numeric: ['c.amount'],
         }, 'c.sku');
         return b;
@@ -406,6 +411,7 @@ export class ReceivingClaimsService {
 
       const rowsQ = base();
       if (q.status === 'abiertos') rowsQ.whereIn('c.status', OPEN_STATUSES as unknown as string[]);
+      else if (q.status === 'cerrados') rowsQ.whereNotIn('c.status', OPEN_STATUSES as unknown as string[]);
       else if (q.status && ['open', 'claimed', 'accepted', 'discarded', 'written_off'].includes(q.status))
         rowsQ.where('c.status', q.status);
 
@@ -421,11 +427,13 @@ export class ReceivingClaimsService {
           'c.warehouse_id', 'w.code as warehouse_code', 'w.name as warehouse_name',
           'c.opened_at', 'c.claimed_at', 'c.claimed_by_username', 'c.claim_channel',
           'c.resolved_at', 'c.resolved_by_username', 'c.resolution_note', 'c.notes',
+          'c.entry_write_id', 'c.decision', 'c.decisions', 'pw.oc_folio', 'pw.closed_by', trx.raw(CONTO_SQL),
           trx.raw(`GREATEST(0, (CURRENT_DATE - c.opened_at::date))::int AS age_days`),
           trx.raw(`COUNT(*) OVER()::int AS _total`),
         )
-        .orderByRaw(`CASE WHEN c.status IN ('open','claimed') THEN 0 ELSE 1 END`)
-        .orderBy('c.opened_at', 'asc')
+        // Lo abierto, primero lo que más ha esperado; lo cerrado, primero lo último. El `id` desempata: los de un mismo cierre
+        // comparten la hora, y sin él una página repetiría u omitiría renglones de la anterior.
+        .orderByRaw(`CASE WHEN c.status IN ('open','claimed') THEN 0 ELSE 1 END, c.resolved_at DESC NULLS LAST, c.opened_at, c.folio, c.product_name, c.id`)
         .limit(pageSize)
         .offset((page - 1) * pageSize);
 
@@ -433,25 +441,40 @@ export class ReceivingClaimsService {
       const k: any = await base()
         .first(
           trx.raw(`COUNT(*) FILTER (WHERE c.status IN ('open','claimed'))::int AS open_count`),
-          trx.raw(`COALESCE(SUM(c.amount) FILTER (WHERE c.status IN ('open','claimed')), 0)::numeric AS open_amount`),
-          trx.raw(`COUNT(*) FILTER (WHERE c.status IN ('open','claimed') AND c.amount IS NULL)::int AS open_without_amount`),
-          trx.raw(`COALESCE(MAX(CURRENT_DATE - c.opened_at::date) FILTER (WHERE c.status IN ('open','claimed')), 0)::int AS oldest_days`),
+          // [PQ.112.19] Lo que sobró no se le reclama a nadie: no entra. Y lo que lleva impuestos no se suma con lo que no.
+          trx.raw(`COALESCE(SUM(c.amount) FILTER (WHERE c.status IN ('open','claimed') AND c.kind <> 'sobrante' AND c.amount_source = 'con_impuesto'), 0)::numeric AS open_amount`),
+          trx.raw(`COALESCE(SUM(c.amount) FILTER (WHERE c.status IN ('open','claimed') AND c.kind <> 'sobrante' AND c.amount_source <> 'con_impuesto'), 0)::numeric AS open_amount_net`),
+          trx.raw(`COUNT(*) FILTER (WHERE c.status IN ('open','claimed') AND c.kind <> 'sobrante' AND c.amount IS NULL)::int AS open_without_amount`),
+          trx.raw(`COUNT(*) FILTER (WHERE c.status = 'open')::int AS undecided`),
+          trx.raw(`COALESCE(MAX(CURRENT_DATE - c.opened_at::date) FILTER (WHERE c.status = 'open'), 0)::int AS oldest_undecided_days`),
           trx.raw(`COUNT(DISTINCT c.supplier_id) FILTER (WHERE c.status IN ('open','claimed') AND c.responsible_kind = 'supplier')::int AS suppliers_open`),
           trx.raw(`COUNT(*) FILTER (WHERE c.status IN ('open','claimed') AND c.responsible_kind = 'branch')::int AS transfer_open`),
           trx.raw(`COUNT(*) FILTER (WHERE c.status IN ('open','claimed') AND c.responsible_kind = 'branch' AND c.responsible_warehouse_id IS NULL)::int AS transfer_without_owner`),
           trx.raw(`COUNT(*) FILTER (WHERE c.status IN ('open','claimed') AND c.qty_claimed IS NULL)::int AS needs_qty`),
         );
 
+      // Las sucursales con algo que mostrar, para escoger: no dependen de los filtros puestos.
+      const sucursales: Array<{ code: string }> = await trx('commercial.warehouses as w')
+        .whereExists(function () {
+          this.select(trx.raw('1')).from('commercial.receiving_claims as c').whereRaw('c.tenant_id = w.tenant_id AND c.warehouse_id = w.id');
+        })
+        .whereNotNull('w.code')
+        .orderBy('w.code')
+        .select('w.code');
+
       return {
         data: (rows as any[]).map((r) => this.shape(r)),
         total: Number((rows as any[])[0]?._total) || 0,
         page,
         pageSize,
+        warehouses: sucursales.map((s) => s.code),
         kpis: {
           open_count: Number(k?.open_count) || 0,
           open_amount: Number(k?.open_amount) || 0,
+          open_amount_net: Number(k?.open_amount_net) || 0,
+          undecided: Number(k?.undecided) || 0,
           open_without_amount: Number(k?.open_without_amount) || 0,
-          oldest_days: Number(k?.oldest_days) || 0,
+          oldest_undecided_days: Number(k?.oldest_undecided_days) || 0,
           suppliers_open: Number(k?.suppliers_open) || 0,
           transfer_open: Number(k?.transfer_open) || 0,
           transfer_without_owner: Number(k?.transfer_without_owner) || 0,
@@ -476,6 +499,14 @@ export class ReceivingClaimsService {
     };
   }
 
+  /** Lo que nadie ha decidido, para la campana. */
+  async undecided(): Promise<ReclamosSinDecidirResponse> {
+    return this.tk.run(async (trx) => {
+      const r = await trx('commercial.receiving_claims').where({ status: 'open' }).count<{ n: string }[]>('* as n');
+      return { undecided: Number(r[0]?.n ?? 0) };
+    });
+  }
+
   async detail(id: string) {
     this.uuid(id, 'id');
     return this.tk.run(async (trx) => {
@@ -498,13 +529,15 @@ export class ReceivingClaimsService {
       .leftJoin('commercial.receiving_sessions as sess', function () {
         this.on('sess.tenant_id', '=', 'c.tenant_id').andOn('sess.id', '=', 'c.session_id');
       })
+      .leftJoin('commercial.purchase_entry_kepler_writes as pw', 'pw.id', 'c.entry_write_id')
       .where('c.id', id)
       .first(
         'c.*',
         'w.code as warehouse_code', 'w.name as warehouse_name',
         'ow.code as responsible_warehouse_code', 'ow.name as responsible_warehouse_name',
         's.name as supplier_name',
-        'sess.closed_at as vale_closed_at', 'sess.status as vale_status',
+        trx.raw('COALESCE(pw.closed_at, sess.closed_at) as vale_closed_at'), 'sess.status as vale_status',
+        'pw.oc_folio', 'pw.closed_by', trx.raw(CONTO_SQL),
         trx.raw(`GREATEST(0, (CURRENT_DATE - c.opened_at::date))::int AS age_days`),
       );
     if (!row) throw new NotFoundException('Reclamo no encontrado');
@@ -512,6 +545,42 @@ export class ReceivingClaimsService {
   }
 
   // ── Seguimiento ────────────────────────────────────────────────────────────
+
+  /**
+   * `[PQ.112.19]` Compras decide qué se hace. Mientras siga abierto se puede cambiar («llega después» y no llegó): la vigente
+   * queda en `decision` y todas, con quién y cuándo, en `decisions`. Repetir la misma no agrega otra, salvo que traiga una nota
+   * distinta: el folio de la nota de crédito se escribe después de haberla pedido.
+   */
+  async decide(id: string, dto: DecidirReclamoRequest) {
+    this.uuid(id, 'id');
+    return this.tk.run(async (trx) => {
+      const current = await this.lockTx(trx, id);
+      if (!decisionesPara(current.kind).includes(dto?.decision))
+        throw new BadRequestException(`Eso no se puede decidir aquí. Se puede: ${decisionesPara(current.kind).map((d) => TEXTO_DE_LA_DECISION[d]).join(', ')}.`);
+      if (!OPEN_STATUSES.includes(current.status)) throw new ConflictException('Este reclamo ya se cerró.');
+      this.nadieSeAdelanto(dto, current);
+      const who = this.tenantCtx.get();
+      const note = String(dto.note ?? '').trim().slice(0, 500) || null;
+      if (current.decision === dto.decision && (!note || note === current.resolution_note)) return this.detailTx(trx, id);
+      const status = estadoDeLaDecision(dto.decision);
+      const tomada: DecisionDelReclamo = { decision: dto.decision, by: who?.username || null, at: new Date().toISOString(), note };
+      const quien = { by: who?.userId || null, name: who?.username || null };
+      await trx('commercial.receiving_claims').where({ id }).update({
+        status,
+        decision: dto.decision,
+        decisions: trx.raw('decisions || ?::jsonb', [JSON.stringify([tomada])]),
+        ...(OPEN_STATUSES.includes(status)
+          ? current.decision === dto.decision ? {} : { claimed_at: trx.fn.now(), claimed_by: quien.by, claimed_by_username: quien.name }
+          : { resolved_at: trx.fn.now(), resolved_by: quien.by, resolved_by_username: quien.name }),
+        // Descartar exige decir por qué: aquí el porqué es la decisión misma. La nota de otra decisión no explica ésta: se
+        // queda en `decisions`.
+        resolution_note: note ?? (status === 'discarded' ? TEXTO_DE_LA_DECISION[dto.decision] : null),
+        updated_at: trx.fn.now(),
+        updated_by: quien.by,
+      });
+      return this.detailTx(trx, id);
+    });
+  }
 
   /** Lo pasó al responsable (con canal y nota): `open → claimed`. */
   async markClaimed(id: string, dto: { channel?: string; note?: string }) {
@@ -523,7 +592,7 @@ export class ReceivingClaimsService {
         throw new ConflictException(
           current.status === 'claimed'
             ? 'Este reclamo ya se pasó al responsable'
-            : `El reclamo está ${current.status}: ya se cerró`,
+            : 'Este reclamo ya se cerró.',
         );
       const who = this.tenantCtx.get();
       await trx('commercial.receiving_claims').where({ id }).update({
@@ -555,12 +624,14 @@ export class ReceivingClaimsService {
     return this.tk.run(async (trx) => {
       const current = await this.lockTx(trx, id);
       if (!OPEN_STATUSES.includes(current.status))
-        throw new ConflictException(`El reclamo está ${current.status}: ya se cerró`);
+        throw new ConflictException('Este reclamo ya se cerró.');
       const tope = Math.max(Number(current.expected_qty) || 0, Number(current.received_qty) || 0);
       if (tope > 0 && n > tope)
         throw new BadRequestException(
           `No se puede reclamar ${n} si el renglón esperaba ${Number(current.expected_qty) || 0} y llegaron ${Number(current.received_qty) || 0}`,
         );
+      // Lo de una OC sale contado contra su vale: no hay cantidad que capturar.
+      if (current.entry_write_id) throw new ConflictException('La cantidad sale de lo recibido contra el vale: no se cambia aquí.');
       const amount = claimAmount(n, current.unit_cost);
       const who = this.tenantCtx.get();
       await trx('commercial.receiving_claims').where({ id }).update({
@@ -575,7 +646,7 @@ export class ReceivingClaimsService {
   }
 
   /** Cierra el reclamo con el resultado de la negociación. */
-  async resolve(id: string, dto: { resolution?: string; note?: string }) {
+  async resolve(id: string, dto: Partial<CerrarReclamoRequest>) {
     this.uuid(id, 'id');
     const action = String(dto?.resolution || '').trim();
     if (!['accepted', 'discarded', 'written_off'].includes(action))
@@ -583,7 +654,10 @@ export class ReceivingClaimsService {
     return this.tk.run(async (trx) => {
       const current = await this.lockTx(trx, id);
       const next = nextClaimStatus(current.status, action as 'accepted' | 'discarded' | 'written_off');
-      if (!next) throw new ConflictException(`El reclamo está ${current.status}: ya se cerró`);
+      if (!next) throw new ConflictException('Este reclamo ya se cerró.');
+      this.nadieSeAdelanto(dto, current);
+      if (action === 'written_off' && current.kind === 'sobrante')
+        throw new BadRequestException('Lo que llegó de más no se recupera ni se pierde: decide si se devuelve o se queda.');
       // `discarded` es "nuestro conteo estaba mal": queda por escrito quién lo dijo, porque
       // es lo único que saca al responsable del fill rate.
       if (action === 'discarded' && !String(dto?.note || '').trim())
@@ -602,6 +676,13 @@ export class ReceivingClaimsService {
     });
   }
 
+  /** Con la fila ya apartada: si la decisión que veía la pantalla no es la vigente, otra persona decidió antes. */
+  private nadieSeAdelanto(dto: { seen_decision?: DecisionDeReclamo | null }, current: { decision: string | null }): void {
+    if (dto?.seen_decision === undefined || dto.seen_decision === current.decision) return;
+    const ya = current.decision ? `«${TEXTO_DE_LA_DECISION[current.decision as DecisionDeReclamo]}»` : 'otra cosa';
+    throw new ConflictException(`Otra persona ya decidió ${ya}. Revisa y decide otra vez.`);
+  }
+
   private async lockTx(trx: any, id: string) {
     const row = await trx('commercial.receiving_claims').where({ id }).forUpdate().first();
     if (!row) throw new NotFoundException('Reclamo no encontrado');
@@ -611,6 +692,9 @@ export class ReceivingClaimsService {
       received_qty: string;
       unit_cost: string | null;
       resolution_note: string | null;
+      kind: string;
+      decision: string | null;
+      entry_write_id: string | null;
     };
   }
 
@@ -628,14 +712,16 @@ export class ReceivingClaimsService {
       const rows = await trx('commercial.receiving_claims as c')
         .whereNotNull('c.supplier_id')
         .where('c.responsible_kind', 'supplier')
+        .whereNot('c.kind', 'sobrante')
         .whereRaw(`c.opened_at >= now() - make_interval(days => ?::int)`, [win])
         .groupBy('c.supplier_id')
         .select(
           'c.supplier_id',
           trx.raw(`COUNT(*)::int AS claims_total`),
           trx.raw(`COUNT(*) FILTER (WHERE c.status IN ('open','claimed'))::int AS claims_open`),
-          trx.raw(`COALESCE(SUM(c.amount) FILTER (WHERE c.status IN ('open','claimed')), 0)::numeric AS amount_open`),
-          trx.raw(`COALESCE(SUM(c.amount), 0)::numeric AS amount_total`),
+          // Sólo lo que lleva impuestos: lo de los vales de la Suite va sin ellos y no se suma con esto.
+          trx.raw(`COALESCE(SUM(c.amount) FILTER (WHERE c.status IN ('open','claimed') AND c.amount_source = 'con_impuesto'), 0)::numeric AS amount_open`),
+          trx.raw(`COALESCE(SUM(c.amount) FILTER (WHERE c.amount_source = 'con_impuesto'), 0)::numeric AS amount_total`),
           trx.raw(`MAX(c.opened_at) AS last_claim_at`),
         );
       return (rows as any[]).map((r) => ({
@@ -650,12 +736,6 @@ export class ReceivingClaimsService {
   }
 
   // ── Crosswalk TI### → almacén que embarcó (capturado a mano) ───────────────
-
-  private async findTransferOriginTx(trx: any, code: string) {
-    return trx('commercial.erp_transfer_origin')
-      .whereRaw('UPPER(TRIM(code)) = UPPER(TRIM(?))', [code])
-      .first('code', 'warehouse_id');
-  }
 
   /** Mapa capturado + los códigos de traspaso que ya llegaron y siguen sin dueño. */
   async listTransferOrigins() {

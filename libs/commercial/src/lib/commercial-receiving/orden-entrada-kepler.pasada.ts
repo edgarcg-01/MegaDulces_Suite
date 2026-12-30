@@ -183,12 +183,13 @@ export function camposDelResultado(
 
 /**
  * Lo que devuelve el adaptador al Kepler vivo: no llegó a un vale (esperar a que Recepción lo capture, o varios vales:
- * a mano), no se conectó, o llegó a un vale y el escritor contestó (o lanzó).
+ * a mano), no se conectó, o llegó a un vale y el escritor contestó (o lanzó). `noCuadra`: los renglones del vale VIVO contra los
+ * que lo recibido no cuadró; con ellos la diferencia se pasa a Compras (`[PQ.112.19]`).
  */
 export type IntentoDeOrden =
   | { tipo: 'sin_vale'; caso: 'esperar' | 'a_mano'; motivo: string }
   | { tipo: 'no_conecta'; motivo: string; reintentable: boolean }
-  | { tipo: 'vale'; vale: ValeDeLaOc; res: ResultadoOrden | { lanzo: string } };
+  | { tipo: 'vale'; vale: ValeDeLaOc; res: ResultadoOrden | { lanzo: string }; noCuadra?: RenglonDelVale[] };
 
 /**
  * El estado que deja un intento. Esperar el vale NO gasta intentos (`attempts` vuelve al de antes del reclamo): la

@@ -19,6 +19,7 @@ import { RecepcionPorOcService } from './recepcion-por-oc.service';
 import { RecepcionPorOcController } from './recepcion-por-oc.controller';
 import { KeplerOrdenEntradaAdapter } from './orden-entrada-kepler.adapter';
 import { OrdenEntradaKeplerService } from './orden-entrada-kepler.service';
+import { AvisoAComprasService } from './aviso-a-compras.service';
 import { OrdenEntradaKeplerAvisoService } from './orden-entrada-kepler.aviso.service';
 import { RecepcionEtiquetasGateway } from './recepcion-etiquetas.gateway';
 
@@ -47,6 +48,8 @@ import { RecepcionEtiquetasGateway } from './recepcion-etiquetas.gateway';
   providers: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService, BoxLabelsService, ReceivingBoxesService, RecepcionPorOcService, RecepcionPorOcCierreService, ReceivingLoadService,
     // [PQ.112.6] E4d: la orden de entrada a Kepler. PgListenService no es global: cada dominio que escucha lo provee.
     KeplerOrdenEntradaAdapter, OrdenEntradaKeplerService, PgListenService, OrdenEntradaKeplerAvisoService,
+    // [PQ.112.19] Lo que no cuadró con el vale: la campana de Compras.
+    AvisoAComprasService,
     // [PQ.112.13] E2b: el teléfono escanea y la PC del andén imprime.
     RecepcionEtiquetasGateway],
   // [SDB.1] Salidas de bodega busca el producto con la misma pieza que la recepción (ley 9).
