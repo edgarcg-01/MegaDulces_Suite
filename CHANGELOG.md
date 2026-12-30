@@ -10,11 +10,8 @@
 
 ## [Unreleased]
 
-### Added — Prevención puede pedir que un producto se vuelva a contar (ICR.SEG.28 · 2026-12-29)
-- Almacén › Seguimiento: en la ficha de un producto ya contado está «Volver a contar». Pide el motivo; el conteo anterior deja de valer, se conserva con su nombre y su hora, y el producto le sale a otra persona de la sucursal.
-- Sólo con la lista abierta y antes de rectificar.
-- **Fixed:** el recuento manda también a los lugares donde el inventario encontró el producto, no sólo a los del mapa. Antes, si el mapa decía tienda y el inventario lo había contado en tienda y en bodega, la bodega se quedaba sin visitar.
-- Internal: migración `20261229161312`. Los conteos sustituidos viven en su propia lista (`seguimiento_sustituida`) y ninguna cuenta los suma.
+### Fixed — Calendario de pagos: la lista vuelve a abrir rápido (PGP.266 · 2026-12-29)
+- Desde que el Calendario dejó de ofrecer lo que Caja General ya pagó en efectivo, la lista de facturas tardaba unos 10 segundos en abrir y en cada búsqueda. Se corrigió la consulta; las facturas y los importes son los mismos.
 ### Fixed — Costos y precios: lo que encontró el ensayo del precio por volumen (CPK.1.7.7 · 2026-12-29)
 - Si se tecleaban muy seguido la cantidad y el markup de un nivel, la propuesta podía guardar sólo el último aunque el campo enseñara los dos. Ya guarda los dos.
 - Si en Kepler se cambia la cantidad sin volver a teclear el porcentaje, el precio se queda como estaba. Ahora el detalle del cambio lo dice: qué precio quedó, cuál se aprobó y qué hacer.
@@ -52,6 +49,11 @@
 - Si Prevención recuenta un producto en unos lugares y no pasa por otro donde el inventario lo había contado (la bodega o un anaquel), la corrección ahora suma ese lugar con lo que se contó ahí. Antes esa mercancía desaparecía de Kepler.
 - Si lo recontado ya alcanza por sí solo todo lo que se había contado, no se suma nada: la mercancía sólo cambió de lugar.
 - La pantalla dice qué productos se sumaron así y cuáles no. Si lo contado por lugar no cuadra con el cierre, el ajuste se detiene.
+### Added — Prevención puede pedir que un producto se vuelva a contar (ICR.SEG.28 · 2026-12-29)
+- Almacén › Seguimiento: en la ficha de un producto ya contado está «Volver a contar». Pide el motivo; el conteo anterior deja de valer, se conserva con su nombre y su hora, y el producto le sale a otra persona de la sucursal.
+- Sólo con la lista abierta y antes de rectificar.
+- **Fixed:** el recuento manda también a los lugares donde el inventario encontró el producto, no sólo a los del mapa. Antes, si el mapa decía tienda y el inventario lo había contado en tienda y en bodega, la bodega se quedaba sin visitar.
+- Internal: migración `20261229161312`. Los conteos sustituidos viven en su propia lista (`seguimiento_sustituida`) y ninguna cuenta los suma.
 ### Changed — Cortes y arqueos › Tickets sin factura: el último mes, en cerca de medio segundo (CSU.35b · 2026-12-29)
 - Los días aparecen por partes: primero hoy y ayer, luego la semana, el mes y lo más viejo. Mientras falte una parte, las cifras y el total dicen que son parciales y qué fechas cuentan; lo que todavía no se sabe sale como «—», no como cero.
 - Si al cambiar de sucursal la nueva no carga, la pantalla ya no deja las cifras de la anterior bajo su nombre, y Reintentar pide la que se eligió.

@@ -25,6 +25,8 @@ const docDelLibro = (f: LlaveFacturaSql) => `'XA' || lpad((${f.tipo})::int::text
 
 /**
  * El egreso vivo del libro que pagó la factura `f` y que Kepler todavía no tiene, para un `LEFT JOIN LATERAL (…) cj ON true`.
+ * El `OFFSET 0` aparta primero los egresos ligados a un documento: con RLS la llave calculada no puede usar el índice, y sin él
+ * se recorría el libro entero por cada factura.
  * Ninguna fila o una, con `caja_folio`, `caja_fecha` (`AAAA-MM-DD`), `caja_monto` y `sin_kepler` (> 0). Sin `?`: se
  * incrusta en una consulta de knex. `tenant` es la expresión del tenant de quien llama.
  */
@@ -41,7 +43,8 @@ export function sqlPagadoEnCajaSinKepler(f: LlaveFacturaSql, tenant: string): st
                       SELECT 1 FROM finance.cash_ledger lp
                        WHERE lp.tenant_id = l.tenant_id AND lp.deleted_at IS NULL AND lp.estado <> 'cancelado'
                          AND lp.origen_ref = x.sucursal || '|X-D-' || x.c4::int::text || '|' || btrim(x.c6) || '|${CUENTA_CAJA_GENERAL}')), 0), 0) AS sin_kepler
-      FROM finance.cash_ledger l
+      FROM (SELECT * FROM finance.cash_ledger c
+             WHERE c.deleted_at IS NULL AND c.estado <> 'cancelado' AND c.origen_tipo IN ('gasto', 'orden_entrada') OFFSET 0) l
      WHERE l.tenant_id = ${tenant} AND l.deleted_at IS NULL AND l.estado <> 'cancelado'
        AND l.origen_tipo = CASE (${f.tipo})::int WHEN 10 THEN 'gasto' WHEN 20 THEN 'orden_entrada' END
        AND l.origen_ref = ${f.suc} || '|' || ${docDelLibro(f)} || '|' || ${f.folio}
