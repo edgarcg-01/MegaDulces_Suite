@@ -16,6 +16,7 @@ import { RutaFirmarCargaComponent } from './components/ruta-firmar-carga.compone
 import { RutaQuitarComponent } from './components/ruta-quitar.component';
 import { RutaRecibirComponent } from './components/ruta-recibir.component';
 import { RutaRegresoComponent } from './components/ruta-regreso.component';
+import { RutaTicketComponent } from './components/ruta-ticket.component';
 import { RutaTicketsComponent } from './components/ruta-tickets.component';
 import { RutaVenderComponent } from './components/ruta-vender.component';
 import { AtrasService } from '../atras.service';
@@ -23,9 +24,9 @@ import { CamionRutaService } from './camion-ruta.service';
 import { RespaldoRutaService } from './respaldo-ruta.service';
 import { VentaRutaService, type Vista } from './venta-ruta.service';
 
-const TITULOS: Partial<Record<Vista, string>> = { buscar: 'Buscar producto', cantidad: 'Cantidad', cliente: 'Elegir cliente', cobrar: 'Cobrar', quitar: 'Quitar producto', tickets: 'Tickets del día', devolver: 'Devolver ticket', corte: 'Cerrar el día', entregar: 'Entregar el corte', recibir: 'Recibir el corte', comprobante: 'Devolución', equipo: 'Registrar equipo', carga: 'Contar la carga', 'firmar-carga': 'Firmar la carga', regreso: 'Regresar mercancía', 'firmar-regreso': 'Entregar mercancía' };
+const TITULOS: Partial<Record<Vista, string>> = { buscar: 'Buscar producto', cantidad: 'Cantidad', cliente: 'Elegir cliente', cobrar: 'Cobrar', quitar: 'Quitar producto', tickets: 'Tickets del día', ticket: 'Ticket cobrado', devolver: 'Devolver ticket', corte: 'Cerrar el día', entregar: 'Entregar el corte', recibir: 'Recibir el corte', comprobante: 'Devolución', equipo: 'Registrar equipo', carga: 'Contar la carga', 'firmar-carga': 'Firmar la carga', regreso: 'Regresar mercancía', 'firmar-regreso': 'Entregar mercancía' };
 /** A dónde regresa cada pantalla; las demás, a la venta. */
-const ATRAS: Partial<Record<Vista, Vista>> = { devolver: 'tickets', entregar: 'corte', recibir: 'entregar', comprobante: 'tickets', carga: 'camion', 'firmar-carga': 'camion', regreso: 'camion', 'firmar-regreso': 'regreso' };
+const ATRAS: Partial<Record<Vista, Vista>> = { ticket: 'tickets', devolver: 'ticket', entregar: 'corte', recibir: 'entregar', comprobante: 'tickets', carga: 'camion', 'firmar-carga': 'camion', regreso: 'camion', 'firmar-regreso': 'regreso' };
 /** Las cuatro secciones de abajo. Fuera de ellas no hay barra: ahí se termina o se regresa. */
 const SECCIONES: readonly Vista[] = ['vender', 'tickets', 'camion', 'corte'];
 /** El lector manda sus teclas en unos milisegundos; una persona no. */
@@ -36,8 +37,8 @@ const RAFAGA_MS = 60;
  *
  * Ficha de pantalla (tipo `piso`):
  * 1. Ve, en orden: a quién le vende, el producto que acaba de entrar, lo demás del ticket y el total con «Cobrar».
- *    Abajo, cuatro secciones: vender, los tickets del día (para devolver), el camión (lo que sube y lo que baja) y cerrar el día.
- * 2. No ve: cuánto dinero debería traer (el corte es a ciegas), cuánto dice el embarque mientras cuenta, cuánto queda en el camión (no se sabe hasta contarlo), costos ni reportes.
+ *    Abajo, cuatro secciones: vender, los tickets del día (para dar otra copia o devolver), el camión (lo que sube y lo que baja) y cerrar el día.
+ * 2. No ve: cuánto dinero debería traer (el corte es a ciegas), cuánto dice el traspaso mientras cuenta, cuánto queda en el camión (no se sabe hasta contarlo), costos ni reportes.
  * 3. Alcance: el lector siempre cae en el ticket; sin teclado encima; sin señal vende igual.
  * 4. Ligas: precios del checador, clientes de su ruta y el libro de la caja. El corte lo recibirá Caja General cuando deje de ser práctica.
  * 5. Le toca: sí, es quien cobra en la calle.
@@ -45,7 +46,7 @@ const RAFAGA_MS = 60;
 @Component({
   selector: 'app-caja-ruta',
   standalone: true,
-  imports: [RouterLink, RutaBuscarComponent, RutaCamionComponent, RutaCantidadComponent, RutaCargaComponent, RutaClienteComponent, RutaCobradoComponent, RutaCobrarComponent, RutaComprobanteComponent, RutaCorteComponent, RutaDevolverComponent, RutaEmpezarComponent, RutaEquipoComponent, RutaFirmarCargaComponent, RutaQuitarComponent, RutaRecibirComponent, RutaRegresoComponent, RutaTicketsComponent, RutaVenderComponent],
+  imports: [RouterLink, RutaBuscarComponent, RutaCamionComponent, RutaCantidadComponent, RutaCargaComponent, RutaClienteComponent, RutaCobradoComponent, RutaCobrarComponent, RutaComprobanteComponent, RutaCorteComponent, RutaDevolverComponent, RutaEmpezarComponent, RutaEquipoComponent, RutaFirmarCargaComponent, RutaQuitarComponent, RutaRecibirComponent, RutaRegresoComponent, RutaTicketComponent, RutaTicketsComponent, RutaVenderComponent],
   providers: [RespaldoRutaService, VentaRutaService, CamionRutaService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'cr', '(document:keydown)': 'alTeclear($event)' },
@@ -83,10 +84,13 @@ const RAFAGA_MS = 60;
             <input #campo class="cr-campo" aria-label="Escanea el producto" placeholder="Escanea el producto" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" />
             <button type="button" class="cr-sec" (click)="abrirBusqueda()">Buscar</button>
           </div>
+          <!-- Van debajo del producto que acaba de entrar: si sale uno, los botones de cantidad no se mueven. -->
+          <div avisos class="cr-fijos">
           @if (v.preciosDe(); as p) { @if (!p.esDeHoy) { <p class="cr-aviso cr-fijo" role="status">Precios de {{ p.texto }}. Conéctate a internet para actualizarlos.</p> } }
           @if (v.diaViejo(); as d) { <p class="cr-aviso cr-fijo" role="status">Sigue abierto el día {{ d }}. Entrega su corte antes de vender lo de hoy.</p> }
           @if (v.respaldo.aviso(); as r) { @if (r.tono === 'mal') { <p class="cr-aviso cr-fijo" role="status"><span>{{ r.texto }}</span>@if (v.respaldo.estado().causa === 'sin_sesion' && !v.sinSenal()) { <a class="cr-sec cr-otro" routerLink="/entrar">Entrar</a> }</p> } }
           @if (!v.lineas().length) { <p class="cr-vacio">{{ v.guardadas() ? v.guardadas() + (v.guardadas() === 1 ? ' venta guardada' : ' ventas guardadas') + ' en este equipo' : 'Escanea el primer producto.' }}</p> }
+          </div>
         </app-ruta-vender>
       }
       @case ('buscar') { <app-ruta-buscar class="cr-vista" /> }
@@ -96,6 +100,7 @@ const RAFAGA_MS = 60;
       @case ('cobrado') { <app-ruta-cobrado class="cr-vista" /> }
       @case ('quitar') { <app-ruta-quitar class="cr-vista" /> }
       @case ('tickets') { <app-ruta-tickets class="cr-vista" /> }
+      @case ('ticket') { <app-ruta-ticket class="cr-vista" /> }
       @case ('devolver') { <app-ruta-devolver class="cr-vista" /> }
       @case ('comprobante') { <app-ruta-comprobante class="cr-vista" /> }
       @case ('recibir') { <app-ruta-recibir class="cr-vista" /> }
@@ -119,8 +124,10 @@ export class CajaRutaComponent implements OnInit, OnDestroy {
   protected readonly v = inject(VentaRutaService);
   protected readonly camion = inject(CamionRutaService);
   private readonly campo = viewChild<ElementRef<HTMLInputElement>>('campo');
-  readonly titulo = computed(() => (this.v.vista() === 'quitar' && this.v.porQuitar()?.que === 'ticket' ? 'Cancelar ticket' : TITULOS[this.v.vista()] ?? null));
-  readonly conSecciones = computed(() => SECCIONES.includes(this.v.vista()));
+  readonly titulo = computed(() => (this.v.vista() === 'quitar' && this.v.porQuitar()?.que === 'ticket' ? 'Cancelar ticket' : this.camionSinDia() ? 'Camión' : TITULOS[this.v.vista()] ?? null));
+  /** El camión con el día cerrado: se carga y se descarga, pero no hay venta a dónde ir. */
+  private readonly camionSinDia = computed(() => this.v.vista() === 'camion' && !this.v.turno());
+  readonly conSecciones = computed(() => SECCIONES.includes(this.v.vista()) && !this.camionSinDia());
   private readonly atrasDelEquipo = inject(AtrasService);
   private lectura = '';
   private ultimaTecla = 0;
@@ -162,7 +169,7 @@ export class CajaRutaComponent implements OnInit, OnDestroy {
   /** Vacía también el campo de la pantalla: si no, el siguiente código se pega al anterior. */
   private tomarCampo(): string { const c = this.campo()?.nativeElement, t = c?.value ?? ''; if (c) c.value = ''; return t; }
 
-  atras(): void { this.v.ir(this.v.vista() === 'equipo' ? (this.v.motivoDetenida() ? 'detenida' : 'empezar') : ATRAS[this.v.vista()] ?? 'vender'); }
+  atras(): void { this.v.ir(this.v.vista() === 'equipo' ? (this.v.motivoDetenida() ? 'detenida' : 'empezar') : ATRAS[this.v.vista()] ?? (this.v.turno() ? 'vender' : 'empezar')); }
 
   /** El botón «atrás» del equipo regresa a la venta antes que salir de la caja. */
   puedeSalir(): boolean {

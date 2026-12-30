@@ -14,7 +14,7 @@ import { TecladoNumComponent } from './teclado-num.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (v.vista() === 'firmar-regreso') {
-      <app-ruta-firma class="cr-vista" boton="Recibir mercancía" sinQuien="Guardar sin quien reciba" (firma)="c.firmar($event)" (sinFirma)="c.asentar()">
+      <app-ruta-firma class="cr-vista" boton="Recibir mercancía" sinQuien="Guardar sin quien reciba" siSinQuien="Sí, guardar sin firma" consecuencia="Queda anotado que nadie recibió esta mercancía. Después ya no se puede firmar." (firma)="c.firmar($event)" (sinFirma)="c.asentar()">
         <h2 class="cr-t2">Baja del camión</h2>
         <ul class="cr-lista">@for (r of c.regreso(); track $index) { <li class="cr-ren"><span><b>{{ r.producto }}</b><small>{{ r.motivo }}</small></span><strong>{{ r.cantidad }} {{ unidad(r.unidad, r.cantidad) }}</strong></li> }</ul>
       </app-ruta-firma>

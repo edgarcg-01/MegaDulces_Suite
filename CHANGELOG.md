@@ -10,6 +10,21 @@
 
 ## [Unreleased]
 
+### Changed — Caja de Ruta Directa: el traspaso de la sucursal y la revisión de la interfaz (RD.CAJA.12 · 2026-12-29)
+- La carga del camión se llama «Traspaso», como en la operación, y se puede contar con el día cerrado: en Padre Hidalgo se carga la tarde anterior.
+- Un traspaso que sólo ajusta el inventario de la ruta ya no se ofrece como carga. Queda aparte, con su nota y con «Sí subió» por si la mercancía de verdad subió.
+- «Cierre de ruta» toma en cuenta la carga contada un día antes, y distingue «Vendió sin recibir carga» de «Vendió antes de recibir carga».
+- Cerrar el día, o salir con la carga, sin la firma de quien supervisa pide confirmación.
+- Los avisos ya no empujan los botones, y dicen la causa real en lugar de culpar a la señal.
+- «Vender» dice cuántos productos lleva el ticket. Un ticket cobrado se puede volver a ver y entregar; la copia impresa dice «COPIA».
+- «Cobrar» se enciende hasta que está el monto o la clave. Cancelar y devolver ya no usan el color de cobrar.
+- Internal: la nota sale del encabezado del traspaso en el ODS. Sin migración.
+### Fixed — Calendario de pagos: lo que Caja General ya pagó en efectivo no se paga otra vez (PGP.266 · 2026-12-29)
+- Si Caja General ya pagó una factura en efectivo y Kepler todavía la debe, el Calendario ya no la ofrece ni deja programarla, prepararla, autorizarla o liberar su día. El aviso dice el folio y el día del egreso.
+- Si Caja pagó sólo una parte, se puede programar nada más lo que falta.
+- Esas facturas salen aparte, en «ya pagadas en caja», y se encuentran con la búsqueda. Se liberan si Caja General cancela el egreso o cuando el pago ya está en Kepler con la cuenta de Caja General.
+- Sin migración.
+
 ### Fixed — Inventario › Ajuste a Kepler: lo que el recuento no visitó no se borra (ICR.8E.45 · 2026-12-29)
 - Si Prevención recuenta un producto en unos lugares y no pasa por otro donde el inventario lo había contado (la bodega o un anaquel), la corrección ahora suma ese lugar con lo que se contó ahí. Antes esa mercancía desaparecía de Kepler.
 - Si lo recontado ya alcanza por sí solo todo lo que se había contado, no se suma nada: la mercancía sólo cambió de lugar.

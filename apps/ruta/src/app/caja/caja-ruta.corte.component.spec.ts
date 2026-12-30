@@ -40,7 +40,7 @@ describe('[RD.CAJA.3] quitar, devolver y corte con toques', () => {
   });
   it('devolver desde los tickets: busca, elige, devuelve y ya no se puede tocar', async () => {
     await tocar('Empezar el día'); await leer(PZA); await v.cobrarEfectivo(20); await quieto(); await tocar('Siguiente venta'); await tocar('Tickets');
-    await tocar('Público en general'); expect(el.textContent).toContain('Regresa $10.00 en efectivo'); expect(boton('Devolver ticket').disabled).toBe(true);
+    await tocar('Público en general'); await tocar('Devolver este ticket'); expect(el.textContent).toContain('Regresa $10.00 en efectivo'); expect(boton('Devolver ticket').disabled).toBe(true);
     await tocar('El cliente lo regresa'); await tocar('Devolver ticket'); expect(el.querySelector('pre')!.textContent).toContain('Se regresó en efectivo'); await tocar('Volver a los tickets');
     expect(el.querySelector('.cr-quitado')!.textContent).toContain('Devuelto: El cliente lo regresa'); await tocar('Ver comprobante'); expect(v.vista()).toBe('comprobante');
   });
