@@ -41,10 +41,12 @@ const ICONO: Readonly<Record<QuienEnKepler, string>> = Object.freeze({
       display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%;
       padding: calc(var(--sp-1) / 2) var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-sm);
       font-size: var(--fs-xs); font-weight: var(--fw-bold); line-height: 1.3; color: var(--text-main);
-      white-space: nowrap;
+      /* [CAU.8.6] Baja de renglon si no cabe: con nowrap, a 390 px se cortaban las 19 marcas y el folio no se veia
+         (medido en prod el 2026-12-30). En escritorio sigue en una sola linea. */
+      flex-wrap: wrap;
     }
     .mk .pi { font-size: var(--fs-xs); }
-    .mk-folio { font-variant-numeric: tabular-nums; font-weight: var(--fw-medium); }
+    .mk-folio { font-variant-numeric: tabular-nums; font-weight: var(--fw-medium); white-space: nowrap; }
     .mk[data-quien='mano'] { border-style: dashed; }
     .mk[data-quien='falta'] { color: var(--bad-soft-fg); background: var(--bad-soft-bg); border-color: currentColor; }
     .mk[data-quien='no_va'] { color: var(--text-muted); font-weight: var(--fw-medium); }
