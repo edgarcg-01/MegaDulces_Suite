@@ -460,13 +460,13 @@ export interface ViajeEnLaSuite {
  * Qué le falta al viaje, en el orden en que se captura. Vacío = completo: ya se sabe cuánto le toca
  * a cada quien. Es la misma regla que `pendientesDeLaGuia` (chofer y horario).
  *
- * `[EMB.48]` `choferDeKepler`: Kepler trae al chofer y está en el padrón activo. Entonces el chofer
- * NO falta —la guía lo toma de Kepler y no deja cambiarlo—, aunque la hoja todavía no exista.
+ * `[EMB.SIN-TRIPULACION]` El chofer es el de la guía: el que escribió Kepler no cuenta, porque la
+ * tripulación la pone Logística. Sin guía, o con la guía sin chofer, el chofer falta.
  */
-export function faltasDelViaje(suite: ViajeEnLaSuite | null, choferDeKepler = false): FaltaDelViaje[] {
-  if (!suite) return choferDeKepler ? ['horario', 'cargadores'] : ['chofer', 'horario', 'cargadores'];
+export function faltasDelViaje(suite: ViajeEnLaSuite | null): FaltaDelViaje[] {
+  if (!suite) return ['chofer', 'horario', 'cargadores'];
   const f: FaltaDelViaje[] = [];
-  if (!suite.driver_id && !choferDeKepler) f.push('chofer');
+  if (!suite.driver_id) f.push('chofer');
   if (!suite.departure_time || !suite.arrival_time) f.push('horario');
   if (!(suite.cargadores > 0)) f.push('cargadores');
   return f;
@@ -552,9 +552,10 @@ export function conceptoDelReparto(tipo: TipoViajePago, concepto: ConceptoDelRep
 
 /**
  * De dónde sale un renglón. `captura`: de lo que alguien guardó (la guía completa, los cargadores).
- * `kepler` `[EMB.48]`: la comisión del chofer que trae Kepler por la tarifa de la ruta, antes de que
- * nadie capture nada — es el MISMO monto que dará la guía al completarse (misma regla, y la guía no
- * deja cambiar al chofer de Kepler).
+ * `kepler` `[EMB.48]`: la comisión por la tarifa de la ruta para el chofer que la guía ya tiene,
+ * antes de que se capture el horario — es el MISMO monto que dará la guía al completarse (misma
+ * regla). `[EMB.SIN-TRIPULACION]` El chofer que escribió Kepler ya no recibe este renglón: la
+ * tripulación la pone Logística (la fuente conserva su nombre `kepler` por compatibilidad).
  *
  * `[CML.K]` Un renglón `kepler` es **por cerrar**: el viaje todavía no se cierra (falta la tripulación o
  * el horario) y sólo se paga lo que regresó (T2). Se muestra para que se sepa cuánto falta, pero NO
@@ -823,7 +824,10 @@ export interface OperacionDelReporte extends ViajePorCompletar {
   sueltos: number | null;
   /** `[EMB.48]` Lo que paga la ruta por persona, sepa o no quién fue. */
   comision_ruta: ComisionDeRuta;
-  /** `[EMB.48]` El chofer que trae Kepler, ya casado con el padrón activo por su clave. */
+  /**
+   * `[EMB.48]` El chofer que trae Kepler, ya casado con el padrón activo por su clave. Sólo se muestra
+   * `[EMB.SIN-TRIPULACION]`: no es el chofer de la guía ni recibe comisión, maniobra o sugerencia.
+   */
   chofer_kepler_id: string | null;
   /** `[EMB.53]` El centro de costo al que va el gasto de esta operación (piso de la sucursal destino). */
   centro: CentroDeCosto | null;
@@ -852,8 +856,9 @@ export interface OperacionDelReporte extends ViajePorCompletar {
   /** `[CML.5]` Si alguien lo liberó de la bandeja: cuándo y por qué. Null u omitido = nunca. Opcional. */
   liberado?: { en: string; motivo: string } | null;
   /**
-   * `[CML.T1]` Los ayudantes con los que ese chofer fue en su último viaje ya capturado (≤ 30 días
-   * antes). Sólo PRECARGA el formulario: no se guarda nada hasta que alguien lo confirma.
+   * `[CML.T1]` Los ayudantes con los que el chofer de la guía fue en su último viaje ya capturado
+   * (≤ 30 días antes); el que escribió Kepler no cuenta `[EMB.SIN-TRIPULACION]`. Sólo PRECARGA el
+   * formulario: no se guarda nada hasta que alguien lo confirma.
    * `null` = no hay viaje previo capturado de ese chofer. Opcional: un reporte viejo no lo trae.
    */
   tripulacion_sugerida?: TripulacionSugerida | null;
