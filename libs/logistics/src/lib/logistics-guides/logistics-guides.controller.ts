@@ -20,6 +20,7 @@ import {
 import type {
   CompletarGuiaBody, GuiaCompletada, GuiaLiberada, GuiaReabierta, LiberarGuiaBody, MismoViajeBody, MismoViajeGuardado, ReabrirGuiaBody, TripulacionGuardada, TripulacionGuiaBody,
 } from '@megadulces/contracts';
+import { PARAM_CHOFER_VISTO } from '@megadulces/contracts';
 
 /**
  * `[AUTHZ.5]` — Controller sin autorización hasta acá (ver `logistics-fleet.controller`). La guía
@@ -58,16 +59,16 @@ export class LogisticsGuidesController {
   // [EMB.43] También la completa Logística › Pagos de viaje, desde su bandeja, con su permiso propio.
   @RequireAnyPermission(Permission.LOGISTICS_GUIDES_GESTIONAR, Permission.LOGISTICS_PAGOS_GESTIONAR)
   @ApiOperation({ summary: 'EMB.22: completar UNA vez la guía de un viaje de Kepler (tripulación y horario); calcula comisión y viáticos' })
-  complete(@Param('id') id: string, @Body() body: CompletarGuiaBody): Promise<GuiaCompletada> {
-    return this.service.complete(id, body);
+  complete(@Param('id') id: string, @Body() body: CompletarGuiaBody, @Query(PARAM_CHOFER_VISTO) choferVisto?: string): Promise<GuiaCompletada> {
+    return this.service.complete(id, body, choferVisto);
   }
 
   @Post(':id/tripulacion')
   // [CML.HV] Al salir: la tripulación sola, sin horario. Mismo permiso que completar.
   @RequireAnyPermission(Permission.LOGISTICS_GUIDES_GESTIONAR, Permission.LOGISTICS_PAGOS_GESTIONAR)
   @ApiOperation({ summary: 'CML.HV: guardar la tripulación al salir (sin horario); no calcula nada y se corrige hasta capturar el horario' })
-  guardarTripulacion(@Param('id') id: string, @Body() body: TripulacionGuiaBody): Promise<TripulacionGuardada> {
-    return this.service.guardarTripulacion(id, body);
+  guardarTripulacion(@Param('id') id: string, @Body() body: TripulacionGuiaBody, @Query(PARAM_CHOFER_VISTO) choferVisto?: string): Promise<TripulacionGuardada> {
+    return this.service.guardarTripulacion(id, body, choferVisto);
   }
 
   @Post(':id/mismo-viaje')

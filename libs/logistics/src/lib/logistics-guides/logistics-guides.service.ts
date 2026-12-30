@@ -11,11 +11,11 @@ import type {
   CompletarGuiaBody, GuiaCompletada, GuiaLiberada, GuiaReabierta, LiberarGuiaBody, MismoViajeBody, MismoViajeGuardado, ReabrirGuiaBody, TarifaDeRuta,
   TarifasViatico, TripulacionGuardada, TripulacionGuiaBody,
 } from '@megadulces/contracts';
-import { erroresDeTarifa, erroresDeTarifaDeRuta, pendientesDeLaGuia, tarifasDeViatico } from '@megadulces/contracts';
+import { erroresDeTarifa, erroresDeTarifaDeRuta, PARAM_CHOFER_VISTO, pendientesDeLaGuia, tarifasDeViatico } from '@megadulces/contracts';
 import {
-  calcularCompletar, calcularGuia, cambiosACamposCalculados, capturaCompleta, CHOFER_CAMBIADO_POR_OTRO, choferQueQueda, CompletarContexto,
-  GUIA_NO_SE_EDITA, bloqueoDeTripulacion, erroresLiberar, erroresMismoViaje, erroresReabrir, validarCompletar, validarGuiaManual,
-  validarTripulacion,
+  calcularCompletar, calcularGuia, cambiosACamposCalculados, capturaCompleta, CHOFER_CAMBIADO_POR_OTRO, choferDistintoDelVisto, choferQueQueda,
+  choferYaEnUnVale, CompletarContexto, GUIA_NO_SE_EDITA, bloqueoDeTripulacion, erroresLiberar, erroresMismoViaje, erroresReabrir,
+  validarCompletar, validarGuiaManual, validarTripulacion,
 } from './guia-calculada.logic';
 import { ErpShipmentsService } from '../logistics-erp-shipments/erp-shipments.service';
 
@@ -97,6 +97,18 @@ function conElChoferLeido(q: Knex.QueryBuilder, choferLeido: string | null): Kne
   return choferLeido ? q.where('driver_id', choferLeido) : q.whereNull('driver_id');
 }
 
+/**
+ * `[EMB.SIN-TRIPULACION]` El chofer que la pantalla tenía a la vista (`PARAM_CHOFER_VISTO` en la query).
+ * Sin el parámetro: undefined, no se compara (una pantalla anterior a la regla). Vacío: la guía no tenía
+ * chofer. Cualquier otra cosa que no sea un id es 400: un 409 «otra persona lo cambió» sería mentira.
+ */
+function choferVistoDeLaQuery(valor: unknown): string | null | undefined {
+  if (valor === undefined) return undefined;
+  if (valor === '') return null;
+  if (typeof valor === 'string' && UUID_REGEX.test(valor)) return valor;
+  throw new BadRequestException(`El chofer visto (${PARAM_CHOFER_VISTO}) no es válido.`);
+}
+
 const GUIDE_TRANSITIONS: Record<GuideStatus, GuideStatus[]> = {
   pendiente: ['en_ruta', 'cancelada'],
   en_ruta: ['entregada', 'cancelada'],
@@ -116,10 +128,12 @@ export class LogisticsGuidesService {
    * EMB.22 — Completar la guía que nació al tomar un viaje de Kepler: se captura UNA vez lo que
    * Kepler no tiene (chofer, ayudantes y horario). El chofer que manda Logística reemplaza al que la
    * guía ya tenga (EMB.SIN-TRIPULACION). Se valida la tarifa del viaje y el horario, se calculan
-   * comisión y viáticos, y la guía queda bloqueada.
+   * comisión y viáticos, y la guía queda bloqueada. `choferVisto`: el chofer que la pantalla tenía a la
+   * vista (`PARAM_CHOFER_VISTO`); si otra persona ya lo cambió, 409 y no se escribe.
    */
-  async complete(id: string, dto: CompletarGuiaBody): Promise<GuiaCompletada> {
+  async complete(id: string, dto: CompletarGuiaBody, choferVisto?: string): Promise<GuiaCompletada> {
     if (!UUID_REGEX.test(id)) throw new BadRequestException('id inválido');
+    const visto = choferVistoDeLaQuery(choferVisto);
 
     const datos = await this.tk.run(async (trx: Knex.Transaction) => {
       const guia = await trx('logistics.delivery_guides').where({ id }).whereNull('deleted_at')
@@ -137,6 +151,7 @@ export class LogisticsGuidesService {
       throw new ConflictException(`El embarque está ${embarque.status}: su guía ya no se completa.`);
     }
     if (!pendientesDeLaGuia(guia).length) throw new ConflictException(GUIA_NO_SE_EDITA);
+    if (choferDistintoDelVisto(visto, guia.driver_id)) throw new ConflictException(CHOFER_CAMBIADO_POR_OTRO);
 
     // La tarifa: la del viaje de Kepler (la mayor de sus rutas, EMB.13) o la ruta del embarque.
     const hoja = embarque.kepler_sucursal && embarque.kepler_guia
@@ -161,6 +176,7 @@ export class LogisticsGuidesService {
     const { comisiones, viaticos } = calcularCompletar(dto, ctx);
 
     return this.tk.run(async (trx: Knex.Transaction) => {
+      if ((captura.driver_id || null) !== (guia.driver_id ?? null)) await this.frenoSiElChoferYaEstaEnUnVale(trx, id, guia.driver_id ?? null);
       for (const [k, v] of Object.entries({ driver_id: captura.driver_id, helper1_id: captura.helper1_id, helper2_id: captura.helper2_id })) {
         if (v) await this.assertDriverActive(trx, v, k);
       }
@@ -196,10 +212,11 @@ export class LogisticsGuidesService {
    * `[CML.HV]` Guardar la tripulación AL SALIR, sin horario. No calcula comisión ni viático: la guía
    * sigue incompleta (`pendientesDeLaGuia` → «el horario») y el pago la sigue reteniendo. Chofer y
    * ayudantes se pueden corregir hasta que `complete()` capture el horario; queda cuándo y quién la
-   * guardó.
+   * guardó. `choferVisto`, igual que en `complete()`.
    */
-  async guardarTripulacion(id: string, dto: TripulacionGuiaBody): Promise<TripulacionGuardada> {
+  async guardarTripulacion(id: string, dto: TripulacionGuiaBody, choferVisto?: string): Promise<TripulacionGuardada> {
     if (!UUID_REGEX.test(id)) throw new BadRequestException('id inválido');
+    const visto = choferVistoDeLaQuery(choferVisto);
     const usuario = this.tenantCtx.get()?.userId;
     return this.tk.run(async (trx: Knex.Transaction) => {
       const guia = await trx('logistics.delivery_guides').where({ id }).whereNull('deleted_at')
@@ -213,9 +230,11 @@ export class LogisticsGuidesService {
       }
       const bloqueo = bloqueoDeTripulacion(guia);
       if (bloqueo) throw new ConflictException(bloqueo);
+      if (choferDistintoDelVisto(visto, guia.driver_id)) throw new ConflictException(CHOFER_CAMBIADO_POR_OTRO);
       const errores = validarTripulacion(dto, { chofer_guia: guia.driver_id ?? null });
       if (errores.length) throw new BadRequestException(errores.join(' '));
       const driver: string | null = choferQueQueda(dto.driver_id, guia.driver_id);
+      if (driver !== (guia.driver_id ?? null)) await this.frenoSiElChoferYaEstaEnUnVale(trx, id, guia.driver_id ?? null);
       for (const [k, v] of Object.entries({ driver_id: driver, helper1_id: dto.helper1_id, helper2_id: dto.helper2_id })) {
         if (v) await this.assertDriverActive(trx, v, k);
       }
@@ -624,6 +643,25 @@ export class LogisticsGuidesService {
     const sinHorario = !!ahora && (!ahora.departure_time || !ahora.arrival_time);
     const otroChofer = !!ahora && (ahora.driver_id ?? null) !== choferLeido;
     return new ConflictException(sinHorario && otroChofer ? CHOFER_CAMBIADO_POR_OTRO : avisoDeSiempre);
+  }
+
+  /**
+   * `[EMB.SIN-TRIPULACION]` Antes de cambiar al chofer de la guía: si lo de este viaje para el chofer que
+   * tiene ya está en un vale vivo (no rechazado), no se cambia (409), o el viaje se pagaría dos veces. Pasa
+   * al reabrir un viaje ya pagado. Los renglones primero y sus vales después: un renglón sigue vigente aunque
+   * su vale se rechace, hasta que se arma el siguiente (`trip-pay.service`).
+   */
+  private async frenoSiElChoferYaEstaEnUnVale(trx: Knex.Transaction, guiaId: string, choferActual: string | null): Promise<void> {
+    if (!choferActual) return;
+    const renglones: Array<{ expense_proof_id: string }> = await trx('finance.trip_pay_lines')
+      .where({ source: 'guia', source_id: guiaId, driver_id: choferActual, vigente: true })
+      .select('expense_proof_id');
+    if (!renglones.length) return;
+    const vales: Array<{ id: string; folio_solicitud: string | null }> = await trx('finance.expense_proofs')
+      .whereIn('id', [...new Set(renglones.map((r) => r.expense_proof_id))])
+      .whereNot('status', 'rechazada')
+      .select('id', 'folio_solicitud');
+    if (vales.length) throw new ConflictException(choferYaEnUnVale(vales.map((v) => v.folio_solicitud)));
   }
 
   private async assertDriverActive(trx: any, driverId: string, field: string): Promise<void> {

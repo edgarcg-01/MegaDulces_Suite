@@ -142,6 +142,27 @@ export const TRIPULACION_YA_CON_HORARIO =
  */
 export const CHOFER_CAMBIADO_POR_OTRO = 'Otra persona acaba de cambiar al chofer de esta guía. Recarga y revisa la tripulación.';
 
+/**
+ * `[EMB.SIN-TRIPULACION]` ¿Otra persona cambió al chofer después de que la pantalla lo mostró? `visto` es el
+ * chofer que la pantalla tenía a la vista al guardar (`PARAM_CHOFER_VISTO`): null = la guía no tenía chofer;
+ * undefined = la pantalla no lo mandó (una pantalla anterior a esta regla) y no se compara. La guardia del
+ * UPDATE sólo cubre lo que pasa DENTRO de la petición; ésta cubre lo que pasó con la pantalla abierta.
+ */
+export function choferDistintoDelVisto(visto: string | null | undefined, actual: string | null | undefined): boolean {
+  return visto !== undefined && (visto || null) !== (actual || null);
+}
+
+/**
+ * `[EMB.SIN-TRIPULACION]` El pago de este viaje al chofer de la guía ya está en un vale vivo (no rechazado).
+ * Cambiar al chofer haría cobrable el mismo viaje para el nuevo con el renglón del anterior todavía en su
+ * vale: se pagaría dos veces. El índice único de `finance.trip_pay_lines` no lo frena, porque su llave
+ * lleva a la persona. `folios`: el folio de cada vale (puede no tener todavía).
+ */
+export function choferYaEnUnVale(folios: ReadonlyArray<string | null | undefined>): string {
+  const folio = folios.find((f) => !!f);
+  return `El pago de este viaje al chofer ya está en ${folio ? `el vale ${folio}` : 'un vale'}: para cambiar al chofer, primero hay que rechazar ese vale.`;
+}
+
 /** Null = la tripulación todavía se puede guardar o corregir; si no, el porqué en llano. */
 export function bloqueoDeTripulacion(guia: { departure_time?: string | null; arrival_time?: string | null }): string | null {
   return guia.departure_time && guia.arrival_time ? TRIPULACION_YA_CON_HORARIO : null;

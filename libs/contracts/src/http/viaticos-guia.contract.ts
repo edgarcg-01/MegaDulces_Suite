@@ -88,6 +88,15 @@ export interface TripulacionGuiaBody {
   helper2_id: string | null;
 }
 
+/**
+ * `[EMB.SIN-TRIPULACION]` El chofer que la pantalla tenía a la vista al guardar, en
+ * `POST /logistics/guides/:id/complete` y `/tripulacion` (`?seen_driver_id=`). Va en la query y no en el
+ * cuerpo: es una condición para guardar, no un dato que se guarda. Vacío = la guía no tenía chofer; sin el
+ * parámetro no se compara. Si el chofer de la guía ya no es ése, la API responde 409 y no escribe nada:
+ * así nadie le regresa la guía (y su comisión) al chofer que vio, después de que otra persona lo cambió.
+ */
+export const PARAM_CHOFER_VISTO = 'seen_driver_id';
+
 /** `[CML.HV]` Lo que devuelve guardar la tripulación: quién quedó, cuándo y quién la guardó. */
 export interface TripulacionGuardada {
   id: string;
