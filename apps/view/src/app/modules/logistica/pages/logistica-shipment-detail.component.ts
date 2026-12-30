@@ -222,7 +222,7 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
                   @if (canAddGuide()) {
                     Elige chofer, ayudantes y horario: la comisión y los viáticos se calculan solos.
                   } @else {
-                    La guía nace al tomar el viaje de Kepler. Lo que Kepler no tiene (ayudantes, horario) se completa aquí.
+                    La guía nace al tomar el viaje de Kepler. Lo que Kepler no tiene (ayudantes, horario) se completa aquí; el chofer también se elige aquí.
                   }
                 </span>
                 <div class="shd-cta-actions">
@@ -383,18 +383,12 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
       <p-dialog [(visible)]="guideDialog" [modal]="true" [draggable]="false" [style]="{ width: '680px' }" [breakpoints]="{ '720px': '96vw' }"
         [header]="guiaACompletar() ? 'Completar guía ' + guiaACompletar()!.number : 'Nueva guía'">
         <form [formGroup]="guideForm" class="comm-form-grid">
-          @if (choferBloqueado(); as ch) {
-            <div class="full shd-locked">
-              <span class="shd-locked-l">Chofer</span>
-              <span class="shd-locked-v">{{ driverName(ch) || ch }} · de Kepler</span>
-            </div>
-          } @else {
-            <label class="full">
-              <span>Chofer</span>
-              <p-select formControlName="driver_id" [options]="choferOptions()" optionLabel="label" optionValue="value"
-              placeholder="Seleccionar" [showClear]="true" [filter]="true" appendTo="body"></p-select>
-            </label>
-          }
+          <!-- [EMB.SIN-TRIPULACION] El chofer se elige; el que ya trae la guía viene elegido y se puede cambiar. -->
+          <label class="full">
+            <span>Chofer</span>
+            <p-select formControlName="driver_id" [options]="choferOptions()" optionLabel="label" optionValue="value"
+            placeholder="Seleccionar" [showClear]="true" [filter]="true" appendTo="body"></p-select>
+          </label>
           <label>
             <span>Ayudante 1</span>
             <p-select formControlName="helper1_id" [options]="ayudanteOptions()" optionLabel="label" optionValue="value"
@@ -674,10 +668,7 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
       padding: .75rem 1rem;
     }
     .shd-cta-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-    /* EMB.22 — chofer de Kepler bloqueado y la marca de guía incompleta */
-    .shd-locked { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
-    .shd-locked-l { color: var(--c-text-2); }
-    .shd-locked-v { min-height: 2.25rem; display: flex; align-items: center; padding: 0 .6rem; border-radius: var(--r-sm); background: var(--c-surface-2); color: var(--c-text-1); }
+    /* EMB.22 — la marca de guía incompleta */
     .shd-incompleta { margin-left: .4rem; }
     /* EMB.19 — Nueva guía: lo calculado y lo que falta */
     .shd-guia-calc { display: flex; flex-direction: column; gap: .5rem; margin-top: .875rem; }
@@ -734,12 +725,19 @@ export class LogisticaShipmentDetailComponent {
   readonly altaAyudanteVisible = signal(false);
   readonly altaAyudantePara = signal<'helper1_id' | 'helper2_id'>('helper1_id');
   readonly filtroAyudante = signal('');
-  readonly choferOptions = computed(() =>
-    this.drivers().filter((d) => d.active && d.roles?.includes('chofer')).map((d) => ({ label: d.full_name, value: d.id })),
-  );
+  /**
+   * Choferes del padrón. [EMB.SIN-TRIPULACION] Si la guía que se completa ya trae a alguien sin el
+   * papel de chofer, también sale: el selector muestra a quien de verdad está en la guía.
+   */
+  readonly choferOptions = computed(() => {
+    const actual = this.guiaACompletar()?.driver_id ?? null;
+    return this.drivers()
+      .filter((d) => d.active && (d.roles?.includes('chofer') || d.id === actual))
+      .map((d) => ({ label: d.full_name, value: d.id }));
+  });
   /** Ayudantes y cargadores, sin el chofer elegido (no puede ir dos veces). */
   readonly ayudanteOptions = computed(() => {
-    const chofer = this.choferBloqueado() ?? this.guiaValor().driver_id;
+    const chofer = this.guiaValor().driver_id;
     return this.drivers()
       .filter((d) => d.active && d.id !== chofer && (d.roles?.includes('ayudante') || d.roles?.includes('cargador')))
       .map((d) => ({ label: d.full_name, value: d.id }));
@@ -793,8 +791,6 @@ export class LogisticaShipmentDetailComponent {
   readonly tarifasViatico = signal<TarifasViatico | null>(null);
   /** EMB.22 — la guía que se está completando (nació al tomar el viaje de Kepler). null = guía nueva. */
   readonly guiaACompletar = signal<DeliveryGuide | null>(null);
-  /** El chofer que ya trae la guía (de Kepler): se muestra bloqueado y no se cambia aquí. */
-  readonly choferBloqueado = computed(() => this.guiaACompletar()?.driver_id ?? null);
   /**
    * De dónde sale la tarifa: el viaje de Kepler (la mayor de sus rutas, EMB.13) o la ruta del
    * embarque manual. undefined = todavía leyendo.
@@ -821,7 +817,7 @@ export class LogisticaShipmentDetailComponent {
   readonly guiaCargando = computed(() => this.tarifaGuia() === undefined || this.tarifasViatico() === null);
   private readonly guiaVa = computed(() => {
     const v = this.guiaValor();
-    return { driver: !!(this.choferBloqueado() ?? v.driver_id), helper1: !!v.helper1_id, helper2: !!v.helper2_id };
+    return { driver: !!v.driver_id, helper1: !!v.helper1_id, helper2: !!v.helper2_id };
   });
   readonly guiaErrores = computed(() => {
     const t = this.tarifasViatico();
@@ -830,7 +826,7 @@ export class LogisticaShipmentDetailComponent {
     const v = this.guiaValor();
     const va = this.guiaVa();
     return [
-      ...erroresDeTripulacion({ driver_id: this.choferBloqueado() ?? (v.driver_id || null), helper1_id: v.helper1_id || null, helper2_id: v.helper2_id || null }),
+      ...erroresDeTripulacion({ driver_id: v.driver_id || null, helper1_id: v.helper1_id || null, helper2_id: v.helper2_id || null }),
       ...tar.errores(va),
       ...erroresDeViaticos({ salida: v.departure_time || null, llegada: v.arrival_time || null, duerme_fuera: !!v.overnight }, t),
     ];
@@ -851,7 +847,7 @@ export class LogisticaShipmentDetailComponent {
   readonly guiaPersonas = computed((): PersonaDeLaGuia[] => {
     const v = this.guiaValor();
     const nombre = (id: string | null | undefined) => (id ? this.drivers().find((d) => d.id === id)?.full_name ?? null : null);
-    const xs: PersonaDeLaGuia[] = [{ key: 'driver', rol: 'Chofer', nombre: nombre(this.choferBloqueado() ?? v.driver_id) }];
+    const xs: PersonaDeLaGuia[] = [{ key: 'driver', rol: 'Chofer', nombre: nombre(v.driver_id) }];
     if (v.helper1_id) xs.push({ key: 'helper1', rol: 'Ayudante 1', nombre: nombre(v.helper1_id) });
     if (v.helper2_id) xs.push({ key: 'helper2', rol: 'Ayudante 2', nombre: nombre(v.helper2_id) });
     return xs;
@@ -1097,8 +1093,9 @@ export class LogisticaShipmentDetailComponent {
   }
   private abrirDialogoGuia(g: DeliveryGuide | null) {
     this.guiaACompletar.set(g);
+    // [EMB.SIN-TRIPULACION] El chofer que ya trae la guía viene elegido y se puede cambiar.
     this.guideForm.reset({
-      driver_id: null, helper1_id: null, helper2_id: null,
+      driver_id: g?.driver_id ?? null, helper1_id: null, helper2_id: null,
       departure_time: '', arrival_time: '', overnight: false,
     });
     this.rutaGuia.set(undefined);
@@ -1132,7 +1129,7 @@ export class LogisticaShipmentDetailComponent {
     const completar = this.guiaACompletar();
     this.savingGuide.set(true);
     const peticion = completar
-      ? this.api.completeGuide(completar.id, { ...tripulacion, ...(this.choferBloqueado() ? {} : { driver_id: v.driver_id || null }) })
+      ? this.api.completeGuide(completar.id, { ...tripulacion, ...(v.driver_id && v.driver_id !== completar.driver_id ? { driver_id: v.driver_id } : {}) })
       : this.api.createGuide({ shipment_id: this.shipmentId(), driver_id: v.driver_id || null, ...tripulacion });
     peticion.subscribe({
       next: () => {
