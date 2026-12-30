@@ -124,7 +124,7 @@ export function proponerEnvios(
   semanas: readonly SemanaParaEnviar[],
   salidas: readonly SalidaDelBanco[],
   diasDeVentana: number = DIAS_DE_VENTANA_DEL_ENVIO,
-  deudaDelFondoMinor: bigint = 0n,
+  deudaDelFondoMinor = 0n,
 ): EnvioDeLaSemana[] {
   const enVentana = (s: SemanaParaEnviar): CandidatoDelEnvio[] => {
     const r = reembolsoSugerido(s.ahorroMinor, deudaDelFondoMinor);
@@ -185,7 +185,7 @@ export type MotivoDeRechazoDelEnvio =
 export function motivoParaNoRegistrarEnvio(
   semana: SemanaParaEnviar,
   salida: { id: string; fecha: string; centavosSalida: bigint; centavosEntrada: bigint; unidaA: string | null },
-  deudaDelFondoMinor: bigint = 0n,
+  deudaDelFondoMinor = 0n,
 ): MotivoDeRechazoDelEnvio | null {
   if (semana.envio) return semana.envio.movimientoId === salida.id ? null : 'semana_ya_enviada';
   if (semana.ahorroMinor <= 0n) return 'semana_sin_ahorro_registrado';
