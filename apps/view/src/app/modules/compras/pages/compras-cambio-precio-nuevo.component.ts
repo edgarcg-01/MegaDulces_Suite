@@ -59,7 +59,7 @@ import {
   type RenglonDelPlan,
 } from '../cambios-precio';
 import { agruparNiveles, escalasDeHoy, escalasPorProponer, publicadoTexto, type EscalaTecleada } from '../precio-por-volumen';
-import { ComprasVolumenEditorComponent } from './compras-volumen-editor.component';
+import { ComprasVolumenEditorComponent } from '../components/compras-volumen-editor.component';
 
 /** El texto con que el servidor dice que falta el motivo: aquí el motivo tiene su propio campo. */
 const FALTA_EL_MOTIVO = 'falta el motivo';
