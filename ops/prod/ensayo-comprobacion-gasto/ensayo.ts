@@ -72,7 +72,7 @@ async function main(): Promise<void> {
             (SELECT max(c1) FROM md.${tabla} WHERE c8 = 'D') AS poliza_max,
             (SELECT count(*) FROM md.${tabla}) AS poliza_filas,
             (SELECT count(*) FROM md.kdxe) AS kdxe_filas,
-            (SELECT count(*) FROM md.kdcn26) AS kdcn26_filas,
+            (SELECT count(*) FROM md.kdcn${tabla.slice(4, 6)}) AS kdcn_filas,
             (SELECT row_to_json(x)::text FROM md.kdxg x WHERE btrim(c1) = 'PESOS' AND btrim(c2) = $2 AND btrim(c3) = $4) AS acreedor`,
     [`KFXA1001.${p.sucursal}`, p.sucursal, p.solicitud, viva.acreedor])).rows[0]);
   const antes = await foto();

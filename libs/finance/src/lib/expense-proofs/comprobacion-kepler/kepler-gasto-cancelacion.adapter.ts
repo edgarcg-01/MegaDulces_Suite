@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
-import { CAPTURISTA_SUITE, urlDeServidor, valorDeEnv, type Env } from '@megadulces/platform-core';
+import { CAPTURISTA_SUITE, tablaCentrosDe, tablaCuentasDe, urlDeServidor, valorDeEnv, type Env } from '@megadulces/platform-core';
 
 import {
   decidirCancelacionGasto, sentenciasCancelacionGasto, type EntradaCancelacionGasto, type PlanCancelacionGasto, type RenglonPolizaLeido,
@@ -110,6 +110,8 @@ const HORA = /^\d{2}:\d{2}$/;
 export function permisosDeLaCancelacion(tablaPoliza: string): ReadonlyArray<{ que: string; expr: string }> {
   if (!TABLA_POLIZA.test(tablaPoliza)) throw new Error(`Tabla de pólizas inválida: ${tablaPoliza}`);
   const t = `md.${tablaPoliza}`;
+  const tc = `md.${tablaCuentasDe(tablaPoliza)}`;
+  const tn = `md.${tablaCentrosDe(tablaPoliza)}`;
   const tabla = (rel: string, acto: string) => `has_table_privilege(current_user, '${rel}', '${acto}')`;
   const cols = (rel: string, cs: string[], acto: string) => cs.map((x) => `has_column_privilege(current_user, '${rel}', '${x}', '${acto}')`).join(' AND ');
   return [
@@ -121,8 +123,8 @@ export function permisosDeLaCancelacion(tablaPoliza: string): ReadonlyArray<{ qu
     { que: 'SELECT md.kdxf', expr: tabla('md.kdxf', 'SELECT') },
     { que: `SELECT ${t}`, expr: tabla(t, 'SELECT') },
     { que: `UPDATE (c5, c6, c9, c19) ${t}`, expr: cols(t, ['c5', 'c6', 'c9', 'c19'], 'UPDATE') },
-    { que: 'SELECT, UPDATE md.kdc126', expr: `${tabla('md.kdc126', 'SELECT')} AND ${tabla('md.kdc126', 'UPDATE')}` },
-    { que: 'SELECT, UPDATE md.kdcn26', expr: `${tabla('md.kdcn26', 'SELECT')} AND ${tabla('md.kdcn26', 'UPDATE')}` },
+    { que: `SELECT, UPDATE ${tc}`, expr: `${tabla(tc, 'SELECT')} AND ${tabla(tc, 'UPDATE')}` },
+    { que: `SELECT, UPDATE ${tn}`, expr: `${tabla(tn, 'SELECT')} AND ${tabla(tn, 'UPDATE')}` },
     { que: 'SELECT, UPDATE md.kdxg', expr: `${tabla('md.kdxg', 'SELECT')} AND ${tabla('md.kdxg', 'UPDATE')}` },
     { que: 'SELECT md.kdc3', expr: tabla('md.kdc3', 'SELECT') },
   ];

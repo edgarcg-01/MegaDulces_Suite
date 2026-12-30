@@ -13,17 +13,28 @@ import { TecladoNumComponent } from './teclado-num.component';
     <div class="cr-cuerpo">
       <ng-content />
       <div class="cr-monto"><span>Quien supervisa: pasa por el lector el código de tu teléfono, o escribe tu PIN</span><output class="cr-num" [attr.aria-label]="pin().length + ' de ' + largo + ' números'">{{ puntos() }}</output></div>
-      <app-teclado-num [valor]="pin()" [pin]="largo" (cambia)="pin.set($event)" />
+      <app-teclado-num [valor]="pin()" [pin]="largo" (cambia)="pin.set($event); preguntando.set(false)" />
     </div>
     <div class="cr-pie">
-      <button type="button" class="cr-cta" [disabled]="pin().length !== largo || v.guardando()" (click)="confirmar()">{{ boton() }}</button>
-      <button type="button" class="cr-sec cr-ancho" [disabled]="v.guardando()" (click)="sinFirma.emit()">{{ sinQuien() }}</button>
+      @if (preguntando()) {
+        <!-- «No, regresar» queda donde estaba el botón que abrió la pregunta: un doble toque no cierra nada. -->
+        <p role="alert"><strong>{{ consecuencia() }}</strong></p>
+        <button type="button" class="cr-cta cr-peligro" [disabled]="v.guardando()" (click)="sinFirma.emit()">{{ siSinQuien() }}</button>
+        <button type="button" class="cr-sec cr-ancho" [disabled]="v.guardando()" (click)="preguntando.set(false)">No, regresar</button>
+      } @else {
+        <button type="button" class="cr-cta" [disabled]="pin().length !== largo || v.guardando()" (click)="confirmar()">{{ boton() }}</button>
+        <button type="button" class="cr-sec cr-ancho" [disabled]="v.guardando()" (click)="preguntando.set(true)">{{ sinQuien() }}</button>
+      }
     </div>`,
 })
 export class RutaFirmaComponent {
   protected readonly v = inject(VentaRutaService);
   readonly boton = input.required<string>();
   readonly sinQuien = input.required<string>();
+  /** Seguir sin firma no se deshace: se pregunta una vez, diciendo qué queda anotado. */
+  readonly consecuencia = input.required<string>();
+  readonly siSinQuien = input.required<string>();
+  readonly preguntando = signal(false);
   readonly firma = output<string>();
   readonly sinFirma = output<void>();
   readonly largo = LARGO_PIN_RESPALDO;

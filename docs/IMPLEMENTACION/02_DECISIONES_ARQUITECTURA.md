@@ -5542,3 +5542,64 @@ vivir independiente»*) · **Item:** `[RD.CAJA.9]` · **Cambia:** ADR-005, sólo
 - ⚠️ La llave de firma definitiva todavía no existe; hasta entonces sólo se arma la app de prueba.
 - ⚠️ Cada versión nueva se instala equipo por equipo.
 - 🔄 Reversible: sin repartir el permiso, nadie la usa.
+
+---
+
+## ADR-140 — La Suite escribe costo, markup, precio y volumen del producto en Kepler, directo en cada sucursal y sin pasar por el Concentrador
+
+**Fecha:** 2026-12-30 · **Estado:** ✅ firmado por Edgar el 2026-12-30, con las decisiones que lo forman (D28 a D36; D33 con
+una condición, §5.2 del plan). Sin código; encender en vivo se firma aparte · **Fase:** CPK ([plan](FASES/FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md) §4.9, §4.16 y §5.2) ·
+**Items:** `[CPK.2.1]` a `[CPK.2.7]` · **Se apoya en:** ADR-117 (corregir en su lugar con el valor leído), ADR-126 (un catálogo
+de Kepler administrado desde la Suite) y ADR-138 D4 · **Acota:** ADR-092 y ADR-135
+
+### Contexto
+
+- El costo y el precio nacen en el Concentrador de Kepler, que reparte la ficha entera a las nueve sucursales. Si una no
+  contesta, sigue con las otras y la ficha queda distinta. No guarda quién cambió qué ni por qué.
+- Medido el 2026-12-20: cambian 46 productos en un día normal, 139 en uno alto y 217 en el pico; 419 tienen el costo distinto
+  entre sucursales.
+- La Suite ya propone y aprueba, y alguien vuelve a teclear lo aprobado en el Concentrador.
+- Tres textos dicen o parecen decir otra cosa:
+  - «ADR-040: Kepler es de sólo lectura» es una cita equivocada que se repite en el código. ADR-040 trata de ContPAQi.
+  - ADR-092 autoriza un documento y aclara que no abre la escritura en general.
+  - ADR-135 dice que los precios se siguen configurando en Kepler.
+
+### Decisión
+
+- **D1. La Suite es la puerta y Kepler sigue siendo donde el dato vive.** La caja, la ingesta y las etiquetas lo leen de ahí. La
+  Suite guarda la propuesta, la firma y lo escrito, no una copia del catálogo.
+- **D2. Se escribe directo en las nueve sucursales, no en el Concentrador.** Pasadas las pruebas, el Concentrador y las formas
+  de sucursal dejan de cambiar costo, markup, precio y volumen de lo que ya tiene precio, y sólo cuando todo producto con precio
+  tenga cómo cambiarse desde la Suite.
+- **D3. Todo o nada dentro de una sucursal; entre sucursales, cada una avanza sola.** La que no contesta queda en su fila y
+  recibe en orden lo pendiente. La que alguien editó se detiene ella sola y decide una persona.
+- **D4. Terminado son nueve de nueve, releídas con una conexión nueva.** Con menos, se dice cuál falta y desde cuándo. La Suite sólo
+  regresa lo que comprobó haber escrito ella.
+- **D5. Sólo las columnas del acto.** El permiso va por columna. Se agregan renglones en la bitácora de precios y en los niveles
+  de volumen, y sólo en éstos se borran, porque un nivel que desaparece es un renglón menos.
+- **D6. Nace con su salida** (ley 7): regresar con motivo, un interruptor por sucursal, tope mientras dura la prueba, bitácora de
+  Kepler con el folio de la Suite y una alarma si alguien pisa lo escrito.
+- **D7. No incluye** el alta de productos, que lleva su propio ADR, ni los impuestos, unidades, códigos de barras y claves del SAT,
+  que esperan a que su etapa cierre su ficha.
+
+Qué cambia de los anteriores: ADR-092 conserva su alcance, y éste autoriza otro acto. De ADR-135 cambia sólo la frase de los
+precios: se configuran en la Suite y se siguen leyendo de Kepler. ADR-040 no cambia.
+
+### Alternativas rechazadas
+
+- **Escribir también en el Concentrador** (era la regla D12 de la fase, validada el 29 de diciembre). Evita que un guardado de ahí
+  regrese el precio viejo, pero mantiene dos puertas, y una pantalla abierta desde antes lo regresa igual.
+- **Escribir sólo si las nueve contestan** (diseño del 24 de diciembre). Mantiene un solo precio, pero una sucursal caída detiene
+  a la red: la 04 no respondió en tres intentos el 30 de diciembre.
+- **Seguir capturando a mano con la Suite de testigo.** Es R1: deja quién y por qué, pero no quita la doble captura.
+
+### Consecuencias
+
+- ✅ Lo aprobado llega a las cajas sin volver a teclearse, con quién, cuándo y por qué.
+- ✅ Una sucursal caída ya no detiene a las demás, y su atraso se ve.
+- ⚠️ Mientras una sucursal esté pendiente, la red tiene dos precios. Es el costo aceptado de D3.
+- ⚠️ Hasta el corte, un guardado en el Concentrador o en una sucursal puede pisar lo escrito. La alarma avisa; no lo evita.
+- ⚠️ Después del corte, el catálogo del Concentrador queda viejo. Volver a usarlo pide actualizarlo antes.
+- ⚠️ IVA, IEPS, proveedor, unidades y factores cambian el precio y no tienen dónde capturarse entre el corte y su etapa. Lo
+  resuelve Edgar antes del corte.
+- 🔄 Reversible hasta el corte: se apagan los interruptores y se captura como hoy. Después, difícil.

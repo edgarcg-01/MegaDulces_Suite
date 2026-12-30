@@ -1,6 +1,6 @@
 import {
   CAPTURISTA_SUITE, columnaCargoKdxg, columnaCargoSinIvaKdxg, columnasKdc126, movimientosKdc126, movimientosKdcn26,
-  tablaPolizaDelMes, type PolizaKepler,
+  tablaCentrosDe, tablaCuentasDe, tablaPolizaDelMes, type PolizaKepler,
 } from '@megadulces/platform-core';
 
 import { polizaCuadra } from '../../shared/gasto-kepler.armador';
@@ -321,12 +321,14 @@ export function sentenciasCancelacionGasto(p: PlanCancelacionGasto): SentenciaKe
     esperadas: p.polizaLeida.length,
   });
   // 5 · kdc126: lo que la póliza leída sumó, por cuenta y mayor, en los dos juegos. Ninguna columna queda negativa.
+  const tablaCuentas = tablaCuentasDe(p.tablaPoliza);
+  const tablaCentros = tablaCentrosDe(p.tablaPoliza);
   const k = columnasKdc126(mes);
   for (const m of movimientosKdc126(poliza)) {
     if (!m.cargo && !m.abono) continue;
     s.push({
-      que: `acumulado de la cuenta ${m.cuenta} (kdc126)`,
-      sql: `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} - $1, ${k.cargo[1]} = ${k.cargo[1]} - $1,
+      que: `acumulado de la cuenta ${m.cuenta} (${tablaCuentas})`,
+      sql: `UPDATE md.${tablaCuentas} SET ${k.cargo[0]} = ${k.cargo[0]} - $1, ${k.cargo[1]} = ${k.cargo[1]} - $1,
                                 ${k.abono[0]} = ${k.abono[0]} - $2, ${k.abono[1]} = ${k.abono[1]} - $2
              WHERE btrim(c1) = $3 AND ${k.cargo[0]} >= $1 AND ${k.cargo[1]} >= $1 AND ${k.abono[0]} >= $2 AND ${k.abono[1]} >= $2`,
       params: [m.cargo, m.abono, m.cuenta],
@@ -337,8 +339,8 @@ export function sentenciasCancelacionGasto(p: PlanCancelacionGasto): SentenciaKe
   for (const m of movimientosKdcn26(poliza, p.departamentos ?? new Set())) {
     if (!m.importe) continue;
     s.push({
-      que: `ejercido ${m.concepto || '(sin concepto)'}/${m.departamento || '(sin departamento)'}/${m.proyecto || '(sin proyecto)'} (kdcn26)`,
-      sql: `UPDATE md.kdcn26 SET c7 = c7 - $1 WHERE btrim(c1) = $2 AND btrim(c2) = $3 AND btrim(c3) = $4 AND btrim(c4) = $5`,
+      que: `ejercido ${m.concepto || '(sin concepto)'}/${m.departamento || '(sin departamento)'}/${m.proyecto || '(sin proyecto)'} (${tablaCentros})`,
+      sql: `UPDATE md.${tablaCentros} SET c7 = c7 - $1 WHERE btrim(c1) = $2 AND btrim(c2) = $3 AND btrim(c3) = $4 AND btrim(c4) = $5`,
       params: [m.importe, m.concepto, m.departamento, m.proyecto, m.periodo],
       esperadas: 1,
     });

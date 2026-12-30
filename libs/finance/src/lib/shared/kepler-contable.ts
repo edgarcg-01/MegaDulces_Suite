@@ -14,6 +14,9 @@ export {
   periodoKdcn26,
   padresDelDepartamento,
   movimientosKdcn26,
+  tablaCuentasDe,
+  tablaCentrosDe,
+  periodoSinAbrir,
 } from '@megadulces/platform-core';
 export type {
   PolizaKepler,

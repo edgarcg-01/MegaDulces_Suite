@@ -882,6 +882,13 @@ export class LayoutComponent implements OnInit, OnDestroy {
         // `[CAU.8.3]` Qué cobro de crédito ya está en el banco (Crédito, Tesorería, Dirección; D23).
         { label: 'Depósitos', icon: 'pi pi-inbox', route: '/finanzas/credito/depositos',
           permission: Permission.FINANCE_CREDITO_DEPOSITOS_VER },
+        // `[CSU.51]` De quién es cada depósito del banco: Crédito y Cobranza, las sucursales y Tesorería, cada quien su
+        // lista. Va aquí aunque quien ve Bancos también la tenga como pestaña de «Bancos y conciliación»: Crédito tiene la
+        // llave de Bancos y busca sus depósitos en Ingresos (Francisco, 2026-12-29). A quien no ve Bancos, esa área lo
+        // mandaba aquí rotulada «Bancos y conciliación»; `mapGroups` la quita por llevar al mismo lugar.
+        { label: 'Depósitos por identificar', icon: 'pi pi-question-circle', route: '/finanzas/depositos-por-identificar',
+          permission: Permission.FINANCE_BANK_IDENTIFICAR_CLIENTES,
+          anyOf: [Permission.FINANCE_BANK_IDENTIFICAR_CLIENTES, Permission.FINANCE_BANK_IDENTIFICAR_TIENDAS, Permission.FINANCE_BANK_IDENTIFICAR_RESTO] },
       ],
     },
     {
@@ -1499,8 +1506,7 @@ export class LayoutComponent implements OnInit, OnDestroy {
    * vendedor" → /dashboard/captures): el usuario full ve "Captura Diaria",
    * el vendedor sin VISITAS_REGISTRAR ve "Captura de vendedor".
    */
-  private dedupeByRoute(items: NavItem[]): NavItem[] {
-    const seen = new Set<string>();
+  private dedupeByRoute(items: NavItem[], seen = new Set<string>()): NavItem[] {
     return items.filter((i) => {
       if (seen.has(i.route)) return false;
       seen.add(i.route);
@@ -1525,9 +1531,13 @@ export class LayoutComponent implements OnInit, OnDestroy {
 
   /** Mapea grupos → {title, items} filtrados; descarta grupos vacíos. `filter`=aplicar permiso. */
   private mapGroups(groups: { title: string; items: NavItem[] }[], filter: boolean): { title: string; items: NavItem[] }[] {
+    // `[CSU.51]` Una pantalla sale UNA vez en todo el menú, no una por grupo: un área con pestañas puede caer en la misma
+    // ruta que una entrada de otro grupo (la primera que la persona ve) y se pintaban las dos. Gana la de arriba, igual
+    // que en la lista plana (`navItems`), que ya quitaba repetidos entre grupos.
+    const vistas = new Set<string>();
     return groups
       .map((g) => ({ title: g.title, items: g.items.map((i) => this.conDestino(i)) }))
-      .map((g) => ({ title: g.title, items: this.dedupeByRoute(filter ? g.items.filter((i) => this.hasPermFor(i)) : g.items) }))
+      .map((g) => ({ title: g.title, items: this.dedupeByRoute(filter ? g.items.filter((i) => this.hasPermFor(i)) : g.items, vistas) }))
       .filter((g) => g.items.length > 0);
   }
 

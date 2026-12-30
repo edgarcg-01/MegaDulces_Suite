@@ -25,6 +25,7 @@ import {
 import { leerResultadoDocNew } from '../customer-ledger/cobro-docnew.escritor';
 import { comprobanteDeLaRespuesta, revisarComprobante, type ComprobanteDeKepler } from './factura-global.comprobante';
 import { decidir, type HechosTicketFacturaGlobal } from './factura-global';
+import { GLOBAL_DIAS_ANTES, GLOBAL_DIAS_DESPUES } from './factura-global.sql';
 import {
   armarDocNewGlobal, cajasAbiertas, consultaDeCajas, consultaDeTickets, PAGINA_FACTURA_GLOBAL, periodoDeLaGlobal, POR_FACTURAR,
   type EntradaDocNewGlobal, type GlobalArmada, type TicketPedido, type TicketPorFacturar,
@@ -91,8 +92,15 @@ export type RespuestaFacturaGlobal =
   | { estado: 'sin_enviar'; motivo: string; detalle?: string }
   | { estado: 'apagada'; motivo: string };
 
-/** Una global viva del día en la base de Kepler, con cuántos tickets lleva. */
-export interface GlobalEnKepler { folio: string; total: string; tickets: number }
+/**
+ * Una global viva en la base de Kepler, con cuántos tickets lleva y cuáles. `[CSU.GL.6.2]` `llaves`: `caja|folio` de cada ticket
+ * (`llaveDeTicket`); con ellas se reconoce la nuestra, no por cuántos son.
+ */
+/**
+ * `[CSU.GL.6.2]` `llaves`: `caja|folio` de cada ticket que la global tomó. La consulta las trae siempre; si faltaran, la global no se
+ * reconoce como nuestra (queda en duda, nunca se da por hecha).
+ */
+export interface GlobalEnKepler { folio: string; total: string; tickets: number; llaves?: string[] }
 
 export type ConclusionFacturaGlobal =
   /**
@@ -105,7 +113,19 @@ export type ConclusionFacturaGlobal =
   | { estado: 'sin_enviar'; motivo: string; detalle?: string };
 
 const no = (motivo: string): Negado => ({ ok: false, motivo });
-const llave = (t: TicketPedido): string => `${Number(t.caja)}|${t.folio}`;
+/** `[CSU.GL.6.2]` Cómo se nombra un ticket para compararlo con los de una global de Kepler: caja como número y folio. */
+export const llaveDeTicket = (t: Pick<TicketPedido, 'caja' | 'folio'>): string => `${Number(t.caja)}|${String(t.folio).trim()}`;
+const llave = llaveDeTicket;
+
+/**
+ * `[CSU.GL.6.2]` ¿Esa global lleva exactamente estos tickets? Así se reconoce la nuestra cuando la respuesta de Kepler se perdió:
+ * otra global con la misma cantidad de tickets distintos no es la nuestra.
+ */
+export function mismosTickets(g: Pick<GlobalEnKepler, 'llaves'>, tickets: readonly Pick<TicketPedido, 'caja' | 'folio'>[]): boolean {
+  const suyas = new Set(g.llaves ?? []);
+  const nuestras = new Set(tickets.map(llaveDeTicket));
+  return suyas.size === nuestras.size && [...nuestras].every((k) => suyas.has(k));
+}
 const nombre = (t: TicketPedido): string => `${t.caja}-${t.folio}`;
 const lista = (ts: readonly TicketPedido[]): string => ts.slice(0, 5).map(nombre).join(', ') + (ts.length > 5 ? ` y ${ts.length - 5} más` : '');
 const nTickets = (n: number): string => `${n.toLocaleString('es-MX')} ${n === 1 ? 'ticket' : 'tickets'}`;
@@ -136,17 +156,27 @@ export function ticketsDeLaGlobal(hechos: readonly HechosTicketFacturaGlobal[]):
 /**
  * Las globales vivas de ese día en la base de Kepler. Es el candado contra la segunda y el testigo de que la nuestra quedó.
  * `[CSU.GL.6.1]` Con `desde`, las fechadas en cualquier día del periodo (la de la semana lleva la fecha de su último día).
+ *
+ * `[CSU.GL.6.2]` Y las que ya tomaron alguno de `tickets`, sin importar la fecha de su cabecera: una semana timbrada en Kepler el
+ * lunes siguiente lleva la fecha del lunes (así quedó la `0000239`). Se buscan en la misma ventana que usa la Suite para decir
+ * qué global tomó un ticket (`GLOBAL_DIAS_ANTES` y `GLOBAL_DIAS_DESPUES`): Kepler no deja fechar una factura en el futuro ni más de
+ * dos días atrás, así que la que tomó un ticket no puede ir fechada antes. Cada global trae sus tickets (`llaves`).
  */
-export async function globalesDelDia(kepler: ConsultaKepler, sucursal: string, dia: string, desde = dia): Promise<GlobalEnKepler[]> {
+export async function globalesDelDia(
+  kepler: ConsultaKepler, sucursal: string, dia: string, desde = dia, tickets: readonly Pick<TicketPedido, 'caja' | 'folio'>[] = [],
+): Promise<GlobalEnKepler[]> {
   const r = await kepler.query(
-    `SELECT btrim(h.c6) AS folio, round(h.c16::numeric, 2)::text AS total,
-            (SELECT count(DISTINCT (l.c21::int, btrim(l.c22))) FROM md.kdm2 l
-              WHERE l.c1 = h.c1 AND l.c2 = 'U' AND l.c3 = 'D' AND l.c4 = 6 AND l.c5 = h.c5 AND l.c6 = h.c6
-                AND btrim(l.c19) = 'D' AND l.c20 = 10)::int AS tickets
+    `SELECT btrim(h.c6) AS folio, round(h.c16::numeric, 2)::text AS total, cardinality(t.llaves)::int AS tickets, t.llaves
        FROM md.kdm1 h
-      WHERE h.c1 = $1 AND h.c2 = 'U' AND h.c3 = 'D' AND h.c4 = 6 AND h.c9::date BETWEEN $3::date AND $2::date AND btrim(coalesce(h.c43, '')) <> 'C'
+       CROSS JOIN LATERAL (
+         SELECT coalesce(array_agg(DISTINCT l.c21::int::text || '|' || btrim(l.c22)), '{}') AS llaves FROM md.kdm2 l
+          WHERE l.c1 = h.c1 AND l.c2 = 'U' AND l.c3 = 'D' AND l.c4 = 6 AND l.c5 = h.c5 AND l.c6 = h.c6
+            AND btrim(l.c19) = 'D' AND l.c20 = 10) t
+      WHERE h.c1 = $1 AND h.c2 = 'U' AND h.c3 = 'D' AND h.c4 = 6 AND h.c9::date BETWEEN $3::date - $5::int AND $2::date + $6::int
+        AND btrim(coalesce(h.c43, '')) <> 'C'
+        AND (h.c9::date BETWEEN $3::date AND $2::date OR t.llaves && $4::text[])
       ORDER BY h.c6`,
-    [sucursal, dia, desde],
+    [sucursal, dia, desde, tickets.map(llaveDeTicket), GLOBAL_DIAS_ANTES, GLOBAL_DIAS_DESPUES],
   );
   return r.rows as unknown as GlobalEnKepler[];
 }
@@ -242,7 +272,7 @@ async function armarConKepler(ctx: ContextoFacturaGlobal, p: PeticionFacturaGlob
 export async function prepararFacturaGlobal(ctx: ContextoFacturaGlobal, p: PeticionFacturaGlobal): Promise<PreparacionGlobal> {
   if (!p.tickets.length) return no('Sin tickets que facturar');
   const periodo = periodoDeLaGlobal(p);
-  const hay = await globalesDelDia(ctx.kepler, p.sucursal, p.dia, periodo.desde);
+  const hay = await globalesDelDia(ctx.kepler, p.sucursal, p.dia, periodo.desde, p.tickets);
   if (hay.length) {
     // D21 a: la semana no se pide si alguno de sus días ya tiene global; se dice cuál, y lo que falte se timbra en Kepler.
     return no(periodo.periodicidad === 'diaria'
@@ -302,11 +332,12 @@ export async function pedirFacturaGlobal(ctx: ContextoFacturaGlobal, a: GlobalPr
 /**
  * Paso 3: qué pasó, con la base de Kepler como testigo. Antes de pedirla no había global de ese día, así que la que aparece es
  * ésta (o la que alguien timbró en Kepler en ese mismo momento: por eso se comparan sus tickets). Lo que no se puede afirmar
- * queda `en_duda`, que bloquea repetirla.
+ * queda `en_duda`, que bloquea repetirla. `[CSU.GL.6.2]` Sin respuesta, la nuestra es la que lleva exactamente nuestros tickets.
  */
 export function concluirFacturaGlobal(a: Pick<GlobalPreparada, 'peticion' | 'totales'>, r: RespuestaFacturaGlobal, enKepler: readonly GlobalEnKepler[]): ConclusionFacturaGlobal {
   const pedidos = a.peticion.tickets.length;
   const folios = enKepler.map((g) => g.folio).join(', ');
+  const nuestras = enKepler.filter((g) => mismosTickets(g, a.peticion.tickets));
   const escrita = (g: GlobalEnKepler, uuid: string | null, poliza: string | null, comprobante?: ComprobanteDeKepler): ConclusionFacturaGlobal => {
     const total = Number(g.total);
     const avisos = [
@@ -327,9 +358,9 @@ export function concluirFacturaGlobal(a: Pick<GlobalPreparada, 'peticion' | 'tot
     case 'rechazada':
       return enKepler.length ? { estado: 'en_duda', motivo: `Kepler contestó «${r.error}», pero en su base está la global ${folios}` } : { estado: 'rechazada', error: r.error };
     case 'incierta':
-      return enKepler.length === 1 && enKepler[0].tickets === pedidos
-        ? escrita(enKepler[0], null, null)
-        : { estado: 'en_duda', motivo: `${r.motivo}. ${folios ? `Kepler tiene la global ${folios}, con otros tickets` : 'No aparece en Kepler'}`, detalle: r.detalle };
+      return nuestras.length === 1
+        ? escrita(nuestras[0], null, null)
+        : { estado: 'en_duda', motivo: `${r.motivo}. ${nuestras.length > 1 ? `Kepler tiene ${nuestras.length} globales con estos tickets (${folios})` : folios ? `Kepler tiene la global ${folios}, con otros tickets` : 'No aparece en Kepler'}`, detalle: r.detalle };
     case 'sin_enviar':
       return { estado: 'sin_enviar', motivo: r.motivo, detalle: r.detalle };
     default:

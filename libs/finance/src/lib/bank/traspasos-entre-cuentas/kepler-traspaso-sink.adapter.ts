@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import { normalizarSucursal, reservarFolioKepler, urlDeServidor, valorDeEnv, type Env, type Resolucion } from '@megadulces/platform-core';
 
-import { columnasKdc126, tablaPolizaDelMes } from '../../shared/kepler-contable';
+import { columnasKdc126, periodoSinAbrir, tablaCuentasDe, tablaPolizaDelMes } from '../../shared/kepler-contable';
 import { TABLA_POLIZA, clonarFila } from '../../payment-calendar/kepler-pago/kepler-pago-sink.adapter';
 import {
   CUENTA_BANCOS, LARGO_COMENTARIO, armarTraspasoKepler, escrituraDeTraspasoEncendida, marcaDeTraspaso,
@@ -134,13 +134,14 @@ export class KeplerTraspasoSinkAdapter implements OnModuleDestroy {
       [w.poliza, w.folio])).rows[0].n;
     if (ajenas) throw new Error(`Otro documento tomó el número de póliza ${w.poliza} en ${w.tablaPoliza}`);
 
+    const tablaCuentas = tablaCuentasDe(w.tablaPoliza);
     const k = columnasKdc126(w.plan.acumulados.mes);
     for (const m of w.plan.acumulados.cuentas) {
       const r = await c.query(
-        `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
+        `UPDATE md.${tablaCuentas} SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
                               ${k.abono[0]} = ${k.abono[0]} + $2, ${k.abono[1]} = ${k.abono[1]} + $2
           WHERE btrim(c1)=$3`, [m.cargo, m.abono, m.cuenta]);
-      if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (kdc126) trae ${r.rowCount} filas en ${w.sucursal}: se esperaba una`);
+      if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (${tablaCuentas}) trae ${r.rowCount} filas en ${w.sucursal}: se esperaba una`);
     }
     try {
       await c.query('COMMIT');
@@ -210,8 +211,9 @@ export class KeplerTraspasoSinkAdapter implements OnModuleDestroy {
       if (!armado.ok) return { estado: 'rechazado', motivo: armado.motivos.join(' · ') };
       const plan = armado.plan;
 
-      const existe = (await c.query(`SELECT to_regclass($1) IS NOT NULL AS ok`, [`md.${tablaPoliza}`])).rows[0].ok;
-      if (!existe) return { estado: 'rechazado', motivo: `Kepler (${e.sucursal}) no tiene la tabla de pólizas del mes (${tablaPoliza})` };
+      // [PGP.267] Apagado y no rechazado: se resuelve cuando Kepler abre el periodo o se corre el permiso, y no gasta intentos.
+      const sinAbrir = await periodoSinAbrir(c, e.sucursal, tablaPoliza);
+      if (sinAbrir) return { estado: 'apagado', motivo: sinAbrir };
 
       await c.query('BEGIN');
       await c.query(`SET LOCAL lock_timeout = '5s'`);

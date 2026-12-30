@@ -1338,11 +1338,17 @@ cap de 10 GB — o sea camino a `wal_status='lost'`, que es pérdida PERMANENTE 
 | familia | cadencia | ejemplo | próxima |
 |---|---|---|---|
 | `kdc2<YY><MM>` | **mensual** | `kdc22608` | cada día 1 |
+| `kdc1<YY>` | anual | `kdc126` | `kdc127` |
 | `kdcn<YY>` | anual | `kdcn26` | `kdcn27` |
 | `orglogtbl_<YY>` | anual | `orglogtbl_26` | `orglogtbl_27` |
 | `kdmx_<YY>` | anual | `kdmx_26` | `kdmx_27` |
 
-El **1 de enero de 2027 vencen las cuatro a la vez**.
+El **1 de enero de 2027 vencen las cinco a la vez**.
+
+⚠️ `[PGP.267]` `kdc1` faltó en esta lista hasta el 2026-12-30: las 9 réplicas ya tenían las otras cuatro de 2027 y ninguna
+tenía `kdc127`. ⛔ **Y no es sólo la réplica: quien ESCRIBE en Kepler tampoco puede llevar el año fijo.** Siete escritores
+decían `md.kdc126` y `md.kdcn26`, así que una póliza de enero habría sumado en el acumulado de 2026, sin error. El nombre sale
+de la tabla de su póliza (`tablaCuentasDe`, `tablaCentrosDe`) y lo frena `scripts/check-tabla-del-anio.js`.
 
 **Fix inmediato:** `CREATE TABLE md.<nueva> (LIKE md.<hermana más reciente> INCLUDING ALL)` en cada
 réplica. El worker se recupera solo en segundos (no hace falta tocar la subscription) y el rezago del

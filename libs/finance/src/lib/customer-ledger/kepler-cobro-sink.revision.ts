@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 
-import { columnasKdc126 } from '../shared/kepler-contable';
+import { columnasKdc126, tablaCuentasDe } from '../shared/kepler-contable';
 import { CAPTURISTA_SUITE, POLIZA_INGRESOS, SERIE_COBRO, TIPO_COBRO_TERMINAL } from './cobro.armador';
 import type { EscrituraCobroKepler } from './kepler-cobro-sink.adapter';
 
@@ -22,7 +22,7 @@ export async function leerKdc126(c: PoolClient, w: EscrituraCobroKepler): Promis
   const cols = [...k.cargo, ...k.abono];
   const out: Kdc126Antes = {};
   for (const m of w.plan.kdc126.movimientos) {
-    const r = await c.query(`SELECT ${cols.map((x) => `${x}::numeric AS ${x}`).join(', ')} FROM md.kdc126 WHERE btrim(c1) = $1`, [m.cuenta]);
+    const r = await c.query(`SELECT ${cols.map((x) => `${x}::numeric AS ${x}`).join(', ')} FROM md.${tablaCuentasDe(w.plan.tablaPoliza)} WHERE btrim(c1) = $1`, [m.cuenta]);
     if (r.rowCount === 1) out[m.cuenta] = Object.fromEntries(cols.map((x) => [x, Number(r.rows[0][x])]));
   }
   return out;
@@ -113,7 +113,7 @@ export async function revisarEscrituraCobro(
   for (const mv of plan.kdc126.movimientos) {
     const a = antes[mv.cuenta];
     const r = await c.query(
-      `SELECT ${[...k.cargo, ...k.abono].map((x) => `${x}::numeric AS ${x}`).join(', ')} FROM md.kdc126 WHERE btrim(c1) = $1`, [mv.cuenta]);
+      `SELECT ${[...k.cargo, ...k.abono].map((x) => `${x}::numeric AS ${x}`).join(', ')} FROM md.${tablaCuentasDe(t)} WHERE btrim(c1) = $1`, [mv.cuenta]);
     if (!a || r.rowCount !== 1) { no.push(`kdc126 de la cuenta ${mv.cuenta}: ${r.rowCount} filas`); continue; }
     const delta = (col: string): number => r2(Number(r.rows[0][col]) - a[col]);
     const d = { cargo: k.cargo.map(delta), abono: k.abono.map(delta) };

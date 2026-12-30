@@ -4,7 +4,7 @@ import { formaPorCodigo, pesos, type TicketDelTurno } from '@megadulces/ui-web/c
 import { horaDe } from '../caja-ruta.logica';
 import { VentaRutaService } from '../venta-ruta.service';
 
-/** Los tickets cobrados del día abierto, del más nuevo al más viejo. Tocar uno lo abre para devolverlo. */
+/** Los tickets cobrados del día abierto, del más nuevo al más viejo. Tocar uno lo abre: para dar otra copia o devolverlo. */
 @Component({
   selector: 'app-ruta-tickets',
   standalone: true,
@@ -21,7 +21,7 @@ import { VentaRutaService } from '../venta-ruta.service';
               @if (t.devuelto; as d) {
                 <button type="button" class="cr-ren cr-quitado" [attr.aria-label]="'Ver comprobante de ' + t.folio" (click)="v.verComprobante(t)"><span><b>{{ quien(t) }}</b><small>{{ t.folio }} · Devuelto: {{ d.motivo }}</small></span><strong>{{ dinero(t.total) }}</strong></button>
               } @else {
-                <button type="button" class="cr-ren" (click)="v.pedirDevolver(t)"><span><b>{{ quien(t) }}</b><small>{{ t.folio }} · {{ hora(t.at) }} · {{ forma(t) }}</small></span><strong>{{ dinero(t.total) }}</strong></button>
+                <button type="button" class="cr-ren" (click)="v.verTicket(t)"><span><b>{{ quien(t) }}</b><small>{{ t.folio }} · {{ hora(t.at) }} · {{ forma(t) }}</small></span><strong>{{ dinero(t.total) }}</strong></button>
               }
             </li>
           }
@@ -36,7 +36,7 @@ export class RutaTicketsComponent {
   readonly cuantos = computed(() => {
     const n = this.v.tickets().length, m = this.visibles().length;
     if (!m) return 'Ningún ticket con «' + this.texto().trim() + '».';
-    return (m === n ? n : m + ' de ' + n) + (n === 1 ? ' ticket' : ' tickets') + ', con impuestos. Toca uno para devolverlo.';
+    return (m === n ? n : m + ' de ' + n) + (n === 1 ? ' ticket' : ' tickets') + ', con impuestos. Toca uno para verlo.';
   });
   protected readonly dinero = pesos;
   protected readonly hora = horaDe;

@@ -40,6 +40,7 @@ import {
   type SesionDeFormulario,
 } from '@megadulces/platform-core';
 import { cuentaDelRenglon, descuentoCombinado, totalesDeLaGlobal, type CuentaDeRenglon, type TotalesGlobal } from './factura-global.calculo';
+import { periodoSemanal, type Periodicidad, type PeriodoGlobal } from './factura-global.periodo';
 
 /** La página de la pantalla y su versión, medidas en la captura. */
 export const PAGINA_FACTURA_GLOBAL = 'md_fac_glob.kpl';
@@ -47,15 +48,8 @@ export const VERSION_FACTURA_GLOBAL = '9.5-1.07';
 /** La pantalla no deja fechar un CFDI a futuro ni más de 72 horas atrás (`Fecha()`: no menos de -2 días). */
 const DIAS_ATRAS_PERMITIDOS = 2;
 
-/** `[CSU.GL.6.1]` Cada cuánto se timbra la global de una sucursal. */
-export type Periodicidad = 'diaria' | 'semanal';
-
-/** Los días de venta que cubre una global, ambos incluidos, `AAAA-MM-DD`. Nunca cruza de un mes a otro. */
-export interface PeriodoGlobal {
-  desde: string;
-  hasta: string;
-  periodicidad: Periodicidad;
-}
+// `[CSU.GL.6.3]` El periodo vive en su propio módulo, puro: lo cargan también la regla de la pestaña y el control.
+export { periodoSemanal, type Periodicidad, type PeriodoGlobal } from './factura-global.periodo';
 
 export interface TicketPedido {
   /** Número de caja (`c5`). */
@@ -308,6 +302,9 @@ export function primerDiaTimbrable(hoy: string): string {
   return limite > mes ? limite : mes;
 }
 
+/** `[CSU.GL.6.3]` El último día más viejo de una semana que hoy se puede timbrar (`motivoDelPeriodo`): aunque sea del mes anterior. */
+export const primerCierreDeSemanaTimbrable = (hoy: string): string => masDias(hoy, -DIAS_ATRAS_PERMITIDOS);
+
 /** Por qué la venta de ese día ya no (o todavía no) se puede timbrar hoy; `null` si se puede. */
 export function motivoDeLaFecha(dia: string, hoy: string): string | null {
   if (!FECHA.test(dia) || !FECHA.test(hoy)) return `fecha inválida («${dia}», hoy «${hoy}»)`;
@@ -317,20 +314,6 @@ export function motivoDeLaFecha(dia: string, hoy: string): string | null {
   // Ninguna de las 487 globales medidas (16-oct a 14-dic) se timbró en un mes distinto al de su venta.
   if (dia.slice(0, 7) !== hoy.slice(0, 7)) return 'esa venta es de otro mes: se hace en Kepler, con su periodo';
   return null;
-}
-
-/**
- * `[CSU.GL.6.1]` El pedazo de semana que contiene ese día: de lunes a domingo, cortado al fin de mes (D15). La semana del 29 de
- * marzo al 4 de abril de 2027 son dos: del 29 al 31 y del 1 al 4. Un pedazo de un solo día sigue siendo semanal.
- */
-export function periodoSemanal(dia: string): PeriodoGlobal {
-  if (!FECHA.test(dia)) throw new Error(`fecha inválida «${dia}»`);
-  const semana = (new Date(`${dia}T12:00:00Z`).getUTCDay() + 6) % 7; // lunes = 0
-  const lunes = masDias(dia, -semana);
-  const domingo = masDias(lunes, 6);
-  const primero = `${dia.slice(0, 7)}-01`;
-  const ultimo = masDias(`${masDias(primero, 31).slice(0, 7)}-01`, -1);
-  return { desde: lunes > primero ? lunes : primero, hasta: domingo < ultimo ? domingo : ultimo, periodicidad: 'semanal' };
 }
 
 /** El periodo de una solicitud: la semana si trae su primer día; si no, el día. */

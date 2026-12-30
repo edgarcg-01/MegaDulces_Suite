@@ -7,8 +7,8 @@ import { indexarMapa, paradasDeLaTarea, paradasQueFaltan, type UbicacionDelMapa 
  * y los **538** con diferencia sin recontar sí tienen guardado dónde los encontró el inventario. Sin este
  * respaldo, los 538 caerían en el único paso «Lo que no tiene lugar» y nadie sabría dónde ir a buscar.
  *
- * ⛔ Los dos orígenes NO se suman: eso cambiaría DS13 (la tarea exigiría más paradas para cerrar de las que
- * el mapa define, y cerraría con reglas distintas a las que vio la persona).
+ * ⛔ `[ICR.SEG.28]` Los dos orígenes se SUMAN (Edgar, 2026-12-29). Hasta ese día el mapa mandaba y lo contado era sólo el
+ * respaldo: en Padre Hidalgo, con un mapa sólo de tienda, el recuento cerraba sin que nadie fuera a la bodega.
  */
 const MAPA: UbicacionDelMapa[] = [
   { code: 'TA011', zona: 'T', pasillo: 'A', pick_sequence: 20011 },
@@ -23,9 +23,10 @@ describe('[ICR.SEG.19] el recorrido sin mapa de productos', () => {
       .toEqual(['TA011', 'BA012']);
   });
 
-  it('⭐ con mapa, el mapa MANDA: lo contado no agrega paradas (DS13 intacto)', () => {
-    expect(paradasDeLaTarea({ task_id: 't', map_bins: ['TA033'], counted_bins: ['TA011', 'BA012'] }, mapa))
-      .toEqual(['TA033']);
+  it('⛔ EL CASO DE PADRE HIDALGO: el mapa sólo trae la tienda y el inventario lo encontró en la bodega; va a los dos y no cierra sin la bodega', () => {
+    const t = { task_id: 't', map_bins: ['TA033'], counted_bins: ['ta033', 'BA012'] };
+    expect(paradasDeLaTarea(t, mapa)).toEqual(['TA033', 'BA012']);
+    expect(paradasQueFaltan(t, mapa, [{ task_id: 't', bin_code: 'TA033' }])).toEqual(['BA012']);
   });
 
   it('sin mapa y sin lugar donde se contó: sigue el paso «Lo que no tiene lugar»', () => {

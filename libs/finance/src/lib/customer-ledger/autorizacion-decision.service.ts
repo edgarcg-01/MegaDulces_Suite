@@ -90,6 +90,8 @@ export function fotoDeLaRegla(p: PedidoPorAutorizar, data_as_of: string | null):
     pedido: { fecha: p.fecha, dias_esperando: p.dias_esperando, es_contado: p.es_contado, ruta_vecinal: p.ruta_vecinal },
     parametros: PARAMETROS_PROPUESTOS,
     data_as_of,
+    // `[CAU.8.10]` Lo que habría hecho la autorización vigente (R1, en sombra), junto a lo que decidió la persona.
+    vigente: p.vigente ?? null,
   };
 }
 

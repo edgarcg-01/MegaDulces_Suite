@@ -12,7 +12,11 @@
  * el papel y el sistema cuentan las mismas requisiciones.
  */
 
+import type { BuyFromCostSource } from '@megadulces/contracts';
 import type { EtiquetaUnidades, PedidoTipicoEval } from './pedido-redondeo';
+
+/** `[PQ.203]` De dónde sale el costo: la ficha de Kepler, la última entrada del proveedor elegido, o lo capturó Compras. */
+export type OrigenCosto = 'ficha' | BuyFromCostSource;
 
 export interface LineaCompra {
   supplierId: string | null;
@@ -28,6 +32,8 @@ export interface LineaCompra {
   valor: number;        // con impuestos: lo que se va a pagar ([PQ.164])
   /** `[PQ.195]` Costo de caja de esa sucursal, SIN impuestos. Sin él no hay precio: nunca se saca del importe. */
   costoCaja?: number;
+  /** `[PQ.203]` Sin él, la ficha de Kepler. */
+  origenCosto?: OrigenCosto;
 }
 
 export interface PuntoEntrega {
@@ -40,6 +46,7 @@ export interface ProductoProveedor {
   porPunto: Record<string, number>;   // entregaCode → cajas
   cajas: number; valor: number;
   precio: number | null;              // [PQ.195] por caja, SIN impuestos (ver `precioPorCaja`)
+  origenes?: OrigenCosto[];           // [PQ.203] de dónde sale ese precio; más de uno si cambia entre sucursales
 }
 export interface RepartoPunto {
   code: string; name: string;
@@ -105,6 +112,7 @@ export function agruparPorProveedor(lineas: LineaCompra[]): HojaProveedor[] {
     }
     pr.porPunto[l.entregaCode] = (pr.porPunto[l.entregaCode] ?? 0) + l.cajas;
     pr.cajas += l.cajas; pr.valor += l.valor;
+    if (l.origenCosto && !pr.origenes?.includes(l.origenCosto)) pr.origenes = [...(pr.origenes ?? []), l.origenCosto];
   }
 
   // La repartición se arma DESPUÉS: un punto es "consolidado" si al menos una línea baja de él, y

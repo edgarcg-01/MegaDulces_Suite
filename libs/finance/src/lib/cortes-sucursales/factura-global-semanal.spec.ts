@@ -143,7 +143,7 @@ describe('[CSU.GL.6.1] la solicitud de la semana', () => {
 // ── lo que se le pregunta a Kepler ─────────────────────────────────────────────────────────
 
 /** Un Kepler sin red: su base (`pg`) y su servidor (`abrirSesion`) contestan desde la misma lista. */
-function keplerFalso(ts: T[], globales: { folio: string; total: string; tickets: number }[] = [], docNew?: () => never) {
+function keplerFalso(ts: T[], globales: { folio: string; total: string; tickets: number; llaves?: string[] }[] = [], docNew?: () => never) {
   const consultas: { sql: string; params: unknown[] }[] = [];
   const turnos: KComando[][] = [];
   const pg: ConsultaKepler = {
@@ -211,7 +211,8 @@ describe('[CSU.GL.6.1] lo que se le pregunta a Kepler por la semana', () => {
     const globales = k.consultas.find((c) => /c4 = 6 AND h\.c9/.test(c.sql))!;
     const tickets = k.consultas.find((c) => /c4 = 10/.test(c.sql))!;
     expect([globales.sql, tickets.sql].every((s) => /BETWEEN/.test(s))).toBe(true);
-    expect(globales.params).toEqual(['04', '2026-12-27', '2026-12-21']);
+    // `[CSU.GL.6.2]` y las que ya tomaron alguno de sus tickets, en la ventana de la Suite (5 días antes, 15 después).
+    expect(globales.params).toEqual(['04', '2026-12-27', '2026-12-21', ['3|0000001', '3|0000002', '3|0000003'], 5, 15]);
     expect(tickets.params).toEqual(['04', '2026-12-27', ['N', 'A', 'R'], '2026-12-21']);
     expect(argumentos(k.turnos[0].find((c) => c.nodo.nombre === 'sp')!)[2]).toBe("fec:'2026-12-21'-'2026-12-27'");
     if (r.ok) expect(valor(hijo(r.valor.formulario, 'k_periodo'), 'r1')).toBe('02');
@@ -220,11 +221,11 @@ describe('[CSU.GL.6.1] lo que se le pregunta a Kepler por la semana', () => {
   it('globalesDelDia sin el primer día busca el día, como antes', async () => {
     const k = keplerFalso([]);
     await globalesDelDia(k.ctx.kepler, '04', '2026-12-14');
-    expect(k.consultas[0].params).toEqual(['04', '2026-12-14', '2026-12-14']);
+    expect(k.consultas[0].params).toEqual(['04', '2026-12-14', '2026-12-14', [], 5, 15]);
   });
 
   it('D21 a: si un día de la semana ya tiene global, la semana no se pide y se dice cuál', async () => {
-    const k = keplerFalso(DE_LA_SEMANA, [{ folio: '0000318', total: '10.00', tickets: 1 }]);
+    const k = keplerFalso(DE_LA_SEMANA, [{ folio: '0000318', total: '10.00', tickets: 1, llaves: ['1|0000999'] }]);
     const r = await prepararFacturaGlobal(k.ctx, peticionSemanal(DE_LA_SEMANA));
     expect(r).toMatchObject({ ok: false, motivo: expect.stringMatching(/Esa semana ya tiene global en Kepler \(0000318\): no se pide la semana/) });
     expect(k.turnos).toHaveLength(0);

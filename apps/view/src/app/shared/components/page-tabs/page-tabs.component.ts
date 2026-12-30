@@ -44,7 +44,16 @@ export interface PageTab {
    * pinta (no se dibuja un cero que parezca «todo bien» cuando no se pudo medir).
    */
   badge?: number | null;
+  /**
+   * `[CSU.35b]` El código de esa pantalla, para bajarlo mientras la persona está en una pestaña hermana: al entrar sólo
+   * espera los datos. Sólo a quien ve la pestaña y con la pantalla ya quieta (`adelantar`). ⛔ Con una cifra que lo pida:
+   * cada una es una descarga más. El `preload` de las rutas no sirve para esto, porque baja para todos los usuarios.
+   */
+  preload?: () => Promise<unknown>;
 }
+
+/** Lo que espera la barra antes de adelantar: primero van los datos de la pantalla que la persona abrió. */
+export const ESPERA_ADELANTO_MS = 1_000;
 
 /**
  * Tab-bar por ruta reutilizable para Operations. Cada tab es un routerLink a una
@@ -297,7 +306,21 @@ export class PageTabsComponent implements AfterViewInit {
     return this.tabs().filter((t) => all || pestanaVisible(t, tiene));
   });
 
+  /** `[CSU.35b]` Baja el código de las pestañas que lo declaran, cuando el navegador esté desocupado. Salir antes lo cancela. */
+  private adelantar(): void {
+    if (!this.tabs().some((t) => t.preload)) return;
+    // Si falla no se dice nada: al entrar, la ruta lo vuelve a pedir y ahí sí se ve el error.
+    const bajar = () => { for (const t of this.visibleTabs()) t.preload?.().catch(() => undefined); };
+    let ocioso: number | null = null;
+    const espera = setTimeout(() => {
+      if (typeof requestIdleCallback === 'function') ocioso = requestIdleCallback(bajar, { timeout: 2_000 });
+      else bajar(); // Safari no tiene requestIdleCallback
+    }, ESPERA_ADELANTO_MS);
+    this.destroyRef.onDestroy(() => { clearTimeout(espera); if (ocioso !== null) cancelIdleCallback(ocioso); });
+  }
+
   ngAfterViewInit(): void {
+    this.adelantar();
     if (this.variant() !== 'liquid') return;
     // `routerLinkActive` marca .is-active tras el primer ciclo → un reintento corto alcanza.
     [0, 120].forEach((d) => setTimeout(() => this.syncIndicator(), d));

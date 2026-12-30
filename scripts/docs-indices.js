@@ -87,6 +87,9 @@ const DOCS = [
   // [PAM.1.7] La fase PAM pasó de 40 KB con la ficha de R1.3, el plan del proveedor (§3, 2026-12-23). Nivel 4:
   // casi todo el peso está en R1, que lleva una ficha por tramo.
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.md', niveles: 4, omitir: [] },
+  // [NCC.CJ] La fase NCC pasó de 40 KB con la ficha del circuito de caja y la crítica de Codex (§0, §1.5, §3.1, 2026-12-30).
+  // Nivel 3: §1 y §3 llevan sus subsecciones.
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_NCC_NOTAS_CREDITO_CLIENTES.md', niveles: 3, omitir: [] },
 ].map((d) => ({ externo: true, ...d }));
 // ⭐ TODOS los indices son externos `[CSU.12b]`: medido el 2026-12-10, el bloque INDICE-AUTO no
 // chocaba solo en el tracker -- en el PR #731, de 11 conflictos, 5 eran el indice de TRES

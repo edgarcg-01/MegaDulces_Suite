@@ -28,6 +28,16 @@ export function causaDelFallo(e: unknown, enLinea?: boolean): CausaSinRespaldo {
   return st === 401 ? 'sin_sesion' : st === 403 ? 'sin_permiso' : 'falla';
 }
 
+/** Qué hacer con ese fallo, según su causa. «Revisa la señal» sólo si de verdad no hubo señal. */
+export function queHacer(e: unknown): string {
+  switch (causaDelFallo(e)) {
+    case 'sin_red': return 'No hay señal: conéctate e intenta otra vez.';
+    case 'sin_sesion': return 'Tu sesión venció: entra otra vez.';
+    case 'sin_permiso': return 'Tu usuario no tiene permiso: avisa a Sistemas.';
+    default: return 'El sistema no contestó bien. Intenta otra vez; si sigue, avisa a Sistemas.';
+  }
+}
+
 const movs = (n: number): string => n + (n === 1 ? ' movimiento' : ' movimientos');
 
 /** Una línea para quien vende: si lo suyo ya está a salvo, y si no, qué hacer. */

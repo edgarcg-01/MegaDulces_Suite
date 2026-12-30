@@ -68,7 +68,8 @@ suite('[CPK.1.3] el cambio de costo y precio (Postgres real, transacción revert
     signedUrl: async (key: string) => `https://firmado.invalid/${key}`,
   };
   const como = (p: string, o: { tenant?: string; comoApp?: boolean } = {}) =>
-    new ProductPriceChangesService(corredor(o.tenant ?? M, o.comoApp ?? true) as never, ctx(U[p], o.tenant) as never, almacen as never);
+    // `[CPK.1.8.5]` Este tipo ya no se propone; aquí se crea para probar que los que quedaron abiertos siguen su camino.
+    Object.assign(new ProductPriceChangesService(corredor(o.tenant ?? M, o.comoApp ?? true) as never, ctx(U[p], o.tenant) as never, almacen as never), { reemplazados: [] });
 
   /** Un producto homogéneo en todas las bases: costo 2.50, markup 10 → 2.75, un tramo con markup 5 → 2.63. */
   async function producto(sobre: Record<string, Record<string, unknown>> = {}): Promise<string> {
@@ -115,6 +116,8 @@ suite('[CPK.1.3] el cambio de costo y precio (Postgres real, transacción revert
       await trx('commercial.warehouses').insert({ tenant_id: M, code: `CPKIT-${s}`, name: `CPK.1.3 ${s}`, kepler_code: s });
       servidores.push(s);
     }
+    // La base del CI no trae este puesto, y sin él las personas de la prueba no entran (`fk_users_tenant_role`).
+    await trx.raw(`INSERT INTO identity.role_permissions (tenant_id, role_name, permissions) VALUES (?, 'auxiliar_compras', '{}'::jsonb) ON CONFLICT (tenant_id, role_name) DO NOTHING`, [M]);
     for (const p of ['compras', 'jefa', 'otro']) {
       const [u] = await trx('identity.users').insert({ tenant_id: M, username: `cpkit_${p}_${clave().toLowerCase()}`, nombre: `CPK ${p}`, password_hash: 'x', role_name: 'auxiliar_compras' }).returning('id');
       U[p] = u.id;

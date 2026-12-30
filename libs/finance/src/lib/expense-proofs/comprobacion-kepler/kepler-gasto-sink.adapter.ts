@@ -3,7 +3,7 @@ import { Pool, PoolClient } from 'pg';
 import { columnaCargoSinIvaKdxg, reservarFolioKepler, urlDeServidor, valorDeEnv, type Env, type FolioReservado } from '@megadulces/platform-core';
 
 import { armarGastoKepler, polizaCuadra, type PlanGastoKepler } from '../../shared/gasto-kepler.armador';
-import { columnaCargoKdxg, columnasKdc126, tablaPolizaDelMes } from '../../shared/kepler-contable';
+import { columnaCargoKdxg, columnasKdc126, periodoSinAbrir, tablaCentrosDe, tablaCuentasDe, tablaPolizaDelMes } from '../../shared/kepler-contable';
 import { clonarFila, insertarCompleta, insertarFila, sumarAcumuladoAcreedor, vacioDeTipo, type AcumuladoAcreedor } from '../../shared/kepler-filas';
 
 /**
@@ -228,22 +228,24 @@ export class KeplerGastoSinkAdapter implements OnModuleDestroy {
 
     // Los acumulados: cada fila exactamente una vez (si Kepler la crearía, la Suite no lo hace: se rechazó antes).
     const a = w.plan.acumulados;
+    const tablaCuentas = tablaCuentasDe(w.tablaPoliza);
+    const tablaCentros = tablaCentrosDe(w.tablaPoliza);
     const k = columnasKdc126(a.mes);
     for (const m of a.kdc126) {
       const x = await c.query(
-        `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
+        `UPDATE md.${tablaCuentas} SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
                               ${k.abono[0]} = ${k.abono[0]} + $2, ${k.abono[1]} = ${k.abono[1]} + $2
           WHERE btrim(c1) = $3`, [m.cargo, m.abono, m.cuenta]);
-      if (x.rowCount !== 1) throw new Error(`La cuenta ${m.cuenta} (kdc126) trae ${x.rowCount} filas en ${w.sucursal}: se esperaba una`);
+      if (x.rowCount !== 1) throw new Error(`La cuenta ${m.cuenta} (${tablaCuentas}) trae ${x.rowCount} filas en ${w.sucursal}: se esperaba una`);
     }
     for (const m of a.kdcn26) {
       const x = await c.query(
-        `UPDATE md.kdcn26 SET c7 = c7 + $1 WHERE btrim(c1) = $2 AND btrim(c2) = $3 AND btrim(c3) = $4 AND btrim(c4) = $5`,
+        `UPDATE md.${tablaCentros} SET c7 = c7 + $1 WHERE btrim(c1) = $2 AND btrim(c2) = $3 AND btrim(c3) = $4 AND btrim(c4) = $5`,
         [m.importe, m.concepto, m.departamento, m.proyecto, m.periodo]);
       if (x.rowCount === 0) {
-        await insertarCompleta(c, 'md.kdcn26', { c1: m.concepto, c2: m.departamento, c3: m.proyecto, c4: m.periodo, c5: '', c6: 0, c7: m.importe, c8: 0 });
+        await insertarCompleta(c, `md.${tablaCentros}`, { c1: m.concepto, c2: m.departamento, c3: m.proyecto, c4: m.periodo, c5: '', c6: 0, c7: m.importe, c8: 0 });
       } else if (x.rowCount !== 1) {
-        throw new Error(`La celda ${m.concepto}/${m.departamento}/${m.proyecto}/${m.periodo} (kdcn26) trae ${x.rowCount} filas en ${w.sucursal}`);
+        throw new Error(`La celda ${m.concepto}/${m.departamento}/${m.proyecto}/${m.periodo} (${tablaCentros}) trae ${x.rowCount} filas en ${w.sucursal}`);
       }
     }
     // `[PGP.172]` El acumulado del acreedor NACE con este cargo si el acreedor nunca tuvo movimiento aquí:
@@ -312,8 +314,9 @@ export class KeplerGastoSinkAdapter implements OnModuleDestroy {
         const hoy = await this.hechosHoy(c, e);
         if (hoy >= e.tope_dia) return { estado: 'rechazado', motivo: `Tope diario del servidor ${e.sucursal} alcanzado: ${hoy} de ${e.tope_dia} gastos hoy`, reintentable: true, porTope: true };
       }
-      const existe = (await c.query(`SELECT to_regclass($1) IS NOT NULL AS ok`, [`md.${tablaPoliza}`])).rows[0].ok;
-      if (!existe) return { estado: 'rechazado', motivo: `Kepler (${e.sucursal}) no tiene la tabla de pólizas del mes (${tablaPoliza})`, reintentable: false };
+      // [PGP.267] Apagado y no rechazado: se resuelve cuando Kepler abre el periodo o se corre el permiso, y no gasta intentos.
+      const sinAbrir = await periodoSinAbrir(c, e.sucursal, tablaPoliza, { centros: true });
+      if (sinAbrir) return { estado: 'apagado', motivo: sinAbrir };
 
       await c.query('BEGIN');
       await c.query(`SET LOCAL lock_timeout = '5s'`);
@@ -359,11 +362,11 @@ export class KeplerGastoSinkAdapter implements OnModuleDestroy {
 
       // ── Lo que Kepler CREARÍA si faltara, la Suite no lo crea: se rechaza y se captura a mano ─────────────────────
       const cuentas = [...new Set(plan.acumulados.kdc126.map((m) => m.cuenta))];
-      const hay = (await c.query(`SELECT btrim(c1) AS c1, count(*)::int AS n FROM md.kdc126 WHERE btrim(c1) = ANY($1::text[]) GROUP BY 1`, [cuentas])).rows as { c1: string; n: number }[];
+      const hay = (await c.query(`SELECT btrim(c1) AS c1, count(*)::int AS n FROM md.${tablaCuentasDe(tablaPoliza)} WHERE btrim(c1) = ANY($1::text[]) GROUP BY 1`, [cuentas])).rows as { c1: string; n: number }[];
       const faltan = cuentas.filter((x) => !hay.some((h) => h.c1 === x && h.n === 1));
       if (faltan.length) {
         await c.query('ROLLBACK');
-        return { estado: 'rechazado', motivo: `Kepler (${e.sucursal}) no tiene exactamente una fila de ${faltan.join(', ')} en kdc126: Kepler la crearía; se captura a mano`, reintentable: false };
+        return { estado: 'rechazado', motivo: `Kepler (${e.sucursal}) no tiene exactamente una fila de ${faltan.join(', ')} en ${tablaCuentasDe(tablaPoliza)}: Kepler la crearía; se captura a mano`, reintentable: false };
       }
       // `[PGP.172]` Acá se rechazaba el gasto cuando el acreedor no tenía todavía su fila de acumulado en
       // `kdxg`, con `reintentable: false` y «se captura a mano». Medido el 2026-11-27: eso era el 80.7 % de

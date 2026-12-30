@@ -4,17 +4,17 @@ import type { Knex } from 'knex';
 import { ScopeService, TenantContextService, TenantKnexService, branchName, todayMx } from '@megadulces/platform-core';
 
 import {
-  candadoDelDia, configuracionDeLaSucursal, hayTablaDeGlobales, insertarPedido, leerPedidos, moverPedido, sucursalesEncendidas,
-  ticketsEnConversion, type Quien,
+  candadosDelPeriodo, configuracionDeLaSucursal, hayTablaDeGlobales, insertarPedido, leerPedidos, moverPedido, periodicidadDelDia,
+  sucursalesEncendidas, ticketsEnConversion, type Quien,
 } from './factura-global.bitacora';
 import { parametrosFacturaGlobal, type HechosTicketFacturaGlobal } from './factura-global';
-import { motivoDeLaFecha, primerDiaTimbrable } from './factura-global-docnew.armador';
+import { motivoDelPeriodo, primerCierreDeSemanaTimbrable, primerDiaTimbrable, type PeriodoGlobal } from './factura-global-docnew.armador';
 import { encabezadoFacturaGlobal, SQL_ENCABEZADO_FACTURA_GLOBAL } from './factura-global.encabezado';
 import { ticketsDeLaGlobal } from './factura-global.escritor';
 import { FacturaGlobalKeplerAdapter } from './factura-global.kepler';
 import {
   CANAL_FACTURA_GLOBAL, cambioDesdeQueLoVio, cambioDesdeQueSePidio, camposDeLaConclusion, camposDeLaVerificacion, foliosDe, guardarConclusion, motivoParaNoDescartar,
-  nTickets, pedidoDe, pedidoDto, queLeToca, ultimoPorDia, type CamposPedidoGlobal, type FilaPedidoGlobal,
+  motivoConCualquierPeriodicidad, nTickets, pedidoDe, pedidoDto, periodoAPedir, periodoDelPedido, queLeToca, ultimoPorDia, type CamposPedidoGlobal, type FilaPedidoGlobal,
 } from './factura-global.pedido';
 import { FacturaGlobalService } from './factura-global.service';
 import { SQL_TICKETS_FACTURA_GLOBAL } from './factura-global.sql';
@@ -34,6 +34,9 @@ export interface ResultadoPasadaGlobal { pedidos: number; escritas: number; en_d
  *
  * ⛔ No confía en la pantalla (vuelve a correr la regla de `[CSU.GL.1]`) ni en lo que se guardó al pedirla (la vuelve a correr al
  * mandarla, y el escritor una tercera vez contra el Kepler vivo).
+ *
+ * `[CSU.GL.6.2]` Por periodo: un día, o la semana si la sucursal es semanal (`finance.global_invoice_periodicity`). La semana se
+ * pide con su último día, toma el candado de cada uno de sus días y se busca en Kepler por sus tickets.
  */
 @Injectable()
 export class FacturaGlobalPedidosService {
@@ -47,8 +50,8 @@ export class FacturaGlobalPedidosService {
     private readonly scope: ScopeService,
   ) {}
 
-  private async tickets(trx: Trx, sucursal: string, dia: string): Promise<ReturnType<typeof ticketsDeLaGlobal>> {
-    const r = await trx.raw(SQL_TICKETS_FACTURA_GLOBAL, parametrosFacturaGlobal([sucursal], dia, dia) as never);
+  private async tickets(trx: Trx, sucursal: string, p: PeriodoGlobal): Promise<ReturnType<typeof ticketsDeLaGlobal>> {
+    const r = await trx.raw(SQL_TICKETS_FACTURA_GLOBAL, parametrosFacturaGlobal([sucursal], p.desde, p.hasta) as never);
     return ticketsDeLaGlobal(r.rows as HechosTicketFacturaGlobal[]);
   }
 
@@ -56,9 +59,10 @@ export class FacturaGlobalPedidosService {
     return encabezadoFacturaGlobal(sucursal, (await trx.raw(SQL_ENCABEZADO_FACTURA_GLOBAL, [sucursal])).rows);
   }
 
-  private async enConversion(trx: Trx, tenantId: string, sucursal: string, dia: string): Promise<string | null> {
-    const n = await ticketsEnConversion(trx, tenantId, sucursal, dia);
-    return n ? `${nTickets(n)} de ese día ${n === 1 ? 'está' : 'están'} en la cola para convertirse en factura no fiscal: espera a que termine` : null;
+  private async enConversion(trx: Trx, tenantId: string, sucursal: string, p: PeriodoGlobal): Promise<string | null> {
+    const n = await ticketsEnConversion(trx, tenantId, sucursal, p.desde, p.hasta);
+    const de = p.periodicidad === 'semanal' ? 'de esa semana' : 'de ese día';
+    return n ? `${nTickets(n)} ${de} ${n === 1 ? 'está' : 'están'} en la cola para convertirse en factura no fiscal: espera a que termine` : null;
   }
 
   // ── la persona ─────────────────────────────────────────────────────────────────────────
@@ -71,7 +75,7 @@ export class FacturaGlobalPedidosService {
     const { from, to } = this.global.periodo(q);
     const tenantId = this.tenantCtx.requireTenantId();
     const hoy = todayMx();
-    const r: PedidosFacturaGlobalDto = { sucursales: [], desde: primerDiaTimbrable(hoy), pedidos: [] };
+    const r: PedidosFacturaGlobalDto = { sucursales: [], desde: primerDiaTimbrable(hoy), desde_semana: primerCierreDeSemanaTimbrable(hoy), pedidos: [] };
     const visibles = await this.global.sucursalesVisibles();
     const alcance = await this.scope.current('finanzas');
     return this.tk.run(tenantId, async (trx) => {
@@ -80,7 +84,8 @@ export class FacturaGlobalPedidosService {
         const c = await configuracionDeLaSucursal(trx, tenantId, s, hoy, []);
         r.sucursales.push({ codigo: s, puede: this.scope.canWrite(alcance, 'warehouse', s), tope_lleno: c.tope_lleno });
       }
-      r.pedidos = ultimoPorDia(await leerPedidos(trx, tenantId, { sucursales: visibles, desde: from, hasta: to, sinTickets: true })).map(pedidoDto);
+      // `[CSU.GL.6.3]` Los que tocan algún día del rango: el de una semana que empezó antes, o que cierra después, también.
+      r.pedidos = ultimoPorDia(await leerPedidos(trx, tenantId, { sucursales: visibles, traslapa: { desde: from, hasta: to }, sinTickets: true })).map(pedidoDto);
       return r;
     });
   }
@@ -94,28 +99,34 @@ export class FacturaGlobalPedidosService {
       throw new BadRequestException('Falta cuántos tickets y cuánto suman, como se ven en la pantalla.');
     }
     const hoy = todayMx();
-    const porFecha = motivoDeLaFecha(fecha, hoy);
-    if (porFecha) return { ok: false, motivo: `No se puede timbrar: ${porFecha}` };
+    const imposible = motivoConCualquierPeriodicidad(fecha, hoy);
+    if (imposible) return { ok: false, motivo: `No se puede timbrar: ${imposible}` };
     const tenantId = this.tenantCtx.requireTenantId();
-    const cancelada = await this.laCancelaronEnKepler(tenantId, sucursal, fecha);
-    if (typeof cancelada === 'string') return { ok: false, motivo: cancelada };
+    // `[CSU.GL.6.2]` La periodicidad de la sucursal en esa semana decide qué se pide: el día, o la semana que cierra ese día.
+    const aPedir = periodoAPedir(fecha, await this.tk.run(tenantId, (trx) => periodicidadDelDia(trx, tenantId, sucursal, fecha)), sucursal);
+    if (!aPedir.ok) return { ok: false, motivo: `No se puede timbrar: ${aPedir.motivo}` };
+    const periodo = aPedir.periodo;
+    const porFecha = motivoDelPeriodo(periodo, hoy);
+    if (porFecha) return { ok: false, motivo: `No se puede timbrar: ${porFecha}` };
+    const ocupado = await this.loQueOcupaElPeriodo(tenantId, sucursal, periodo);
+    if (typeof ocupado === 'string') return { ok: false, motivo: ocupado };
     return this.tk.run(tenantId, async (trx): Promise<PedirFacturaGlobalDto> => {
-      await candadoDelDia(trx, tenantId, sucursal, fecha);
-      if (cancelada) await moverPedido(trx, tenantId, cancelada, { status: 'de_baja', note: `Kepler ya no tiene la global ${cancelada.kepler_folio}: la cancelaron` }, SUITE);
+      await candadosDelPeriodo(trx, tenantId, sucursal, periodo);
+      for (const c of ocupado) await moverPedido(trx, tenantId, c, { status: 'de_baja', note: `Kepler ya no tiene la global ${c.kepler_folio}: la cancelaron` }, SUITE);
       const conf = await configuracionDeLaSucursal(trx, tenantId, sucursal, hoy, this.kepler.motivos(sucursal));
       if (!conf.encendida) {
         if (conf.detalle) this.logger.warn(`[CSU.GL] ${branchName(sucursal)} ${fecha}: ${conf.detalle}`);
         return { ok: false, motivo: conf.motivos.join(' · ') };
       }
-      const convirtiendo = await this.enConversion(trx, tenantId, sucursal, fecha);
+      const convirtiendo = await this.enConversion(trx, tenantId, sucursal, periodo);
       if (convirtiendo) return { ok: false, motivo: convirtiendo };
-      const hay = await this.tickets(trx, sucursal, fecha);
+      const hay = await this.tickets(trx, sucursal, periodo);
       if (!hay.ok) return hay;
       const p = pedidoDe(hay.tickets);
       const cambio = cambioDesdeQueLoVio(vio, p);
       if (cambio) return { ok: false, motivo: cambio };
-      const id = await insertarPedido(trx, tenantId, { sucursal, dia: fecha, ...p }, quien);
-      if (!id) return { ok: false, motivo: 'Alguien más acaba de pedir la global de ese día' };
+      const id = await insertarPedido(trx, tenantId, { sucursal, periodo, ...p }, quien);
+      if (!id) return { ok: false, motivo: `Alguien más acaba de pedir la global de ${periodo.periodicidad === 'semanal' ? 'esa semana' : 'ese día'}` };
       // Dentro de la transacción: Postgres entrega el aviso sólo si esto se guarda.
       await trx.raw('select pg_notify(?, ?)', [CANAL_FACTURA_GLOBAL, JSON.stringify({ sucursal, fecha })]);
       return { ok: true, id, tickets: p.tickets, total: p.amount };
@@ -123,24 +134,32 @@ export class FacturaGlobalPedidosService {
   }
 
   /**
-   * El pedido que ya ocupa el día. Uno en curso frena con su porqué. Uno `escrito` sólo deja de ocuparlo si Kepler contesta que
-   * ya no tiene ninguna global de ese día (la cancelaron allá). `null` = el día está libre.
+   * Los pedidos que ya ocupan algún día del periodo. Uno en curso frena con su porqué. Uno `escrito` sólo deja de ocuparlo si
+   * Kepler ya no tiene SU global, por el folio que guardó (la cancelaron allá); si el periodo tiene otra, tampoco se pide.
+   * Devuelve los cancelados en Kepler, que pasan a `de_baja` al pedir; vacío = el periodo está libre.
    */
-  private async laCancelaronEnKepler(tenantId: string, sucursal: string, dia: string): Promise<FilaPedidoGlobal | string | null> {
-    const [vivo] = await this.tk.run(tenantId, (trx) => leerPedidos(trx, tenantId, {
-      sucursales: [sucursal], desde: dia, hasta: dia, estados: ['pendiente', 'escribiendo', 'en_duda', 'escrito'],
+  private async loQueOcupaElPeriodo(tenantId: string, sucursal: string, periodo: PeriodoGlobal): Promise<FilaPedidoGlobal[] | string> {
+    const vivos = await this.tk.run(tenantId, (trx) => leerPedidos(trx, tenantId, {
+      sucursales: [sucursal], traslapa: periodo, estados: ['pendiente', 'escribiendo', 'en_duda', 'escrito'], sinTickets: true,
     }));
-    if (!vivo) return null;
-    if (vivo.status === 'en_duda') return `No se sabe si la global que pidió ${vivo.requested_by_name ?? 'alguien'} quedó en Kepler: hay que buscarla antes de pedir otra`;
-    if (vivo.status !== 'escrito') return `${vivo.requested_by_name ?? 'Alguien'} ya la pidió y está en proceso`;
-    const enKepler = await this.kepler.globales(sucursal, dia);
-    if (!enKepler) return `Ya se hizo con el folio ${vivo.kepler_folio}, y Kepler no contesta para saber si la cancelaron`;
-    return enKepler.length ? `Ya está hecha en Kepler con el folio ${enKepler.map((g) => g.folio).join(', ')}` : vivo;
+    const cancelados: FilaPedidoGlobal[] = [];
+    for (const vivo of vivos) {
+      if (vivo.status === 'en_duda') return `No se sabe si la global que pidió ${vivo.requested_by_name ?? 'alguien'} quedó en Kepler: hay que buscarla antes de pedir otra`;
+      if (vivo.status !== 'escrito') return `${vivo.requested_by_name ?? 'Alguien'} ya la pidió y está en proceso`;
+      const suyo = periodoDelPedido(vivo);
+      const enKepler = await this.kepler.globales(sucursal, suyo.hasta, suyo.desde);
+      if (!enKepler) return `Ya se hizo con el folio ${vivo.kepler_folio}, y Kepler no contesta para saber si la cancelaron`;
+      if (enKepler.some((g) => g.folio === vivo.kepler_folio)) return `Ya está hecha en Kepler con el folio ${vivo.kepler_folio}`;
+      if (enKepler.length) return `Kepler ya no tiene la global ${vivo.kepler_folio}, pero tiene la ${foliosDe(enKepler)}: no se pide otra`;
+      cancelados.push(vivo);
+    }
+    return cancelados;
   }
 
+  /** Con sus tickets: buscarla en Kepler y decidir si se descarta se hace por ellos (`[CSU.GL.6.2]`). */
   private async pedidoPermitido(tenantId: string, id: string): Promise<FilaPedidoGlobal> {
     if (!UUID.test(String(id ?? ''))) throw new BadRequestException('Ese pedido no existe.');
-    const [f] = await this.tk.run(tenantId, (trx) => leerPedidos(trx, tenantId, { id, sinTickets: true }));
+    const [f] = await this.tk.run(tenantId, (trx) => leerPedidos(trx, tenantId, { id }));
     if (!f) throw new BadRequestException('Ese pedido no existe.');
     if (!(await this.global.sucursalesVisibles()).includes(f.sucursal)) throw new ForbiddenException('Esa sucursal no está en tu alcance.');
     await this.scope.assertCanWrite('warehouse', f.sucursal, 'finanzas');
@@ -152,7 +171,7 @@ export class FacturaGlobalPedidosService {
     const tenantId = this.tenantCtx.requireTenantId();
     const f = await this.pedidoPermitido(tenantId, id);
     if (f.status !== 'en_duda') return { encontrada: f.status === 'escrito', descartable: false, motivo: 'Ya no está por confirmar: actualiza la pantalla' };
-    const enKepler = await this.kepler.globales(f.sucursal, f.sale_date);
+    const enKepler = await this.globalesDe(f);
     const ahora = new Date().toISOString();
     const es = enKepler && camposDeLaVerificacion(f, enKepler, ahora);
     if (es) {
@@ -164,13 +183,19 @@ export class FacturaGlobalPedidosService {
     return { encontrada: false, descartable: true, motivo: enKepler?.length ? `Kepler tiene la global ${foliosDe(enKepler)} de ese día, con otros tickets: no es ésta` : 'Kepler no tiene ninguna global de ese día' };
   }
 
+  /** Lo que Kepler tiene del periodo de un pedido y lo que tomó alguno de sus tickets. `null` = no contesta. */
+  private globalesDe(f: FilaPedidoGlobal): ReturnType<FacturaGlobalKeplerAdapter['globales']> {
+    const p = periodoDelPedido(f);
+    return this.kepler.globales(f.sucursal, p.hasta, p.desde, f.request);
+  }
+
   /** Una persona cierra un pedido que no se ha mandado, o uno en duda que Kepler dice no tener. Con su porqué. */
   async descartar(id: string, motivo: string | undefined, quien: Quien): Promise<DescartarPedidoFacturaGlobalDto> {
     const porque = String(motivo ?? '').trim();
     if (porque.length < 5) throw new BadRequestException('Escribe por qué se descarta.');
     const tenantId = this.tenantCtx.requireTenantId();
     const f = await this.pedidoPermitido(tenantId, id);
-    const enKepler = f.status === 'en_duda' ? await this.kepler.globales(f.sucursal, f.sale_date) : null;
+    const enKepler = f.status === 'en_duda' ? await this.globalesDe(f) : null;
     const no = motivoParaNoDescartar(f, enKepler, new Date().toISOString());
     if (no) return { ok: false, motivo: no };
     const note = `${porque.slice(0, 400)}${enKepler?.length ? ` (Kepler tenía la global ${foliosDe(enKepler)}, con otros tickets)` : ''}`;
@@ -210,7 +235,7 @@ export class FacturaGlobalPedidosService {
         return (await mover(f, c)) ? c : null;
       }
       case 'verificar': {
-        const enKepler = await this.kepler.globales(f.sucursal, f.sale_date);
+        const enKepler = await this.globalesDe(f);
         const c = enKepler && camposDeLaVerificacion(f, enKepler, ahora());
         return c && (await mover(f, c)) ? c : null;
       }
@@ -227,15 +252,16 @@ export class FacturaGlobalPedidosService {
 
   private async mandar(tenantId: string, f: FilaPedidoGlobal, ahora: () => string): Promise<CamposPedidoGlobal> {
     const hoy = todayMx();
+    const periodo = periodoDelPedido(f);
     const noSeMando = (motivo: string, detalle?: string): CamposPedidoGlobal => camposDeLaConclusion({ estado: 'sin_enviar', motivo, detalle }, ahora());
     let listo;
     try {
       listo = await this.tk.run(tenantId, async (trx) => {
         const conf = await configuracionDeLaSucursal(trx, tenantId, f.sucursal, hoy, this.kepler.motivos(f.sucursal), f.id);
         if (!conf.encendida) return { ok: false as const, motivo: conf.motivos.join(' · '), detalle: conf.detalle };
-        const convirtiendo = await this.enConversion(trx, tenantId, f.sucursal, f.sale_date);
+        const convirtiendo = await this.enConversion(trx, tenantId, f.sucursal, periodo);
         if (convirtiendo) return { ok: false as const, motivo: convirtiendo };
-        const hay = await this.tickets(trx, f.sucursal, f.sale_date);
+        const hay = await this.tickets(trx, f.sucursal, periodo);
         if (!hay.ok) return hay;
         const cambio = cambioDesdeQueSePidio(f.request, hay.tickets);
         if (cambio) return { ok: false as const, motivo: cambio };
@@ -247,7 +273,8 @@ export class FacturaGlobalPedidosService {
       return noSeMando('falló al preparar el día', (e as Error)?.message);
     }
     if (!listo.ok) return noSeMando(listo.motivo, 'detalle' in listo ? listo.detalle : undefined);
-    const p = { sucursal: f.sucursal, dia: f.sale_date, tickets: listo.tickets, fuera: listo.fuera };
+    // `[CSU.GL.6.2]` La semana lleva su primer día; la diaria va como siempre.
+    const p = { sucursal: f.sucursal, dia: f.sale_date, ...(periodo.periodicidad === 'semanal' ? { semanaDesde: periodo.desde } : {}), tickets: listo.tickets, fuera: listo.fuera };
     return camposDeLaConclusion(await this.kepler.pedir(p, listo.encabezado, hoy), ahora());
   }
 }

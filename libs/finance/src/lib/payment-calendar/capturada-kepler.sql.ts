@@ -48,10 +48,12 @@ export function sqlDebeKeplerDeCapturada(o = 'o'): string {
  * todavía debe** menos lo reservado (lo pendiente de la Suite aún no está en Kepler). Sin medida de Kepler, lo de antes.
  * `least` y no una resta: lo que la Suite pagó y ya escribió está en los dos lados, y restarlo dos veces escondería
  * deuda viva.
+ * `caja` (`[PGP.266]`): expresión con lo que Caja General ya pagó y Kepler no tiene; baja de los dos lados.
  */
-export function sqlDisponibleDeCapturada(o = 'o', kd = 'kd'): string {
-  const propio = `(${o}.original_amount - ${o}.reserved_amount - ${o}.paid_amount)`;
-  return `CASE WHEN ${kd}.debe IS NULL THEN ${propio} ELSE least(${propio}, greatest(${kd}.debe - ${o}.reserved_amount, 0)) END`;
+export function sqlDisponibleDeCapturada(o = 'o', kd = 'kd', caja?: string): string {
+  const menosCaja = caja ? ` - ${caja}` : '';
+  const propio = `(${o}.original_amount - ${o}.reserved_amount - ${o}.paid_amount${menosCaja})`;
+  return `CASE WHEN ${kd}.debe IS NULL THEN ${propio} ELSE least(${propio}, greatest(${kd}.debe - ${o}.reserved_amount${menosCaja}, 0)) END`;
 }
 
 /** Pesos por debajo de los cuales Kepler ya no debe la factura (la misma que usa la vista: `pendiente > 0.005`). */

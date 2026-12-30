@@ -116,6 +116,15 @@ export interface FollowUpRectification {
   batch_deleted?: boolean;
 }
 
+export interface FollowUpRecountAgain {
+  /** La tarea nueva, la que hay que contar. */
+  task_id: string;
+  status: string;
+  replaced_task_id: string;
+  /** Ya se había pedido: no se repitió nada. */
+  repeated: boolean;
+}
+
 export interface FollowUpRemoval {
   task_id: string;
   status: 'cancelada';
@@ -229,6 +238,10 @@ export class SeguimientoApi {
   /** `[ICR.SEG.27]` Sacar de la lista un producto sin ficha de Kepler, con su motivo: la sucursal no lo puede contar. */
   sacarDeLaLista(countId: string, taskId: string, reason: string): Observable<FollowUpRemoval> {
     return this.http.post<FollowUpRemoval>(`${this.base}/${countId}/tasks/${taskId}/removal`, { reason });
+  }
+  /** `[ICR.SEG.28]` Volver a contar un producto ya contado, con su motivo: lo cuenta otra persona. */
+  volverAContar(countId: string, taskId: string, reason: string): Observable<FollowUpRecountAgain> {
+    return this.http.post<FollowUpRecountAgain>(`${this.base}/${countId}/tasks/${taskId}/recount-again`, { reason });
   }
   misTareas(): Observable<MyFollowUpTask[]> {
     return this.http.get<MyFollowUpTask[]>(`${this.tareas}/mine`);

@@ -10,7 +10,7 @@ import type { AllocationRowLite, DayOrderRank, PrepararEnPartesDto } from './pay
 import type { CfdiDelRenglon } from '@megadulces/contracts/finance/cfdi-factura';
 import { PaymentCalendarDocumentService } from './payment-calendar-document.service';
 // `[PGP.257]` Sólo tipos: el cuerpo es un tipo de contrato (con `import type` no hay metadato que Nest resuelva).
-import type { CorteEvidenciaHttp, CorteLiberacionRow, LiberarCorteBody } from '@megadulces/contracts';
+import type { CorteEvidenciaHttp, CorteLiberacionRow, LiberarCorteBody, PagadaEnCajaRow } from '@megadulces/contracts';
 import type { AnticipoDeudaRow, AnticipoRow, CoberturaDelProgramaHttp, VencidosConMotivo, CorteSueltaRow, GuiaFueraDePrograma, PagosAtrasadosDia, PayableEvidenceFile, PayableEvidenceRow, PaymentCalendarBandeja, PaymentCalendarEnsayoKepler, PaymentCalendarEscrituraKepler, PaymentCalendarAjusteAlSaldo, PaymentCalendarItemDiscountResult, PaymentCalendarNoEraEstaSalida, PaymentCalendarPartido, PaymentCalendarRebote, PaymentCalendarReprogramado, PaymentCalendarSuficiencia, PaymentCalendarWeek, PaymentOriginAccount, PayableEvidenceQuery, SupplierCreditRow, SupplierPaymentHabit, SupplierUnappliedCreditRow } from '@megadulces/contracts';
 
 interface AuthedRequest { user?: { username?: string; full_name?: string } }
@@ -58,6 +58,14 @@ export class PaymentCalendarController {
   @ApiOperation({ summary: '[PGP.257] La evidencia de una factura «por confirmar»: copias y pagos de Oficinas del mismo acreedor por su importe o lo pendiente (±$1), lo aplicado (y si su documento se canceló en Kepler) y si ya se liberó.' })
   corteEvidencia(@Query('entity_ref') entityRef: string): Promise<CorteEvidenciaHttp> {
     return this.svc.corteEvidencia(entityRef);
+  }
+
+  /** `[PGP.266]` Lo que Caja General ya pagó en efectivo y Kepler todavía debe: no se vuelve a pagar. */
+  @Get('pagadas-en-caja')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_VER)
+  @ApiOperation({ summary: '[PGP.266] Las facturas con un egreso vivo en el libro de Caja General (gasto X-A-10 u orden de entrada X-A-20) que Kepler todavía debe, con el folio y el día del egreso, lo pagado que Kepler no tiene y lo pendiente. El Calendario resta lo pagado de lo disponible y no deja programarlo, prepararlo ni autorizarlo. Se libera al cancelar el egreso o cuando Kepler registra su pago de la cuenta 0011.' })
+  listPagadasEnCaja(): Promise<PagadaEnCajaRow[]> {
+    return this.svc.listPagadasEnCaja();
   }
 
   /** `[PGP.257]` Las liberaciones vivas: la factura liberada y las copias de Oficinas que quedaron bloqueadas. */

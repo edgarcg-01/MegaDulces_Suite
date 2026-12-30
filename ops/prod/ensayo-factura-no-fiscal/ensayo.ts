@@ -31,7 +31,7 @@ async function permisosQueFaltan(c: PoolClient, tablaPoliza: string): Promise<st
         ('UPDATE de md.kdm1.c42', has_column_privilege(current_user, 'md.kdm1', 'c42', 'UPDATE')),
         ('UPDATE de md.kdm1.c43', has_column_privilege(current_user, 'md.kdm1', 'c43', 'UPDATE')),
         ('UPDATE de md.kdm2.c24', has_column_privilege(current_user, 'md.kdm2', 'c24', 'UPDATE')),
-        ('UPDATE en md.kdc126', has_table_privilege(current_user, 'md.kdc126', 'UPDATE')),
+        ('UPDATE en md.kdc1' || substr($1, 5, 2), has_table_privilege(current_user, 'md.kdc1' || substr($1, 5, 2), 'UPDATE')),
         ('INSERT en md.' || $1, has_table_privilege(current_user, 'md.' || $1, 'INSERT')),
         ('SELECT en md.' || $1, has_table_privilege(current_user, 'md.' || $1, 'SELECT'))
       ) x(que, ok) WHERE x.ok IS NOT TRUE`, [tablaPoliza])).rows as Array<{ que: string }>;

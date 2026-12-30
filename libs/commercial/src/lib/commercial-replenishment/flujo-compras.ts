@@ -9,7 +9,7 @@
  *   - 22 de 66 OC juntan 2–4 requisiciones: el surtido en dinero cuenta cada OC una vez.
  */
 import type {
-  FlujoConfianza, FlujoEtapa, FlujoNegadoDto, FlujoRequisicionDto, FlujoResumenDto,
+  FlujoConfianza, FlujoEntradaDeOtroDto, FlujoEtapa, FlujoNegadoDto, FlujoRequisicionDto, FlujoResumenDto,
 } from '@megadulces/contracts';
 import { FLUJO_ETAPAS } from '@megadulces/contracts';
 
@@ -75,6 +75,40 @@ export function etapaRequisicion(p: {
   if (p.sinFuente) return 'sin_fuente';
   if (p.conOc) return p.conEntrada ? 'con_entrada' : 'en_oc';
   return p.diasDesde <= VENTANA_OC_DIAS ? 'esperando' : 'sin_oc';
+}
+
+/** Una entrada de Kepler que cita la orden, con sus productos. */
+export interface EntradaCitada {
+  folio: string; fecha: string | null; monto: number;
+  proveedor_code: string | null; proveedor_nombre: string | null;
+  skus: ReadonlySet<string>;
+}
+
+/**
+ * `[PQ.203]` Las entradas de la orden que llegaron a nombre de OTRO proveedor (§23.6, escenario 14).
+ *
+ * Que Kepler cite el folio no basta: a veces liga una entrada ajena con el mismo folio (`clasificarRecepciones`). Se
+ * avisa sólo si al menos la mitad de sus productos vienen en la orden. Sin proveedor capturado o con fecha anterior a la
+ * orden no se puede afirmar, y no se avisa.
+ */
+export function entradasDeOtro(
+  ocProveedor: string | null, ocFecha: string | null, skusOc: ReadonlySet<string>, entradas: readonly EntradaCitada[],
+): FlujoEntradaDeOtroDto | null {
+  const cod = (v: string | null) => String(v ?? '').trim().toUpperCase();
+  const pedido = cod(ocProveedor);
+  const suyas = entradas.filter((e) => {
+    if (!pedido || !cod(e.proveedor_code) || cod(e.proveedor_code) === pedido) return false;
+    if (ocFecha && e.fecha && e.fecha.slice(0, 10) < ocFecha.slice(0, 10)) return false;
+    const comunes = [...e.skus].filter((s) => skusOc.has(s)).length;
+    return comunes > 0 && (comunes / e.skus.size) * 100 >= COINCIDENCIA_MEDIA;
+  });
+  if (!suyas.length) return null;
+  const fechas = suyas.map((e) => e.fecha).filter((f): f is string => !!f).sort();
+  return {
+    proveedores: [...new Set(suyas.map((e) => e.proveedor_nombre?.trim() || cod(e.proveedor_code)))],
+    n: suyas.length, primera_fecha: fechas[0] ?? null,
+    monto: Math.round(suyas.reduce((s, e) => s + e.monto, 0) * 100) / 100,
+  };
 }
 
 /** Surtido OC→entrada en dinero, entero 0–N. `null` si la OC no trae monto (no se divide por cero). */
@@ -184,5 +218,7 @@ export interface FlujoOcSkuRow { sucursal: string; folio: string; sku: string | 
 
 export interface FlujoEntradaRow {
   sucursal: string; oc_folio: string; folio: string; fecha: string | null;
-  monto: number | string | null; proveedor_code: string | null;
+  monto: number | string | null; proveedor_code: string | null; proveedor_nombre: string | null;
 }
+
+export interface FlujoEntradaSkuRow { sucursal: string; folio: string; sku: string | null; }

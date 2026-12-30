@@ -63,6 +63,18 @@ describe('planearVuelta', () => {
     ]);
   });
 
+  it('⛔ [PGP.266] NO asienta solo un pago que toca un egreso ya capturado: lo decide una persona', () => {
+    const plan = planearVuelta([
+      fila({ origen_ref: 'dudoso', confirmable: true, monto: 995, ya_en_libro: { como: 'documento_pagado' } }),
+      fila({ origen_ref: 'normal', confirmable: true, monto: 90, ya_en_libro: null }),
+    ], { piso: PISO, hoy: HOY });
+
+    expect(plan.aplicar).toEqual(['normal']);
+    expect(plan.excluidos).toEqual([
+      { origen_ref: 'dudoso', motivo: 'sin_resolver', detalle: 'egreso_por_confirmar', monto: 995 },
+    ]);
+  });
+
   it('⛔ NUNCA aplica un documento fechado después de hoy, aunque el resolvedor lo dé por bueno', () => {
     // El caso real: 7 documentos que Kepler fechó en diciembre. Con la cuenta ya resuelta, el
     // único freno que queda es éste — y `[CG.24]` demostró que un aviso que no frena es

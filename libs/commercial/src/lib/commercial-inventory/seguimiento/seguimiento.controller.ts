@@ -12,17 +12,19 @@ import {
   type FollowUpInbox,
   type FollowUpItem,
   type FollowUpList,
+  type FollowUpRecountAgain,
   type FollowUpRectification,
   type FollowUpRemoval,
   type MyFollowUpRoute,
   type MyFollowUpTask,
+  type RecountAgainDto,
   type RemoveFollowUpTaskDto,
 } from './seguimiento.service';
 import type { Designacion, Siembra } from './seguimiento.db';
 
 /**
  * `[ICR.SEG.3]` La puerta de Prevención al seguimiento después del inventario (C2).
- * Ver = `COMMERCIAL_PREVENTION_VER` · sembrar, designar, rectificar (`[ICR.SEG.5]`) y sacar de la lista = `COMMERCIAL_PREVENTION_GESTIONAR`
+ * Ver = `COMMERCIAL_PREVENTION_VER` · sembrar, designar, rectificar (`[ICR.SEG.5]`), sacar de la lista y volver a contar = `COMMERCIAL_PREVENTION_GESTIONAR`
  * (DS5: las 2 auxiliares de Prevención). Prevención no cuenta: la captura es de la sucursal (`FollowUpTasksController`).
  */
 @ApiTags('commercial-inventory')
@@ -93,6 +95,13 @@ export class SeguimientoController {
   @ApiOperation({ summary: 'Sacar de la lista, con su motivo, un producto sin ficha de Kepler: la sucursal no lo puede contar — ICR.SEG.27' })
   remove(@Param('countId') countId: string, @Param('taskId') taskId: string, @Body() dto: RemoveFollowUpTaskDto): Promise<FollowUpRemoval> {
     return this.service.sacarDeLaLista(countId, taskId, dto ?? {});
+  }
+
+  @Post(':countId/tasks/:taskId/recount-again')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_GESTIONAR)
+  @ApiOperation({ summary: 'Volver a contar, con su motivo, un producto ya contado: lo cuenta otra persona — ICR.SEG.28' })
+  recountAgain(@Param('countId') countId: string, @Param('taskId') taskId: string, @Body() dto: RecountAgainDto): Promise<FollowUpRecountAgain> {
+    return this.service.volverAContar(countId, taskId, dto ?? {});
   }
 }
 

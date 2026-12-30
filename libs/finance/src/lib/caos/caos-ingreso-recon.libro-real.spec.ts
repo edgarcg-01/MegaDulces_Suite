@@ -2,6 +2,7 @@ import knexFactory, { Knex } from 'knex';
 import { ConflictException } from '@nestjs/common';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CaosIngresoReconService, conciliadorEncendido } from './caos-ingreso-recon.service';
+import { montarBandejaDePrueba } from '../caja/bandeja-de-prueba';
 
 /**
  * `[LE.0.0]` La contención del reparto automático de depósitos (`CG.58`), contra una base REAL.
@@ -62,6 +63,7 @@ describe.skipIf(!URL)('[LE.0.0] encendido, el reparto deja fuera lo que el libro
   let knex: Knex;
   let tk: TenantKnexService;
   let svc: CaosIngresoReconService;
+  let retirarBandeja: (() => Promise<void>) | undefined;
   let n = 0;
 
   beforeAll(async () => {
@@ -69,8 +71,10 @@ describe.skipIf(!URL)('[LE.0.0] encendido, el reparto deja fuera lo que el libro
     const ctx = { requireTenantId: () => T } as unknown as TenantContextService;
     tk = new TenantKnexService(knex, ctx);
     svc = new CaosIngresoReconService(tk, ctx);
+    // `conciliar()` lee los cobros pendientes de la bandeja, que esta base no trae: vacía basta.
+    retirarBandeja = await montarBandejaDePrueba(URL as string);
   });
-  afterAll(async () => { await knex?.destroy(); });
+  afterAll(async () => { await knex?.destroy(); await retirarBandeja?.(); });
 
   const deposito = (total: number) => tk.run(async (trx) => {
     const external_id = 7_000_000 + (n += 1);

@@ -229,6 +229,30 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
     }
   }
 
+  /**
+   * `[MCP.90]` Para los renglones que llegaron sin unidad (sólo lectura): la unidad base de cada producto en su ficha de Kepler
+   * (`kdii.c11`), la MISMA que toma `fichaDeKepler` cuando el pedido no trae presentación. En mayúsculas. Lanza si Kepler no
+   * contesta: quien llama decide.
+   */
+  async unidadesBase(sucursal: string, skus: readonly string[]): Promise<Map<string, string>> {
+    const srv = urlDeServidor(sucursal, this.env);
+    if (!srv.ok) throw new Error(srv.motivo);
+    const c = await this.poolDe(srv.valor).connect();
+    try {
+      return await this.leerUnidadesBase(c, skus);
+    } finally {
+      c.release();
+    }
+  }
+
+  /** La consulta de `unidadesBase`. `protected` para la prueba. */
+  protected async leerUnidadesBase(c: PoolClient, skus: readonly string[]): Promise<Map<string, string>> {
+    const r = await c.query(
+      `SELECT btrim(c1) AS sku, upper(btrim(coalesce(c11, ''))) AS base FROM md.kdii WHERE btrim(c1) = ANY($1::text[])`,
+      [[...new Set(skus)]]);
+    return new Map((r.rows as { sku: string; base: string }[]).map((f) => [f.sku, f.base]));
+  }
+
   /** La consulta de `productosSinCosto`. Un producto sin saldo no sale aquí: ése lo nombra `escribir`. `protected` para la prueba. */
   protected async sinCosto(c: PoolClient, sucursal: string, skus: readonly string[]): Promise<{ sku: string; motivo: string }[]> {
     const r = await c.query(
@@ -486,7 +510,7 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
       const prep = await prepararFacturaNoFiscal(c, {
         sucursal: e.sucursal, caja: e.caja, ticket: fT.valor.folio, plan: pf.plan, fuente: { en: 'temporal', cabecera: '_th', renglones: '_tl' },
       });
-      if (!prep.ok) return await this.deshacer(c, rechazo(prep.motivo));
+      if (!prep.ok) return await this.deshacer(c, prep.apagado ? { estado: 'apagado', motivo: prep.motivo } : rechazo(prep.motivo));
 
       guardando = true;
       await this.confirmar(c, {

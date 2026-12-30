@@ -335,6 +335,8 @@ export * from './finance/cierre-kepler.contract';
 export * from './finance/autorizacion-pedido.contract';
 export * from './finance/autorizacion-por-evento.contract';
 export * from './finance/aviso-autorizacion-automatica.contract';
+// [CAU.8.10] La autorización vigente: lo que pasaría solo por quedar dentro de lo ya aprobado (R1, en sombra).
+export * from './finance/autorizacion-vigente.contract';
 export * from './finance/pedidos-pasaron-solos.contract';
 export * from './finance/limites-sin-capturar.contract';
 // [PGP.97] Lo que salió del banco a un proveedor, contra Kepler y contra el programa de pagos.
@@ -342,6 +344,8 @@ export * from './finance/salida-proveedor.contract';
 // `[PGP.113]` La factura de sucursal anterior al corte que Oficinas nunca registró se puede programar.
 export * from './finance/corte-suelta.contract';
 export * from './finance/corte-liberacion.contract';
+// `[PGP.266]` La factura que Caja General ya pagó en efectivo y Kepler todavía debe: no se paga otra vez.
+export * from './finance/pagada-en-caja.contract';
 // `[PGP.117]` A la semana, el pago que nadie pagó se libera del Calendario y queda en la bitácora.
 export * from './finance/pago-vencido.contract';
 // `[PGP.165]` El importe con letra del cheque (y del anexo de venta): centavos enteros, «un» delante de mil/millón/peso.
@@ -454,6 +458,8 @@ export * from './http/presale-returns.contract';
 export * from './http/comisiones-solicitudes.contract';
 // `[RD.C2.8]` Comisiones pide y firma sus solicitudes de gasto por la puerta de Finanzas.
 export * from './ports/commission-expense-request.port';
+// `[PQ.203]` «Se le compra a»: el proveedor que de verdad entrega, cuando no es la línea del producto.
+export * from './http/buy-from.contract';
 // `[PAM.1.7]` R1.3 Lo que contesta la API del plan anual del proveedor con Mercadotecnia.
 export * from './http/supplier-plans.contract';
 // `[SAL]` El tope del rango de «Salidas»: una sola cifra para el servidor y la pantalla.

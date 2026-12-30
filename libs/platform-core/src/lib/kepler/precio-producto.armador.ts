@@ -37,6 +37,7 @@
  */
 
 import { nombreDeUnidad } from '@megadulces/contracts';
+import { mismo, n } from './precio-kepler.interno';
 
 export type TablaDePrecioKepler = 'kdii' | 'kdpv_prov_prod' | 'kdpv_prod_util' | 'kdpv_bitacora_precios';
 type Tres<T> = [T, T, T];
@@ -67,6 +68,8 @@ export interface RenglonLista {
 export interface TramoKepler {
   unidad: string; // c2
   nivel: string; // c3
+  desde?: string | null; // c4
+  hasta?: string | null; // c5
   markup: string | null; // c6
   precio: string | null; // c7
 }
@@ -133,10 +136,6 @@ export function comoKepler(x: number, escala: number): string {
   return redondearDecimal(x.toFixed(6), escala);
 }
 
-const n = (v: string | null | undefined): number => (v == null || String(v).trim() === '' ? NaN : Number(v));
-const mismo = (a: string | null, b: string | null): boolean =>
-  a != null && b != null && String(a).trim() !== '' && String(b).trim() !== '' && Number(a) === Number(b);
-
 /** Lo que multiplica al precio por los impuestos incluidos (negativos), en el orden de Kepler: IEPS y luego IVA. */
 function conImpuestos(x: number, iva: string | null, ieps: string | null): number {
   let v = x;
@@ -189,7 +188,7 @@ export function despejarMarkup(precio: string, costo: string, iva: string | null
 // ── Lo que se revisa antes de armar ───────────────────────────────────────────────────────────
 
 /** Peldaños que existen: con unidad y, fuera del base, con factor. Si uno tiene unidad sin factor o al revés, la escalera está corrida. */
-function peldanos(f: FichaKepler): { activos: boolean[]; corrida: boolean } {
+export function peldanos(f: FichaKepler): { activos: boolean[]; corrida: boolean } {
   const activos = [true, false, false];
   let corrida = !f.unidades[0];
   for (const p of [1, 2]) {
@@ -263,10 +262,29 @@ function unidadDe(f: FichaKepler, p: number): string {
   return nombreDeUnidad(f.unidades[p]) || `unidad ${p + 1}`;
 }
 /** Las unidades como frase y sin repetir un nombre: «pieza y caja», «pieza, paquete y caja» (no «pieza y pieza y caja»). */
-const lasUnidades = (f: FichaKepler, ps: number[]) => {
+export const lasUnidades = (f: FichaKepler, ps: number[]) => {
   const nombres = [...new Set(ps.map((p) => unidadDe(f, p)))];
   return nombres.length < 2 ? nombres.join('') : `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`;
 };
+
+/** Una unidad de la ficha sin costo en la lista: Kepler dejaría su precio en 0. `null` = todas lo traen. */
+export function frenoSinCosto(f: FichaKepler, costos: Tres<string | null>): string | null {
+  const { activos } = peldanos(f);
+  const sinCosto = [0, 1, 2].filter((p) => activos[p] && !(n(costos[p]) > 0));
+  return sinCosto.length
+    ? `la lista del proveedor no trae costo por ${lasUnidades(f, sinCosto)}: al guardar, Kepler dejaría ese precio en 0; corrige la lista en Kepler antes de proponer`
+    : null;
+}
+
+/** Lo que frena cualquier cambio del producto en una base, sea de costo, de precio o de volumen. */
+export function frenosDeLaFicha(f: FichaKepler): string[] {
+  const motivos: string[] = [];
+  if (peldanos(f).corrida) motivos.push('las unidades de la ficha están corridas (una unidad sin factor o un factor sin unidad): corrígelas en Kepler');
+  if (f.precios.some((p) => p != null && n(p) === 0.01)) motivos.push('es un producto de promoción (precio de un centavo): no se cambia desde aquí');
+  const noReproduce = peldanosQueNoReproducen(f);
+  if (noReproduce.length) motivos.push(`el precio de la ficha por ${lasUnidades(f, noReproduce.map((x) => x - 1))} no sale de su costo y su markup: corrígelo en Kepler antes de proponer`);
+  return motivos;
+}
 
 export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propuesta: PropuestaDePrecio, motivo: string): PlanDePrecioEnServidor {
   const f = e.ficha;
@@ -277,11 +295,8 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
   };
 
   if (propuesta.kind === 'branch_cost' && propuesta.servidor !== e.servidor) return plan; // no es su base
-  const { activos, corrida } = peldanos(f);
-  if (corrida) plan.motivos.push('las unidades de la ficha están corridas (una unidad sin factor o un factor sin unidad): corrígelas en Kepler');
-  if (f.precios.some((p) => p != null && n(p) === 0.01)) plan.motivos.push('es un producto de promoción (precio de un centavo): no se cambia desde aquí');
-  const noReproduce = peldanosQueNoReproducen(f);
-  if (noReproduce.length) plan.motivos.push(`el precio de la ficha por ${lasUnidades(f, noReproduce.map((x) => x - 1))} no sale de su costo y su markup: corrígelo en Kepler antes de proponer`);
+  const { activos } = peldanos(f);
+  plan.motivos.push(...frenosDeLaFicha(f));
   const tramosFuera = e.tramos.filter((t) => tramoCumple(t, f, primerRenglonDeLista(e.lista)) === false);
   const aUnCentavo = tramosFuera.filter((t) => tramoAUnCentavo(t, f)); // D11: no frenan; el paso 4 los recalcula
   const tramosMalos = tramosFuera.filter((t) => !aUnCentavo.includes(t));
@@ -321,9 +336,9 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
   const costos = primero.totales.map((t) => (t == null ? null : redondearDecimal(t, 2))) as Tres<string | null>;
   // Una unidad de la ficha sin costo en la lista: al guardar, Kepler copia ese 0 a la ficha y el precio de la unidad
   // (y sus tramos) queda en 0. Se frena con su motivo; un aviso no basta (2026-12-23, Francisco).
-  const sinCosto = [0, 1, 2].filter((p) => activos[p] && !(n(costos[p]) > 0));
-  if (sinCosto.length) {
-    plan.motivos.push(`la lista del proveedor no trae costo por ${lasUnidades(f, sinCosto)}: al guardar, Kepler dejaría ese precio en 0; corrige la lista en Kepler antes de proponer`);
+  const sinCosto = frenoSinCosto(f, costos);
+  if (sinCosto) {
+    plan.motivos.push(sinCosto);
     return { ...plan, casillas: [] };
   }
 

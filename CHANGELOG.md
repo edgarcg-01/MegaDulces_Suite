@@ -10,6 +10,63 @@
 
 ## [Unreleased]
 
+### Fixed — Kepler: lo que la Suite escriba en enero de 2027 se suma en 2027 (PGP.267 · 2026-12-30)
+- Pagos, gastos, notas, traspasos, cobros, facturas no fiscales y tickets de preventa sumaban siempre en los acumulados de 2026. Ahora usan los del año de cada documento.
+- Mientras Kepler no abra el año nuevo o falte el permiso, la Suite no escribe y dice por qué. Casi todo se reintenta solo; un pago a proveedor hay que volver a mandarlo.
+- Sin migración. Pide un permiso nuevo en cada Kepler, después de publicar esta versión.
+
+### Fixed — Calendario de pagos: la lista vuelve a abrir rápido (PGP.266 · 2026-12-29)
+- Desde que el Calendario dejó de ofrecer lo que Caja General ya pagó en efectivo, la lista de facturas tardaba unos 10 segundos en abrir y en cada búsqueda. Se corrigió la consulta; las facturas y los importes son los mismos.
+### Fixed — Costos y precios: lo que encontró el ensayo del precio por volumen (CPK.1.7.7 · 2026-12-29)
+- Si se tecleaban muy seguido la cantidad y el markup de un nivel, la propuesta podía guardar sólo el último aunque el campo enseñara los dos. Ya guarda los dos.
+- Si en Kepler se cambia la cantidad sin volver a teclear el porcentaje, el precio se queda como estaba. Ahora el detalle del cambio lo dice: qué precio quedó, cuál se aprobó y qué hacer.
+- Sin migración.
+
+### Added — Etiquetas › Cambios de precio: la tienda se entera de un precio por volumen (CPK.1.7.6 · 2026-12-29)
+- Cuando la Suite ve en Kepler un precio por volumen aprobado, la sucursal recibe el aviso y el producto sale en su lista para reimprimir, con la cantidad y el precio: «3+ $9.00».
+- Avisa sólo lo que cambia la etiqueta: el primer nivel de cada presentación. Si se mueve un nivel de más arriba, no avisa.
+- Si los demás cambios de ese día todavía no llegan de la sucursal, la lista dice que no está completa.
+- En el celular, cada presentación ocupa su renglón y el precio ya no se corta.
+- Sin migración.
+
+### Fixed — Caja General: el pago que llega de Kepler ya no se captura dos veces (PGP.266 · 2026-12-29)
+- Si Caja ya registró el pago de una compra o un gasto y después llega de Kepler su X-D-26 por el mismo importe, ese pago ya no sale como pendiente en la bandeja, en el aviso ni en «Mi trabajo».
+- Si el importe no coincide, o el pago cubre además otro documento que Caja no registró, se queda en la lista como «por confirmar», con el folio del egreso para comparar.
+- Si se intenta capturar otra vez desde una pantalla abierta desde antes, el sistema lo rechaza y dice con qué folio ya está. Cancelar el egreso lo devuelve a la lista.
+- Sin migración.
+
+### Changed — Caja de Ruta Directa: el traspaso de la sucursal y la revisión de la interfaz (RD.CAJA.12 · 2026-12-29)
+- La carga del camión se llama «Traspaso», como en la operación, y se puede contar con el día cerrado: en Padre Hidalgo se carga la tarde anterior.
+- Un traspaso que sólo ajusta el inventario de la ruta ya no se ofrece como carga. Queda aparte, con su nota y con «Sí subió» por si la mercancía de verdad subió.
+- «Cierre de ruta» toma en cuenta la carga contada un día antes, y distingue «Vendió sin recibir carga» de «Vendió antes de recibir carga».
+- Cerrar el día, o salir con la carga, sin la firma de quien supervisa pide confirmación.
+- Los avisos ya no empujan los botones, y dicen la causa real en lugar de culpar a la señal.
+- «Vender» dice cuántos productos lleva el ticket. Un ticket cobrado se puede volver a ver y entregar; la copia impresa dice «COPIA».
+- «Cobrar» se enciende hasta que está el monto o la clave. Cancelar y devolver ya no usan el color de cobrar.
+- Internal: la nota sale del encabezado del traspaso en el ODS. Sin migración.
+### Fixed — Calendario de pagos: lo que Caja General ya pagó en efectivo no se paga otra vez (PGP.266 · 2026-12-29)
+- Si Caja General ya pagó una factura en efectivo y Kepler todavía la debe, el Calendario ya no la ofrece ni deja programarla, prepararla, autorizarla o liberar su día. El aviso dice el folio y el día del egreso.
+- Si Caja pagó sólo una parte, se puede programar nada más lo que falta.
+- Esas facturas salen aparte, en «ya pagadas en caja», y se encuentran con la búsqueda. Se liberan si Caja General cancela el egreso o cuando el pago ya está en Kepler con la cuenta de Caja General.
+- Sin migración.
+
+### Fixed — Inventario › Ajuste a Kepler: lo que el recuento no visitó no se borra (ICR.8E.45 · 2026-12-29)
+- Si Prevención recuenta un producto en unos lugares y no pasa por otro donde el inventario lo había contado (la bodega o un anaquel), la corrección ahora suma ese lugar con lo que se contó ahí. Antes esa mercancía desaparecía de Kepler.
+- Si lo recontado ya alcanza por sí solo todo lo que se había contado, no se suma nada: la mercancía sólo cambió de lugar.
+- La pantalla dice qué productos se sumaron así y cuáles no. Si lo contado por lugar no cuadra con el cierre, el ajuste se detiene.
+### Added — Prevención puede pedir que un producto se vuelva a contar (ICR.SEG.28 · 2026-12-29)
+- Almacén › Seguimiento: en la ficha de un producto ya contado está «Volver a contar». Pide el motivo; el conteo anterior deja de valer, se conserva con su nombre y su hora, y el producto le sale a otra persona de la sucursal.
+- Sólo con la lista abierta y antes de rectificar.
+- **Fixed:** el recuento manda también a los lugares donde el inventario encontró el producto, no sólo a los del mapa. Antes, si el mapa decía tienda y el inventario lo había contado en tienda y en bodega, la bodega se quedaba sin visitar.
+- Internal: migración `20261229161312`. Los conteos sustituidos viven en su propia lista (`seguimiento_sustituida`) y ninguna cuenta los suma.
+### Changed — Cortes y arqueos › Tickets sin factura: el último mes, en cerca de medio segundo (CSU.35b · 2026-12-29)
+- Los días aparecen por partes: primero hoy y ayer, luego la semana, el mes y lo más viejo. Mientras falte una parte, las cifras y el total dicen que son parciales y qué fechas cuentan; lo que todavía no se sabe sale como «—», no como cero.
+- Si al cambiar de sucursal la nueva no carga, la pantalla ya no deja las cifras de la anterior bajo su nombre, y Reintentar pide la que se eligió.
+- Abrir un día, validar y convertir leen sólo ese día, ya no toda la sucursal.
+- Si una parte no carga, las demás se quedan a la vista y esa se puede volver a pedir.
+- Sigue por encima de medio segundo: Pólizas, los días de hace más de un mes y la primera entrada desde un enlace directo.
+- Internal: ruta nueva `GET …/tickets-sin-factura/dias?bloque=` con la misma llave de Cortes; la barra de pestañas puede adelantar el código de una pestaña hermana (`preload` en `PageTab`) y la tira de cifras puede no cambiar de tamaño mientras carga (`stable` en `app-metric-strip`). Sin migración.
+
 ### Fixed — La API se caía al abrir «Pólizas» de Tickets sin factura (OPS.MEM.5 · 2026-12-29)
 - Sacar el mes de cada póliza creaba un formateador de fechas por renglón y llenaba la memoria del servidor. Ahora se usa uno solo; lo que muestra la pantalla no cambia. Detalle en `docs/GOTCHAS.md` §107.
 

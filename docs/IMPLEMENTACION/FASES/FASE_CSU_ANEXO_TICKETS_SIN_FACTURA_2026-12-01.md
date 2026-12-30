@@ -1539,8 +1539,44 @@ puede timbrar el lunes.
   lunes), con quién la cambió y por qué (ley 5). El servicio, la exclusión con la conversión y la búsqueda en Kepler, por rango. Y lo que
   pidió la crítica: la restricción por rango junto con su `ON CONFLICT`, el candado de cada día de la semana, una sola ventana para que la
   conversión vea la global de la semana, y la global reconocida por sus tickets, no por cuántos son.
+
+  **Hecho, en local (2026-12-29), 🧪.** La migración `csugl62` le da al pedido su primer día (`period_start`; vacío es un día, como los
+  de antes) y su periodicidad, con dos CHECK que dicen qué es un periodo (la semana empieza en lunes o en día 1 y acaba en domingo o en
+  fin de mes; la diaria es un día) y una exclusión por rango: dos pedidos vivos que se traslapen no caben. El índice único por día se
+  queda, porque el código de antes lo nombra en su `ON CONFLICT` mientras se despliega el nuevo; el nuevo inserta sin nombrarlo. La
+  periodicidad vive en `finance.global_invoice_periodicity` (desde qué lunes, quién y por qué; la app sólo agrega renglones, con RLS),
+  sembrada con el piloto de D20. Sin renglón, la sucursal es diaria. El servicio pide la semana con su último día y toma el candado de
+  cada uno de sus días, en orden; la conversión de tickets y la global se excluyen por rango. En Kepler la global se reconoce por sus
+  tickets (`caja|folio`), no por cuántos son, y se busca entre las fechadas en el periodo y las que tomaron alguno de sus tickets; una
+  global cancelada se confirma por el folio guardado, y si el periodo tiene otra, no se pide otra más. La conversión y la global miran la
+  misma ventana: 5 días antes y 15 después (antes, ±5 volvía a ofrecer un ticket del lunes que ya iba en la global del domingo). Probado:
+  13 pruebas nuevas de unidad y 14 contra un Postgres 18 desechable con el rol de la app, entre ellas la carrera de una conversión a medio
+  confirmar contra la semana; de 8 mutaciones, 7 ponen una prueba en rojo, y la octava es equivalente (la vigencia sólo admite lunes).
+  Seis pruebas de antes cambian, con el visto del dev en turno (ley 16): reconocían la global por cuántos tickets tenía o miraban ±5 días.
+  ⚠️ **NO MEDIDO:** cuánto tarda en la sucursal más grande la búsqueda por tickets (lee los renglones de las globales de 21 días), y si
+  el alta de una semana cabe en `ESPERA_DEL_ALTA_MS` y `MINUTOS_ESCRIBIENDO`: los dice el piloto. Lo que pide al soltar: la migración,
+  antes que el código.
 - **R6c — la pestaña y el control (C3).** La semana con sus días, una «semana abierta» en lugar de «por timbrar», y el botón cuando
   cierra. El control `csugl1` juzga por periodo.
+
+  **Hecho, en local (2026-12-29), 🧪.** La lista lee la periodicidad de cada sucursal (`leerVigencias`, con RLS) y, en la semanal, arma
+  un renglón por semana: su fecha es el domingo (o el fin de mes) si ya cerró, y ayer si no. Mientras no cierra y no tiene global, su
+  estado es `semana_abierta`; una global la gana y lo demás queda de menos (D21). Lo pedido se lee a semanas enteras hasta ayer, una
+  lectura por cada rango distinto; la sucursal diaria se lee como antes. El panel de una semana trae sus días (también los que no
+  vendieron) y cada ticket y caja con su día; el turno se distingue por día. La pestaña dice «Semana abierta» y desde cuándo se timbra,
+  su total es «hasta ahora» y tiene filtro y cifra propios; el renglón va del lunes al domingo; el panel cambia «Por caja» por «Por día»;
+  la pregunta al timbrar y los avisos nombran la semana, y una liga con un día a media semana abre su semana. Una semana se pide hasta 2
+  días después de su cierre aunque ya sea el mes siguiente (`desde_semana`). Las piezas del periodo pasaron a
+  `factura-global.periodo.ts`, sin dependencias, para que el control las cargue. El control `csugl1` junta por periodo y, con
+  `--semanal=SUC:LUNES`, ensaya una sucursal como semanal sin escribir nada. Probado: 18 pruebas de unidad del servidor, una contra un
+  Postgres 18 desechable con el rol de la app (la pestaña decide cada día igual que la base), y 18 de la pantalla; dos mutaciones ponen
+  cada una su prueba en rojo. En prod, sólo lectura: las diarias dan bien los cinco controles, igual que antes; con las dos sucursales
+  que timbraron la semana del 21 de diciembre ensayadas como semanales, cada semana cuadra con sus globales, y el control pedido desde el
+  miércoles lee las semanas enteras y da lo mismo. Leídas por día, esas mismas globales salían «difiere» todos los días: es lo que este
+  tramo arregla. Una prueba de antes cambia, con el visto del dev en turno (ley 16): contaba dos lecturas de la base y ahora son tres,
+  porque también se lee la periodicidad, del mismo alcance. ⚠️ **NO MEDIDO:** la pantalla con la cuenta de Finanzas operativo y en su
+  equipo (la mira el piloto), y una semana cortada en fin de mes con datos reales (la primera del piloto es la del lunes 29 al miércoles 31 de marzo). Lo que pide
+  al soltar: R6b antes, con su migración.
 - **R6d — el piloto (C4).** Yurécuaro. Finanzas operativo pide desde la Suite la semana del 4 al 10 de enero el lunes 11. Contabilidad revisa la póliza y el CFDI (también la fecha de la póliza, que el
   formulario solo no prueba), y el control dice «Cuadra». Para subir a la siguiente sucursal hace falta medir el alta real: cuánto tardó,
   su respuesta y la recuperación ante una desconexión. Luego la escalera; las tres grandes, después de su ensayo en seco y de D18.
@@ -1674,7 +1710,8 @@ El tipo: los días son una bandeja y las pólizas, una lista. La pestaña no est
 | Permisos en el servidor de la 03 (y la 02 para sus 10) | Edgar (contraseña de superusuario) | `INSERT` en `kdm1`/`kdm2` y `UPDATE` de `kdm1.c42`/`c43` ya existen por otros carriles (PQ.22, GP.12.0e): verificar por servidor; faltan `UPDATE (c24)` en `kdm2`, `INSERT` en las `kdc2AAMM` de los meses y `UPDATE` de las columnas de `kdc126` | `ops/prod/kepler-grants/csu39_factura_no_fiscal.sql` (CSU.39) |
 | **Saldo fantasma: 1,560 tickets / $503,782.14** | Edgar · Contabilidad | globales vivas apuntan sus renglones, pero Kepler dejó el ticket en `N`, con saldo y con `c24` pendiente (03: 15 y 26-ago; 07 y 08: 2-oct) | hallazgo, no trabajo de este anexo: decidir si se corrige en Kepler |
 | Pólizas de meses pasados | Contabilidad | D2 escribe en el mes del ticket (marzo, abril) | CSU.41 lista por mes lo escrito |
-| La consulta de la red tarda 3.7 s | Edgar (escritura pesada en prod, fuera de horario) | `kdm2` no tiene índice por el documento de origen | `[CSU.35b]`: índice parcial `CONCURRENTLY` sobre `kdm2` (`c19`–`c23`) |
+| ~~La consulta de la red tarda 3.7 s~~ La pantalla pasa de 500 ms | — | la consulta no usaba `ix_ncc1_kdm2_origen_ticket`, que ya existe, y leía toda la historia de la sucursal | `[CSU.35b]` 🧪 (2026-12-29): consulta por bloques de fecha, sin índice nuevo. Siguen sobre el tope la primera entrada por un enlace directo y Pólizas |
+| ⚠️ **Desde el 1 de enero la pantalla ofrece convertir lo del año pasado** | Edgar · Contabilidad, antes del 31-dic | Validar y Convertir rechazan un ticket de otro año (`kdc126` es del año en curso), pero la lista lo sigue contando en «Por convertir» y deja marcarlo | decidir qué se hace con lo de diciembre que no se alcance a convertir; en código, sacarlo de lo convertible con su motivo («de otro año: a mano en Kepler») |
 | Alguien convierte el mismo ticket en Kepler a la vez | — | dos capturas | el `UPDATE` del ticket repite en el `WHERE` estado, saldo y `c24` leídos; el folio choca en la llave (ADR-092 regla 2) |
 | Kepler cambia su configuración (como `kdue` en octubre) | — | `kdmm` puede cambiar | el escritor lee `kdmm` (`c7`, `c19`–`c22`) y no escribe si difiere de lo medido |
 
@@ -1816,3 +1853,45 @@ El tipo: los días son una bandeja y las pólizas, una lista. La pestaña no est
   abierta se confundía con lo ya facturado, y la paginación y el foco de la pantalla. Corregido, cada caso con su prueba.
 - **2026-12-17, 01:06** — **Primera global timbrada desde la Suite** (`CSU.GL.4.2`): la 04, venta del 16-dic, por Francisco, con el visto de Edgar; poco más de un minuto. El total difiere en unos pesos de los tickets: por revisar con Contabilidad.
   Pide imprimirla y bajar su XML desde la Suite: ficha R5 en §8i, con una muestra del PDF. La respuesta de Kepler ya traía el CFDI completo.
+- **2026-12-29** — **CSU.35b 🧪: la pantalla carga por bloques, con tope de 500 ms** (Edgar). Dos causas de la espera: la búsqueda de facturas
+  no usaba un índice que ya existe, y cada acto (abrir un día, validar, convertir) releía toda la sucursal.
+  - La consulta quedó partida en lecturas cortas con rango de fechas, y la pantalla pide los días en cuatro bloques: hoy y
+    ayer, 2 a 7, 8 a 31 y más de 31 días. Mientras falte uno, las cifras salen marcadas como parciales y un renglón dice
+    qué fechas cuentan. Abrir un día, validar y convertir leen sólo ese día. Sin índice nuevo ni migración.
+  - Con el código real contra prod, en sólo lectura y desde la laptop (base y reglas, sin navegador): la apertura pasó de
+    500 ms en 0 de 22 corridas (la peor, 480); el bloque de más de 31 días tarda ~1 s, va al final y se anuncia.
+  - Testigo: la consulta anterior sobre las 8 tiendas y toda la historia, de contado y con nombre. 0 tickets distintos.
+    Además, una prueba contra base real con las clases escritas a mano, y 3 mutantes en rojo.
+  - Dos consultas a la vez por petición, no más: el pool es de 10 conexiones por réplica. Con una sola, 1 de 12 pasó de 500.
+  - En el navegador (Chromium, el componente real con datos simulados y las demoras medidas): al volver a entrar, 31 días en
+    438 ms de mediana. ⚠️ La primera entrada pasa del tope: 554 a 649 ms de mediana según la corrida, porque los datos se
+    piden hasta que baja y arranca el código de la pantalla.
+  - Con el «sí» de Edgar, la barra de Cortes y arqueos adelanta ese código (`preload` en `PageTab`): un segundo después de
+    abrir una pestaña hermana, con el navegador desocupado y sólo a quien ve la pestaña. Medido con un clic real: 31 días en
+    425 ms de mediana, 455 la peor de 6; con las peores demoras de prod, 539. Quien entra directo por un enlace la primera
+    vez sigue sobre el tope. No se usó el `preload` de las rutas porque baja para todos los usuarios. 6 pruebas, 3 mutantes.
+  - La prueba visual encontró lo que ninguna compuerta vio: al llegar cada bloque las cifras crecían, la tira pasaba a dos
+    renglones y empujaba la tabla (salto de 0.48). Con columnas fijas y renglones de espera quedó entre 0.02 y 0.07; en
+    celular, 0.10. Se miró en escritorio, 820 y 390 px, oscuro, con un bloque fallido y en «Todas las sucursales».
+  - NO MEDIDO: la pantalla con la cuenta del papel, su equipo y la ruta por HTTP. Pólizas sigue sobre el tope (lee todo el
+    historial).
+  - Con el «sí» de Edgar, dos pruebas que ya existían en `tickets-sin-factura.arranque.spec.ts` conocen la ruta `dias`; si
+    pide otra llave, salen en rojo.
+  - **Auditoría de diseño de la pantalla entera, por un agente independiente: no pasó a la primera.** Corregido, cada caso con
+    su prueba: un bloque que no había llegado se pintaba en ceros («ninguno», «nada en cola»); el Total y «El día con más» no
+    decían que eran parciales; tras un fallo el selector decía una sucursal y las cifras eran de la anterior; «Las sucursales
+    no contestaron» salía con las otras partes en camino; los renglones cambiaban de lugar y se rehacían con cada bloque; el
+    lector de pantalla oía ocho avisos por carga.
+  - Mientras falten fechas la bandeja va en el orden del selector; el de §8g (la que más tiene, primero) entra al completarse.
+    Los días conservan el suyo: con él, los que se pueden convertir no cambian de lugar al llegar un bloque. «Reintentar» por
+    sucursal ya no existe: cada bloque trae a todas.
+  - Medido otra vez en el navegador, alternando la versión anterior y la corregida: con un clic a los 0.3 s de abrir Cortes, 31
+    días en 486 ms de mediana y 2 de 9 sobre 500; ya adelantado, 419 y 0 de 5. Salto, entre 0.04 y 0.07. 20 pruebas de la
+    carga por bloques y 10 mutantes en rojo.
+  - La compuerta «cascada» frenó el primer push: la pantalla forzaba la tira de cifras con 9 `::ng-deep`. La tira tiene ahora la
+    opción `stable` (columnas fijas y lugar guardado; quien no la pide queda igual). Comparado en el navegador contra la versión
+    anterior: 505 medidas en 5 anchos, de 320 a 1440 px, y 0 distintas.
+  - Queda pendiente, ya existía y no es de este cambio: cerrar el panel del día con tickets marcados no pregunta (`app-side-peek`
+    ya tiene `sucio`); si la red se corta al convertir, el aviso dice «nada se puso en cola» sin saberlo; el Total de Pólizas y
+    el de la tabla de días suman las dadas de baja en Kepler, que las cifras de arriba excluyen (contra D3 de §8j); «Escritas
+    por la Suite» lleva a Pólizas de todas las sucursales; y textos fuera del vocabulario.

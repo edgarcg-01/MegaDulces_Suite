@@ -10,7 +10,7 @@ import {
   type TicketParaConvertir,
 } from './factura-no-fiscal.armador';
 import { clienteDelTicket, type ClienteKeplerCrudo } from './tickets-con-nombre';
-import { VENTANA_GLOBAL_DIAS } from './tickets-sin-factura';
+import { VENTANA_GLOBAL } from './tickets-sin-factura';
 import { corteComprobado, corteDelTicketSql, pagoDelTicketEnCorte } from './tickets-sin-factura.corte';
 
 /**
@@ -25,7 +25,7 @@ import { corteComprobado, corteDelTicketSql, pagoDelTicketEnCorte } from './tick
  *
  * Lo vivo se lee de KEPLER, nunca del ODS, y con el ticket bloqueado (`FOR UPDATE`): su estado, su saldo, sus
  * renglones, las facturas vivas que lo apunten (las `U-D-5`/`U-D-12` por cabecera; las globales por renglón a
- * ±`VENTANA_GLOBAL_DIAS` días), el catálogo de la `U-D-12`, la dirección del cliente y el costo estándar de cada producto (`kdii.c77`).
+ * `VENTANA_GLOBAL`, la misma de la factura global), el catálogo de la `U-D-12`, la dirección del cliente y el costo estándar de cada producto (`kdii.c77`).
  *
  * `[CSU.46]` C2 — **también el ticket de un cliente con nombre** (anexo TF §8f, ficha firmada por Edgar el 2026-12-11), sólo
  * si quien llama dice de qué cliente es (`EntregaFacturaNoFiscal.cliente`, la clave que quedó en la cola). Entonces el
@@ -242,10 +242,10 @@ export class KeplerFacturaNoFiscalSinkAdapter implements OnModuleDestroy {
            (SELECT count(*) FROM md.kdm1 h
               JOIN md.kdm2 l ON l.c1 = h.c1 AND l.c2 = h.c2 AND l.c3 = h.c3 AND l.c4 = h.c4 AND l.c5 = h.c5 AND l.c6 = h.c6
              WHERE h.c1 = $1 AND h.c2 = 'U' AND h.c3 = 'D' AND h.c4 = 6::numeric AND coalesce(h.c43, '') <> 'C'
-               AND h.c9::date BETWEEN $4::date - $5::int AND $4::date + $5::int
+               AND h.c9::date BETWEEN $4::date - $5::int AND $4::date + $6::int
                AND btrim(l.c19) = 'D' AND l.c20 = 10::numeric AND l.c21 = $2::numeric AND btrim(l.c22) = $3)::int AS global`,
         // c37/c38 (cabecera) y c20/c21 (renglón) son numeric en Kepler: se comparan como número, no como texto.
-        [...llave, tk.fecha, VENTANA_GLOBAL_DIAS])).rows[0];
+        [...llave, tk.fecha, VENTANA_GLOBAL.antes, VENTANA_GLOBAL.despues])).rows[0];
       if (viva.cabecera || viva.global) {
         return await this.deshacer(c, rechazo(`Una factura viva ya apunta al ticket ${e.caja}-${e.folio} (${viva.cabecera ? 'U-D-5/U-D-12' : 'global'}): no se factura dos veces`));
       }
@@ -314,7 +314,7 @@ export class KeplerFacturaNoFiscalSinkAdapter implements OnModuleDestroy {
 
       // ── El clon y la póliza en tablas temporales (`[MCP.40.2]`: el mismo código, mudado a platform-core) ─────────
       const prep = await prepararFacturaNoFiscal(c, { sucursal: e.sucursal, caja: e.caja, ticket: e.folio, plan, fuente: { en: 'md' } });
-      if (!prep.ok) return await this.deshacer(c, rechazo(prep.motivo));
+      if (!prep.ok) return await this.deshacer(c, prep.apagado ? { estado: 'apagado', motivo: prep.motivo } : rechazo(prep.motivo));
       const poliza = prep.poliza;
       const tabla = plan.tablaPoliza;
 

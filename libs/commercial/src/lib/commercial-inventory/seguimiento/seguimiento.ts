@@ -26,11 +26,17 @@ export type ListaSeguimiento = (typeof LISTAS_SEGUIMIENTO)[number];
 export const LISTA_PARADA = 'seguimiento_parada' as const;
 
 /**
- * Para apartar TODO lo del seguimiento (tareas y paradas) en un SQL del folio: `AND r.list NOT IN (${SQL_LISTAS_SEGUIMIENTO})`.
+ * `[ICR.SEG.28]` La tarea que Prevención mandó contar otra vez: `cancelada`, con lo que se había contado y su motivo. Otra
+ * tarea del mismo producto ocupa su lugar. NO entra a `LISTAS_SEGUIMIENTO`: ahí se contaría dos veces el mismo producto.
+ */
+export const LISTA_SUSTITUIDA = 'seguimiento_sustituida' as const;
+
+/**
+ * Para apartar TODO lo del seguimiento (tareas, paradas y tareas sustituidas) en un SQL del folio: `AND r.list NOT IN (${SQL_LISTAS_SEGUIMIENTO})`.
  * ⛔ Sus lectores son listas negras (la compuerta, su detalle y el informe del folio): una lista del seguimiento que no
  * esté aquí entra a ellos como si fuera un recuento del inventario.
  */
-export const SQL_LISTAS_SEGUIMIENTO = [...LISTAS_SEGUIMIENTO, LISTA_PARADA].map((l) => `'${l}'`).join(', ');
+export const SQL_LISTAS_SEGUIMIENTO = [...LISTAS_SEGUIMIENTO, LISTA_PARADA, LISTA_SUSTITUIDA].map((l) => `'${l}'`).join(', ');
 
 /** Las tres preguntas a Dirección (`[ICR.SEG.2.1]`). */
 export const DEFINICION_DIFERENCIA_MINIMA = 'inventario.seguimiento.diferencia_minima';

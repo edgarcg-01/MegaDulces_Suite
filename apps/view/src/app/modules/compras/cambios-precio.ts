@@ -8,6 +8,7 @@ import {
   type ProductPriceFieldResult,
   type ProductPriceKeplerTable,
   type ProductPriceServerPlanDto,
+  type ProductPriceSheetUnitInputDto,
   type ProductPriceThree,
   type ProposeProductPriceChangeDto,
 } from '@megadulces/contracts';
@@ -31,6 +32,8 @@ export const TIPO_TEXTO: Record<ProductPriceChangeKind, string> = {
   markup: 'Markup',
   price: 'Precio',
   branch_cost: 'Costo de una sucursal',
+  volume: 'Precio por volumen',
+  price_sheet: 'Markup y precios',
 };
 
 export const ESTADO_TEXTO: Record<ProductPriceChangeStatus, string> = {
@@ -100,7 +103,7 @@ export function porcentaje(v: string | null | undefined): string {
   return n == null ? '—' : `${PCT.format(n)} %`;
 }
 
-type Clase = 'dinero' | 'porcentaje' | 'texto';
+type Clase = 'dinero' | 'porcentaje' | 'texto' | 'cantidad';
 interface Casilla { table: ProductPriceKeplerTable; row_key: string; field: string }
 
 const PELDANO: Record<string, number> = { c77: 0, c78: 1, c79: 2, c87: 0, c88: 1, c89: 2, c90: 0, c91: 1, c92: 2 };
@@ -112,7 +115,7 @@ export function claseDeCasilla(c: Casilla): Clase {
     if (c.field === 'c8') return 'texto';
     return ['c87', 'c88', 'c89'].includes(c.field) ? 'porcentaje' : 'dinero';
   }
-  if (c.table === 'kdpv_prod_util') return c.field === 'c6' ? 'porcentaje' : 'dinero';
+  if (c.table === 'kdpv_prod_util') return c.field === 'c6' ? 'porcentaje' : c.field === 'c7' ? 'dinero' : 'cantidad';
   // La bitácora: precio anterior, nuevo y diferencia en pesos; el motivo, texto.
   return c.field === 'c9' ? 'texto' : 'dinero';
 }
@@ -126,6 +129,7 @@ export function valorDeCasilla(c: Casilla, v: string | null, nombres: Record<str
   const clase = claseDeCasilla(c);
   if (clase === 'dinero') return pesos(v);
   if (clase === 'porcentaje') return porcentaje(v);
+  if (clase === 'cantidad') return num(v) == null ? '—' : String(num(v));
   return c.table === 'kdii' && c.field === 'c8' ? proveedorTexto(v, nombres) : v;
 }
 
@@ -161,7 +165,8 @@ export function rotuloDeCasilla(c: Casilla, unidades: ProductPriceThree<string |
   if (c.table === 'kdpv_prod_util') {
     const [unidad, nivel] = c.row_key.split('|');
     const base = `Tramo ${nivel ?? '—'} · ${unidadTexto(unidad)}`;
-    return c.field === 'c6' ? `${base} · markup` : `${base} · precio`;
+    const que: Record<string, string> = { c4: 'desde', c5: 'hasta', c6: 'markup' };
+    return `${base} · ${que[c.field] ?? 'precio'}`;
   }
   const deQue: Record<string, string> = { c6: 'precio anterior', c7: 'precio nuevo', c8: 'diferencia', c9: 'motivo' };
   return `Historial de precios · ${unidadTexto(c.row_key)} · ${deQue[c.field] ?? 'otra casilla'}`;
@@ -367,8 +372,8 @@ export interface CapturaDeCambio {
   supplier_code: string;
   cost: string;
   discounts: [string, string, string];
-  markups: [string, string, string];
-  prices: [string, string, string];
+  /** `price_sheet`: las unidades que se tocaron, ya completas. `null` = falta algo o no se tocó nada. */
+  sheet?: ProductPriceSheetUnitInputDto[] | null;
   branch: string;
   reason: string;
   evidence_key: string | null;
@@ -397,13 +402,7 @@ export function armarPropuesta(c: CapturaDeCambio): ProposeProductPriceChangeDto
     }
     return base;
   }
-  const valores = (c.kind === 'markup' ? c.markups : c.prices).map((v) => (v.trim() === '' ? null : normalizarDecimal(v)));
-  // Un campo con texto que no es número frena; los vacíos no cambian esa unidad; tiene que haber al menos uno.
-  if ((c.kind === 'markup' ? c.markups : c.prices).some((v, i) => v.trim() !== '' && valores[i] == null)) return null;
-  if (valores.every((v) => v == null)) return null;
-  if (c.kind === 'markup') base.markups = valores as ProductPriceThree<string | null>;
-  else base.prices = valores as ProductPriceThree<string | null>;
-  return base;
+  return c.kind === 'price_sheet' && c.sheet?.length ? { ...base, sheet: c.sheet } : null;
 }
 
 export const MOTIVO_MAXIMO = 80;

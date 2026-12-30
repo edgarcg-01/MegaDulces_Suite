@@ -15,7 +15,7 @@ import type { ProductoDelDia } from '@megadulces/contracts/pos/ruta-directa';
         <tr>
           <th scope="col" pSortableColumn="producto">Producto <p-sort-icon field="producto" /></th>
           <th scope="col">Unidad</th>
-          <th scope="col" class="comm-num">Embarque</th>
+          <th scope="col" class="comm-num">Traspaso</th>
           <th scope="col" class="comm-num">Subió</th>
           <th scope="col" class="comm-num">Vendió</th>
           <th scope="col" class="comm-num">Regresó</th>
@@ -26,7 +26,7 @@ import type { ProductoDelDia } from '@megadulces/contracts/pos/ruta-directa';
         <tr>
           <td role="cell" data-label="Producto" class="dt-id"><div>{{ p.producto }}<span class="rp-sub">{{ p.sku }}</span></div></td>
           <td role="cell" data-label="Unidad">{{ p.unidad }}</td>
-          <td role="cell" data-label="Embarque" class="comm-num dt-num">{{ p.embarque }}</td>
+          <td role="cell" data-label="Traspaso" class="comm-num dt-num">{{ p.embarque }}</td>
           <td role="cell" data-label="Subió" class="comm-num dt-num" [class.rp-dif]="p.subio !== p.embarque">{{ p.subio }}</td>
           <td role="cell" data-label="Vendió" class="comm-num dt-num">{{ p.vendio }}</td>
           <td role="cell" data-label="Regresó" class="comm-num dt-num">{{ p.regreso }}</td>

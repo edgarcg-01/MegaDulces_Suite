@@ -3,7 +3,7 @@ import { Pool, PoolClient } from 'pg';
 import { normalizarSucursal, reservarFolioKepler, urlDeServidor, valorDeEnv, type Env, type FolioReservado, type Resolucion } from '@megadulces/platform-core';
 
 import { C45_CAJA_GENERAL, TIPO_CHEQUE, TIPO_TRANSFERENCIA, armarPagosKepler, escrituraDePagoEncendida, sucursalesConPagoEnEfectivo, type FacturaAPagar, type PlanPagoKepler, type ProveedorKepler } from './pago-kepler.armador';
-import { columnaAbonoKdxg, columnasKdc126, tablaPolizaDelMes } from '../../shared/kepler-contable';
+import { columnaAbonoKdxg, columnasKdc126, periodoSinAbrir, tablaCuentasDe, tablaPolizaDelMes } from '../../shared/kepler-contable';
 import { sumarAcumuladoAcreedor } from '../../shared/kepler-filas';
 
 /** Una factura del pago, como la conoce la Suite: la llave del documento en Kepler y lo aplicado. */
@@ -221,13 +221,14 @@ export class KeplerPagoSinkAdapter implements OnModuleDestroy {
       const t = porCuenta.get(m.cuenta) ?? { cargo: 0, abono: 0 };
       porCuenta.set(m.cuenta, { cargo: t.cargo + Math.round(m.cargo * 100), abono: t.abono + Math.round(m.abono * 100) });
     }
+    const tablaCuentas = tablaCuentasDe(w.tablaPoliza);
     const k = columnasKdc126(a0.mes);
     for (const [cuenta, t] of porCuenta) {
       const r = await c.query(
-        `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
+        `UPDATE md.${tablaCuentas} SET ${k.cargo[0]} = ${k.cargo[0]} + $1, ${k.cargo[1]} = ${k.cargo[1]} + $1,
                               ${k.abono[0]} = ${k.abono[0]} + $2, ${k.abono[1]} = ${k.abono[1]} + $2
           WHERE btrim(c1)=$3`, [t.cargo / 100, t.abono / 100, cuenta]);
-      if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${cuenta} (kdc126) trae ${r.rowCount} filas en ${w.sucursal}: se esperaba una`);
+      if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${cuenta} (${tablaCuentas}) trae ${r.rowCount} filas en ${w.sucursal}: se esperaba una`);
     }
     await c.query('COMMIT');
   }
@@ -340,8 +341,8 @@ export class KeplerPagoSinkAdapter implements OnModuleDestroy {
       });
       if (!armado.ok) return { estado: 'rechazado', motivo: armado.motivos.join(' · ') };
 
-      const existe = (await c.query(`SELECT to_regclass($1) IS NOT NULL AS ok`, [`md.${tablaPoliza}`])).rows[0].ok;
-      if (!existe) return { estado: 'rechazado', motivo: `Kepler (${e.sucursal}) no tiene la tabla de pólizas del mes (${tablaPoliza})` };
+      const sinAbrir = await periodoSinAbrir(c, e.sucursal, tablaPoliza);
+      if (sinAbrir) return { estado: 'rechazado', motivo: sinAbrir };
 
       await c.query('BEGIN');
       // ── Las filas base: el pago plantilla, su renglón de CxP y el abono 102 de su póliza ────

@@ -19,16 +19,18 @@
  * septiembre. El rezago del slot de la 06 iba en 795 MB creciendo, camino al cap de 10 GB — o sea
  * camino a `wal_status='lost'`, que es pérdida PERMANENTE (ver GOTCHAS §32).
  *
- * Cuatro familias con fecha en el nombre, medidas en el schema real (no supuestas):
+ * Cinco familias con fecha en el nombre, medidas en el schema real (no supuestas):
  *
  *     familia          cadencia   ejemplo        próxima
  *     ───────────────  ─────────  ─────────────  ──────────────
  *     kdc2<YY><MM>     MENSUAL    kdc22608       cada día 1
+ *     kdc1<YY>         anual      kdc126         kdc127
  *     kdcn<YY>         anual      kdcn26         kdcn27
  *     orglogtbl_<YY>   anual      orglogtbl_26   orglogtbl_27
  *     kdmx_<YY>        anual      kdmx_26        kdmx_27
  *
- * El 1 de enero de 2027 vencen las cuatro a la vez.
+ * El 1 de enero de 2027 vencen las cinco a la vez. ⚠️ `[PGP.267]` `kdc1` (el acumulado por cuenta) faltaba en esta lista:
+ * medido el 2026-12-30, las 9 réplicas ya tenían las otras cuatro de 2027 y ninguna tenía `kdc127`.
  *
  * Se corre seguido y es idempotente: sólo hace `CREATE TABLE IF NOT EXISTS ... (LIKE <hermana más
  * reciente> INCLUDING ALL)`. Nunca borra ni altera. Si la familia no existe en esa réplica, la salta
@@ -68,6 +70,7 @@ function nombresEsperados(hoy = new Date()) {
   }
   for (let i = 0; i <= ANIOS_ADELANTE; i++) {
     const yy = String((y + i) % 100).padStart(2, '0');
+    out.push({ familia: 'kdc1', nombre: `kdc1${yy}`, rx: '^kdc1[0-9]{2}$' });
     out.push({ familia: 'kdcn', nombre: `kdcn${yy}`, rx: '^kdcn[0-9]{2}$' });
     out.push({ familia: 'orglogtbl_', nombre: `orglogtbl_${yy}`, rx: '^orglogtbl_[0-9]{2}$' });
     out.push({ familia: 'kdmx_', nombre: `kdmx_${yy}`, rx: '^kdmx_[0-9]{2}$' });

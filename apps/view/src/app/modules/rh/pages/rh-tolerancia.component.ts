@@ -32,6 +32,12 @@ import { departamentoDe, hora12, rebasados } from '../reporte-formato';
             <p class="rt-nota">Cada semana (de jueves a miércoles) trae <b>{{ bolsa() }} minutos</b> de tolerancia. El horario contra el que se mide es de
               <b>hora en punto o media hora</b> y sale de las propias checadas de la persona: quien entra 8:32 y 8:36 tiene horario de 8:30, no de 8:00.
               Los minutos de más se suman día por día, y aquí aparece quien <b>ya se pasó de los {{ bolsa() }}</b>: se cobra sólo el excedente.</p>
+            <!-- [RH.35.1] Un rango que cruza semanas: cada una trae su bolsa y el excedente se cuenta semana por semana (lo hace el
+                 servidor), así que «Min. tarde − Tolerancia» puede no dar «Excede»: se dice, para que nadie lo tome por un error. -->
+            @if (nSemanas() > 1) {
+              <p class="rt-nota rt-chica">Este periodo toca <b>{{ nSemanas() }} semanas</b>: la tolerancia de cada quien es de {{ bolsa() }} minutos por semana, y lo
+                que no se usa en una semana no pasa a la siguiente. Por eso «Min. tarde» menos «Tolerancia» no siempre da «Excede».</p>
+            }
             @if (!lista().usables.length && !lista().porConfirmar.length) {
               <p class="rt-vacio">Nadie agotó su tolerancia en este periodo. Los minutos sueltos que hubo cupieron en los {{ bolsa() }} de su semana.</p>
             }
@@ -62,7 +68,7 @@ import { departamentoDe, hora12, rebasados } from '../reporte-formato';
                 <td role="cell" data-label="Departamento">{{ depto(p) }}</td>
                 <td class="mono" role="cell" data-label="Entra">{{ entra(p) }}</td>
                 <td class="num" role="cell" data-label="Min. tarde">{{ p.atrasoBrutoMin }}</td>
-                <td class="num" role="cell" data-label="Tolerancia">{{ bolsa() }}</td>
+                <td class="num" role="cell" data-label="Tolerancia">{{ tolerancia(p) }}</td>
                 <td class="num rt-exc" role="cell" data-label="Excede">{{ p.retardoRealMin }} min</td>
               </tr>
             }
@@ -105,6 +111,10 @@ export class RhToleranciaComponent {
   readonly mide = computed(() => this.est.datos()?.mideRetardo ?? true);
   readonly bolsa = computed(() => this.est.datos()?.bolsaSemanalMin ?? 15);
   readonly lista = computed(() => rebasados(this.est.datos()));
+  /** `[RH.35.1]` Cuántas semanas de nómina toca el periodo (una, salvo con un rango libre). */
+  readonly nSemanas = computed(() => this.est.semanasDelPeriodo().length);
+  /** `[RH.35.1]` Su bolsa en el periodo: la de cada semana que trae (el servidor las recorta al periodo). Con una semana, la de siempre. */
+  tolerancia(p: HrPersonaAsistencia): number { return this.bolsa() * Math.max(1, p.semanas?.length ?? 1); }
 
   depto(p: HrPersonaAsistencia): string { return departamentoDe(p); }
   entra(p: HrPersonaAsistencia): string { return hora12(p.horarioAsignado?.entrada ?? p.horario ?? '') || '—'; }

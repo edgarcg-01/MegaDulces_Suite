@@ -1,6 +1,6 @@
 import type { DepositoEfectivoDto, DiaEfectivoDto, EfectivoTiendaDto } from '@megadulces/contracts';
 
-import { canalDelDeposito, leerLlave, VENTANA_LLAVE_DIAS } from './efectivo-tienda.llave';
+import { canalDelDeposito, llaveDelRenglon, VENTANA_LLAVE_DIAS } from './efectivo-tienda.llave';
 import { VENTANA_COBRO_DIAS, type HechosEfectivoTienda } from './efectivo-tienda.query';
 
 /**
@@ -17,8 +17,10 @@ const diasEntre = (a: string, b: string): number =>
   Math.round((Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86_400_000);
 
 export function armarEfectivoTienda(h: HechosEfectivoTienda): EfectivoTiendaDto {
+  // Sin las claves leídas no se sabe si es un cliente: la llave pegada al folio no se elige.
+  const esClaveDeCliente = (clave: string): boolean => h.clavesDeCliente?.has(clave) ?? true;
   const depositos: DepositoEfectivoDto[] = h.renglones.map((r) => {
-    const llave = leerLlave([r.concepto, r.referencia], r.fecha, h.sucursales);
+    const llave = llaveDelRenglon(r, h.sucursales, esClaveDeCliente);
     let testigo: DepositoEfectivoDto['testigo'] = null;
     let candidatos: number | null = null;
     if (llave) {

@@ -11,7 +11,7 @@ import { RutaFirmaComponent } from './ruta-firma.component';
   imports: [RutaFirmaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-ruta-firma class="cr-vista" boton="Recibir corte" sinQuien="Cerrar sin quien reciba" (firma)="v.recibirCorte($event)" (sinFirma)="v.entregarCorte()">
+    <app-ruta-firma class="cr-vista" boton="Recibir corte" sinQuien="Cerrar sin quien reciba" siSinQuien="Sí, cerrar el día" consecuencia="El día se cierra y queda anotado que nadie recibió el dinero. No se puede deshacer." (firma)="v.recibirCorte($event)" (sinFirma)="v.entregarCorte()">
       <div><p>Quien supervisa recibe</p><p class="cr-t1">{{ dinero(contado()) }}</p></div>
       @if (v.devueltos().length) {
         <section>

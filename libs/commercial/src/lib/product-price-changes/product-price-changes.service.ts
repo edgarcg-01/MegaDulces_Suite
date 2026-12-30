@@ -1,17 +1,22 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import type { Knex } from 'knex';
 import {
+  armarPlanDeFichaUnica,
   armarPlanDePrecio,
+  armarPlanDeVolumen,
   cambiarEstado,
   fichasDistintasEntreServidores,
   detectarTipo,
   historialDeEstados,
+  leerReglaDeRedondeo,
   ObjectStorageService,
   sanitizarNombre,
   TenantContextService,
   TenantKnexService,
   TransicionNoPermitida,
   type EstadoDePrecioEnServidor,
+  type PlanDePrecioEnServidor,
+  type ReglaDeRedondeo,
 } from '@megadulces/platform-core';
 import {
   PRODUCT_PRICE_EVIDENCE_MAX_BYTES,
@@ -26,7 +31,9 @@ import {
   type ProductPriceChangeStatus,
   type ProductPriceChangeSummaryDto,
   type ProductPriceEvidenceDto,
+  type ProductPriceSheetDto,
   type ProductPriceStateDto,
+  type ProductPriceVolumeDto,
   type ProposeProductPriceChangeDto,
 } from '@megadulces/contracts';
 import {
@@ -34,9 +41,11 @@ import {
   casillasAFilas,
   estadoADto,
   faltantes,
+  fichaUnicaADto,
   filasAPlan,
   folioDe,
   huellaDeEstados,
+  huellaDeFichaUnica,
   mismaCaptura,
   MOTIVO_DE_VISTA_PREVIA,
   planADto,
@@ -51,12 +60,19 @@ import {
   type PropuestaValidada,
 } from './estado-de-precio';
 import { FICHAS_DEL_PRODUCTO_SQL, LISTA_DEL_PRODUCTO_SQL, SERVIDORES_ESPERADOS_SQL, TRAMOS_DEL_PRODUCTO_SQL } from './estado-de-precio.sql';
+import { avanceDeLaCaptura } from './testigo-de-ficha-unica';
+import type { CasillaDelTestigo } from './testigo-de-kepler';
+import { cambiosPublicados, conElPlan, escalasDelPlan, normalDespues, PRECIO_NORMAL_SQL, type FilaDelCatalogo } from './precio-publicado';
 
 const CAMBIO = 'commercial.product_price_changes';
 const CASILLA = 'commercial.product_price_change_fields';
 const MAQUINA = 'product_price_change';
 /** ⛔ Súbela cuando cambie el armador (`precio-producto.armador.ts`): el plan guardado se reproduce con su versión. */
 export const VERSION_DEL_ARMADOR = 'CPK.1.2@2026-12-21';
+/** `[CPK.1.7.3]` La del armador de escalas (`precio-por-volumen.armador.ts`), con la misma regla. */
+export const VERSION_DEL_ARMADOR_DE_VOLUMEN = 'CPK.1.7.2@2026-12-29';
+/** `[CPK.1.8.3]` La de la ficha única (`ficha-unica.armador.ts`), con la misma regla. */
+export const VERSION_DEL_ARMADOR_DE_FICHA_UNICA = 'CPK.1.8.2@2026-12-30';
 const ESTADOS: ProductPriceChangeStatus[] = ['proposed', 'approved', 'rejected', 'cancelled', 'expired', 'captured'];
 /** `[CPK.1.4]` Dónde vive la evidencia en el almacenamiento privado. Sólo lo que está aquí se firma para abrirse. */
 const CARPETA_DE_EVIDENCIA = 'cpk/evidencia';
@@ -70,9 +86,13 @@ export interface ArchivoDeEvidencia {
 
 /** `[CPK.1.4]` Lo que se guardó en `inputs.servers` al proponer: la ficha de cada base tal como se leyó. */
 interface FichaGuardada {
-  ficha?: { proveedor?: string; unidades?: [string | null, string | null, string | null]; iva?: string | null; ieps?: string | null };
+  servidor?: string;
+  ficha?: { proveedor?: string; precios?: (string | null)[]; unidades?: [string | null, string | null, string | null]; iva?: string | null; ieps?: string | null };
   lista?: { proveedor?: string }[];
 }
+
+/** `[CPK.1.7.3]` Lo que vio quien propuso un precio por volumen: se guarda para que quien aprueba vea lo mismo. */
+interface VolumenGuardado extends ProductPriceVolumeDto { notices: Record<string, string[]> }
 
 interface Lectura {
   estados: EstadoDePrecioEnServidor[];
@@ -90,7 +110,7 @@ interface FilaCambio {
   kind: ProductPriceChangeSummaryDto['kind'];
   branch: string | null;
   status: ProductPriceChangeStatus;
-  inputs: { fingerprint?: string } & Record<string, unknown>;
+  inputs: { fingerprint?: string; kepler_fingerprint?: string; volume?: VolumenGuardado; sheet?: ProductPriceSheetDto } & Record<string, unknown>;
   proposed: Record<string, unknown>;
   planner_version: string;
   reason: string;
@@ -103,6 +123,15 @@ interface FilaCambio {
   captured_at: Date | string | null;
   match: 'match' | 'mismatch' | 'partial' | null;
 }
+
+/** Los tipos que mueven un precio por volumen a propósito: guardan la escala, lo publicado y los avisos. */
+const LLEVA_VOLUMEN: ProductPriceChangeSummaryDto['kind'][] = ['volume', 'price_sheet'];
+
+/**
+ * `[CPK.1.8.5]` Los que reemplazó la ficha única: no se aceptan propuestas nuevas. Los que están abiertos siguen su camino
+ * (se aprueban, se rechazan, se cancelan y el testigo los cierra).
+ */
+export const TIPOS_REEMPLAZADOS: ProductPriceChangeSummaryDto['kind'][] = ['markup', 'price', 'volume'];
 
 const iso = (v: Date | string | null | undefined): string | null => (v == null ? null : new Date(v).toISOString());
 const mayuscula = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -125,6 +154,8 @@ const mayuscula = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 @Injectable()
 export class ProductPriceChangesService {
   private readonly logger = new Logger(ProductPriceChangesService.name);
+  /** Las pruebas de los cambios que quedaron abiertos la vacían para poder crearlos. */
+  protected reemplazados = TIPOS_REEMPLAZADOS;
 
   constructor(
     private readonly tk: TenantKnexService,
@@ -241,16 +272,55 @@ export class ProductPriceChangesService {
   private validar(dto: Partial<ProposeProductPriceChangeDto> | undefined, exigirMotivo: boolean): PropuestaValidada {
     const v = validarPropuesta(dto, { exigirMotivo });
     if (!v.ok) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'PROPUESTA_INVALIDA', message: v.errores.join('; '), errores: v.errores });
+    if (this.reemplazados.includes(v.valor.kind)) {
+      throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'TIPO_REEMPLAZADO', message: 'El markup, el precio y el precio por volumen ahora se proponen juntos en «Markup y precios»: recarga la página.' });
+    }
     return v.valor;
   }
 
-  private planear(v: PropuestaValidada, l: Lectura, activo: ProductPriceActiveChangeDto | null) {
-    const planes = armarPlanDePrecio(l.estados, v.propuesta, v.motivo ?? MOTIVO_DE_VISTA_PREVIA);
+  /** `[CPK.1.8.3]` La regla de redondeo del tenant. Sin renglón o sin modo: apagada. */
+  private async regla(trx: Knex.Transaction): Promise<ReglaDeRedondeo> {
+    const r = (await trx('commercial.pricing_settings').where({ tenant_id: this.tenantCtx.requireTenantId() })
+      .first('redondeo_modo', 'redondeo_tope_pct')) as { redondeo_modo: string | null; redondeo_tope_pct: string | null } | undefined;
+    try {
+      return leerReglaDeRedondeo(r?.redondeo_modo, r?.redondeo_tope_pct);
+    } catch (e) {
+      this.logger.error(`[CPK.1.8.3] ${(e as Error).message}`);
+      throw new ConflictException({ statusCode: 409, error: 'Conflict', code: 'REGLA_DE_REDONDEO', message: 'La regla para redondear precios tiene un valor que esta ficha no usa: avisa a Sistemas.' });
+    }
+  }
+
+  private async planear(trx: Knex.Transaction, v: PropuestaValidada, l: Lectura, activo: ProductPriceActiveChangeDto | null) {
+    let planes: PlanDePrecioEnServidor[], sheet: ProductPriceSheetDto | null = null, huella = huellaDeEstados(l.estados);
+    if (v.propuesta.kind === 'price_sheet') {
+      const regla = await this.regla(trx);
+      const p = l.estados.length ? armarPlanDeFichaUnica(l.estados, v.propuesta.unidades, regla, v.motivo ?? MOTIVO_DE_VISTA_PREVIA) : null;
+      planes = p?.planes ?? [];
+      sheet = p && fichaUnicaADto(p, regla);
+      huella = huellaDeFichaUnica(l.estados, regla);
+    } else {
+      planes = v.propuesta.kind === 'volume'
+        ? armarPlanDeVolumen(l.estados, v.propuesta)
+        : armarPlanDePrecio(l.estados, v.propuesta, v.motivo ?? MOTIVO_DE_VISTA_PREVIA);
+    }
     const veredicto = sePuedeProponer({
       kind: v.kind, sucursal: v.sucursal, estados: l.estados, planes, faltantes: l.faltantes, distintos: l.distintos,
       motivo: v.motivo, activo: activo ? { folio: activo.folio, status: activo.status } : null,
     });
-    return { planes, veredicto };
+    return { planes, veredicto, sheet, huella };
+  }
+
+  /**
+   * `[CPK.1.7.3]` La escala como se captura y lo que la Suite publica antes y después. Se calcula con las reglas de
+   * `analytics.product_volume_tiers` (`precio-publicado.ts`), porque la vista sólo sabe decir el «antes».
+   */
+  private async volumen(trx: Knex.Transaction, codigo: string, l: Lectura, planes: PlanDePrecioEnServidor[]): Promise<ProductPriceVolumeDto | null> {
+    if (planes.some((p) => p.motivos.length) || !planes.some((p) => p.casillas.length)) return null;
+    const tenantId = this.tenantCtx.requireTenantId();
+    const r = await trx.raw(PRECIO_NORMAL_SQL, [tenantId, codigo]);
+    const catalogo = ((r.rows ?? []) as FilaDelCatalogo[])[0] ?? null;
+    const scales = escalasDelPlan(planes), despues = conElPlan(l.estados, planes);
+    return { scales, published: cambiosPublicados(l.estados, despues, catalogo, scales.map((s) => s.unit), normalDespues(l.estados, despues, catalogo)) };
   }
 
   async vistaPrevia(dto: ProposeProductPriceChangeDto): Promise<ProductPriceChangePlanDto> {
@@ -258,7 +328,7 @@ export class ProductPriceChangesService {
     return this.tk.run(async (trx) => {
       const l = await this.leer(trx, v.codigo);
       const activo = await this.activo(trx, v.codigo);
-      const { planes, veredicto } = this.planear(v, l, activo);
+      const { planes, veredicto, sheet, huella } = await this.planear(trx, v, l, activo);
       return {
         product_code: v.codigo,
         kind: v.kind,
@@ -270,6 +340,9 @@ export class ProductPriceChangesService {
         can_propose: veredicto.puede,
         why_not: veredicto.porQueNo,
         applies_without_second_signature: seAplicaSinSegundaFirma(v),
+        volume: LLEVA_VOLUMEN.includes(v.kind) ? await this.volumen(trx, v.codigo, l, planes) : null,
+        sheet,
+        fingerprint: v.kind === 'price_sheet' ? huella : null,
       };
     });
   }
@@ -294,11 +367,20 @@ export class ProductPriceChangesService {
         }
 
         const l = await this.leer(trx, v.codigo);
-        const { planes, veredicto } = this.planear(v, l, null);
+        const { planes, veredicto, sheet, huella } = await this.planear(trx, v, l, null);
+        // `[CPK.1.8.3]` Se propone lo que se vio: si Kepler, la regla o el cálculo ya son otros, los precios también.
+        if (v.kind === 'price_sheet' && v.huella !== huella) {
+          throw new ConflictException({
+            statusCode: 409, error: 'Conflict', code: 'VISTA_PREVIA_VIEJA',
+            message: v.huella ? 'Los precios cambiaron desde que los calculaste: revísalos otra vez antes de proponer.' : 'Falta calcular los precios antes de proponer.',
+          });
+        }
         if (!veredicto.puede) {
           throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'NO_SE_PUEDE_PROPONER', message: veredicto.porQueNo.join('; '), errores: veredicto.porQueNo });
         }
 
+        const deVolumen = LLEVA_VOLUMEN.includes(v.kind) ? await this.volumen(trx, v.codigo, l, planes) : null;
+        const volume: VolumenGuardado | null = deVolumen && { ...deVolumen, notices: Object.fromEntries(planes.map((p) => [p.servidor, p.avisos])) };
         const tenantId = this.tenantCtx.requireTenantId();
         const [c] = (await trx(CAMBIO)
           .insert({
@@ -307,9 +389,12 @@ export class ProductPriceChangesService {
             kind: v.kind,
             branch: v.sucursal,
             status: 'proposed',
-            inputs: JSON.stringify({ fingerprint: huellaDeEstados(l.estados), read_at: l.leidoAl, servers: l.estados }),
+            inputs: JSON.stringify({
+              fingerprint: huella, read_at: l.leidoAl, servers: l.estados, ...(volume ? { volume } : {}),
+              ...(sheet ? { sheet, kepler_fingerprint: huellaDeEstados(l.estados) } : {}),
+            }),
             proposed: JSON.stringify(v.guardada),
-            planner_version: VERSION_DEL_ARMADOR,
+            planner_version: v.kind === 'price_sheet' ? VERSION_DEL_ARMADOR_DE_FICHA_UNICA : v.kind === 'volume' ? VERSION_DEL_ARMADOR_DE_VOLUMEN : VERSION_DEL_ARMADOR,
             reason: v.motivo,
             evidence_url: v.evidencia,
             created_by: uid,
@@ -370,11 +455,18 @@ export class ProductPriceChangesService {
       if (c.status === 'proposed') {
         // §4.8: lo que se aprueba es lo que se vio. Si Kepler ya es otro, el plan guardado ya no sirve.
         const l = await this.leer(trx, c.product_code);
-        if (huellaDeEstados(l.estados) !== c.inputs?.fingerprint) {
-          const motivo = 'lo vivo en Kepler cambió desde que se propuso: el plan guardado ya no corresponde';
+        const kepler = huellaDeEstados(l.estados);
+        const hoy = c.kind === 'price_sheet' ? huellaDeFichaUnica(l.estados, await this.regla(trx)) : kepler;
+        if (hoy !== c.inputs?.fingerprint) {
+          // Kepler igual y la huella no: cambió la regla de redondeo o el cálculo.
+          const porLaRegla = c.kind === 'price_sheet' && kepler === c.inputs?.kepler_fingerprint;
+          const motivo = porLaRegla
+            ? 'la regla de redondeo cambió desde que se propuso: los precios sugeridos ya son otros'
+            : 'lo vivo en Kepler cambió desde que se propuso: el plan guardado ya no corresponde';
           await cambiarEstado(trx, { machine: MAQUINA, table: CAMBIO, id, to: 'expired', actor: uid, reason: motivo, nombre, set: { updated_by: uid, updated_at: trx.fn.now() } });
           this.logger.warn(`[CPK.1.3] ${folioDe(c.number)} vencido al aprobar: ${motivo}`);
-          return this.resultado({ ...c, status: 'expired' }, 'expired', 'Se venció: Kepler cambió desde que se propuso. Propónlo de nuevo con lo que hay hoy.');
+          return this.resultado({ ...c, status: 'expired' }, 'expired',
+            `Se venció: ${porLaRegla ? 'la regla para redondear' : 'Kepler'} cambió desde que se propuso. Propónlo de nuevo con lo que hay hoy.`);
         }
       }
       await cambiarEstado(trx, {
@@ -419,7 +511,10 @@ export class ProductPriceChangesService {
         machine: MAQUINA, table: CAMBIO, id, to: 'cancelled', actor: uid, reason: nota, nombre: `El cambio ${folioDe(c.number)}`,
         set: { updated_by: uid, updated_at: trx.fn.now() },
       });
-      return this.resultado({ ...c, status: 'cancelled' }, 'done', 'Cancelado.');
+      // `[CPK.1.8.4]` Lo que el testigo ya vio se queda guardado; la Suite no lo regresa en Kepler.
+      const visto = c.status === 'approved' && (await trx(CASILLA).where({ change_id: id }).whereIn('result', ['equal', 'different']).first('id'));
+      return this.resultado({ ...c, status: 'cancelled' }, 'done',
+        visto ? 'Cancelado. Lo que ya se capturó en Kepler no se regresa solo: revisa ahí el producto.' : 'Cancelado.');
     });
   }
 
@@ -442,6 +537,8 @@ export class ProductPriceChangesService {
       // La descripción se lee de Kepler, no se copia: la de la base más baja que tenga la ficha.
       trx.raw(`(SELECT btrim(i.c2) FROM kepler_ods.kdii i WHERE i.c1 = c.product_code ORDER BY i.sucursal LIMIT 1) AS description`),
       trx.raw(`(SELECT count(*)::int FROM ${CASILLA} f WHERE f.change_id = c.id) AS fields_total`),
+      // `[CPK.1.8.4]` Sin contar lo que sólo «no se ha visto»: eso no es una captura.
+      trx.raw(`CASE WHEN c.status = 'approved' THEN (SELECT min(f.observed_at) FROM ${CASILLA} f WHERE f.change_id = c.id AND f.result IN ('equal', 'different')) END AS half_captured_since`),
     ];
   }
 
@@ -462,6 +559,7 @@ export class ProductPriceChangesService {
       fields_total: Number(r['fields_total'] ?? 0),
       proposed_by_me: r['mine'] === true,
       match: (r['match'] as ProductPriceChangeSummaryDto['match']) ?? null,
+      half_captured_since: iso(r['half_captured_since'] as Date | null),
     };
   }
 
@@ -499,7 +597,7 @@ export class ProductPriceChangesService {
         // El orden de Kepler (lista, ficha, bitácora, tramos): las casillas nacen en la misma transacción, con la
         // misma hora, así que el orden se reconstruye y no se lee de created_at.
         trx(CASILLA).where({ change_id: id })
-          .select('server', 'kepler_table', 'row_key', 'field', 'old_value', 'planned_value', 'observed_value', 'result')
+          .select('id', 'server', 'kepler_table', 'row_key', 'field', 'old_value', 'planned_value', 'observed_value', 'observed_at', 'result')
           .orderByRaw(`server, CASE kepler_table WHEN 'kdpv_prov_prod' THEN 1 WHEN 'kdii' THEN 2 WHEN 'kdpv_bitacora_precios' THEN 3 ELSE 4 END, row_key, length(field), field`));
       const historia = await historialDeEstados(trx, { tenantId: this.tenantCtx.requireTenantId(), table: CAMBIO, id });
       // `[CPK.1.4]` Las unidades, los impuestos y los proveedores salen de lo que se leyó al proponer (inputs), no de
@@ -511,6 +609,8 @@ export class ProductPriceChangesService {
         ...(filas as FilaCasilla[]).filter((f) => f.kepler_table === 'kdpv_prov_prod').map((f) => f.row_key),
       ];
       const nombres = await this.nombresDeProveedores(trx, proveedores);
+      const entradas = r['inputs'] as FilaCambio['inputs'] | null;
+      const guardado = entradas?.volume ?? null;
       const evidencia = (r['evidence_url'] as string | null) ?? null;
       return {
         ...this.resumen(r),
@@ -524,10 +624,14 @@ export class ProductPriceChangesService {
         supplier_names: nombres,
         decision_note: (r['decision_note'] as string | null) ?? null,
         planner_version: r['planner_version'] as string,
-        servers: filasAPlan(filas as FilaCasilla[]),
+        servers: filasAPlan(filas as FilaCasilla[]).map((s) => ({ ...s, notices: guardado?.notices?.[s.server] ?? [] })),
         history: historia.cambios.map((h) => ({ at: h.en, from: h.de, to: h.a, who: h.quien, reason: h.motivo })),
         history_complete: historia.completo,
         captured_at: iso(r['captured_at'] as Date | null),
+        volume: guardado && { scales: guardado.scales, published: guardado.published },
+        sheet: entradas?.sheet ?? null,
+        capture: r['kind'] !== 'price_sheet' ? null : avanceDeLaCaptura(filas as CasillaDelTestigo[],
+          leidas.map((s) => ({ servidor: s.servidor ?? '', unidades: s.ficha?.unidades ?? [], precios: s.ficha?.precios ?? [] }))),
       };
     });
   }

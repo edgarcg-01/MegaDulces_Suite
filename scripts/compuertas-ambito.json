@@ -404,6 +404,16 @@
       "scripts|.js"
     ]
   },
+  "check-tabla-del-anio.js": {
+    "nombre": "tabla-del-anio",
+    "ms": 520,
+    "claves": [
+      "apps|.js",
+      "apps|.ts",
+      "libs|.js",
+      "libs|.ts"
+    ]
+  },
   "check-template-literals.js": {
     "nombre": "templates",
     "ms": 7621,

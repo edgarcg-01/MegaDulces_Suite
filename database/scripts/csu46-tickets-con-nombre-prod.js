@@ -96,7 +96,7 @@ function tabla(titulo, tickets, eje) {
 (async () => {
   const u = url();
   if (!u) throw new Error('Falta PROD_DB_URL / DATABASE_URL_NEW en .env');
-  console.log(`host ${new URL(u).host} · FECHA DE CORTE ${hoy} · gracia ${T.DIAS_DE_GRACIA} días · ventana de globales ±${T.VENTANA_GLOBAL_DIAS}`);
+  console.log(`host ${new URL(u).host} · FECHA DE CORTE ${hoy} · gracia ${T.DIAS_DE_GRACIA} días · ventana de globales −${T.VENTANA_GLOBAL.antes}/+${T.VENTANA_GLOBAL.despues}`);
   const c = new Client({ connectionString: u, application_name: 'csu46-tickets-con-nombre-prod' });
   await c.connect();
   let rojo = false;

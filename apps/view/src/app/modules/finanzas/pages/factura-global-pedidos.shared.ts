@@ -39,7 +39,8 @@ export function accionDe(x: { dia: DiaFacturaGlobalDto; pedido: PedidoFacturaGlo
   const s = x.pedidos.sucursales.find((y) => y.codigo === x.dia.sucursal);
   if (!s) return 'kepler';
   if (x.dia.estado !== 'por_timbrar') return null;
-  if (x.dia.fecha < x.pedidos.desde) return 'tarde';
+  // `[CSU.GL.6.3]` La semana se puede pedir hasta dos días después de su cierre, aunque ya sea el mes siguiente.
+  if (x.dia.semana ? x.dia.fecha < (x.pedidos.desde_semana ?? x.pedidos.desde) : x.dia.fecha < x.pedidos.desde) return 'tarde';
   if (!x.permiso || !s.puede) return 'contabilidad';
   return s.tope_lleno ? 'tope' : 'timbrar';
 }

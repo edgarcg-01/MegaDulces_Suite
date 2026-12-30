@@ -139,7 +139,7 @@ describe('[CPK.1.4] los errores con palabras de Compras', () => {
 
 describe('[CPK.1.4] lo que se teclea', () => {
   const vacia = (o: Partial<CapturaDeCambio> = {}): CapturaDeCambio => ({
-    product_code: 'X1', kind: 'markup', supplier_code: '', cost: '', discounts: ['', '', ''], markups: ['', '', ''], prices: ['', '', ''],
+    product_code: 'X1', kind: 'price_sheet', supplier_code: '', cost: '', discounts: ['', '', ''],
     branch: '', reason: '', evidence_key: null, ...o,
   });
 
@@ -151,10 +151,10 @@ describe('[CPK.1.4] lo que se teclea', () => {
     expect(normalizarDecimal('')).toBeNull();
   });
 
-  it('markup: sólo cambia la unidad que se tecleó; sin ninguna, no hay plan que pedir', () => {
+  it('markup y precios: viaja lo que se tocó; sin nada, no hay plan que pedir', () => {
     expect(armarPropuesta(vacia())).toBeNull();
-    expect(armarPropuesta(vacia({ markups: ['', '15', ''] }))).toMatchObject({ kind: 'markup', markups: [null, '15', null] });
-    expect(armarPropuesta(vacia({ markups: ['abc', '', ''] }))).toBeNull();
+    expect(armarPropuesta(vacia({ sheet: [{ unit: 'PZA', markup: '15' }] }))).toEqual({ product_code: 'X1', kind: 'price_sheet', reason: '', sheet: [{ unit: 'PZA', markup: '15' }] });
+    expect(armarPropuesta(vacia({ kind: 'markup', sheet: [{ unit: 'PZA', markup: '15' }] }))).toBeNull(); // el tipo viejo ya no se propone
   });
 
   it('costo del proveedor: costo y proveedor obligatorios; descuento vacío es cero; la evidencia viaja', () => {

@@ -13,6 +13,7 @@ import type { Knex } from 'knex';
 import { LISTAS_SEGUIMIENTO } from '../seguimiento/seguimiento';
 import { unidadBaseDeLaFicha } from './unidad-de-la-ficha';
 import type { ProductoDePrevencion } from './salida-y-entrada';
+import { leerLugaresSinVisitar, type LoDelPrimerConteo } from './lugares-sin-visitar';
 
 /** Una tienda vende todos los días: sin movimientos en este rato antes del último conteo, el ODS está detenido. */
 export const ODS_DETENIDO_H = 12;
@@ -49,16 +50,24 @@ export async function leerPrevencionDelAjuste(
   const fichas = await unidadBaseDeLaFicha(trx, rows.map((x) => x.sku), f.kepler_code);
   const contados = rows.filter((x) => x.recount_id != null);
   const { movido, sin_medir } = contados.length ? await leerMovido(trx, f, contados.map((x) => ({ sku: x.sku, hasta: x.contado_en as string }))) : { movido: new Map<string, number>(), sin_medir: null };
+  const lugares = await leerLugaresSinVisitar(trx, f.id, contados.map((x) => x.recount_id as string));
   const productos = new Map<string, ProductoDePrevencion>();
   for (const x of rows) {
     const contado = x.recount_id != null;
     productos.set(x.sku, {
       sku: x.sku, recount_id: x.recount_id, contado, recuento: x.recuento, kepler_al_recontar: x.kepler,
+      sin_visitar: contado ? sinVisitarDe(lugares.get(x.recount_id as string), x.contado_al_cierre) : 0,
       contado_al_cierre: x.contado_al_cierre, lo_fijo_el_cierre: x.lo_fijo_el_cierre, sin_ficha: fichas.size > 0 && !fichas.has(x.sku),
       movido: !contado || sin_medir ? null : movido.get(x.sku) ?? 0,
     });
   }
   return { productos, sin_medir, fichas_sin_leer: rows.length > 0 && !fichas.size };
+}
+
+/** Lo que no se visitó sólo se da por bueno si lo contado por lugar suma lo del cierre (ley 4); si no, `null`. */
+function sinVisitarDe(l: LoDelPrimerConteo | undefined, alCierre: number | null): number | null {
+  if (!l || l.sin_visitar <= 0) return 0;
+  return Math.abs(l.en_todos - (alCierre ?? 0)) < 0.01 ? l.sin_visitar : null;
 }
 
 /** Lo que entró menos lo que salió de cada producto, del corte a la hora en que se contó. */

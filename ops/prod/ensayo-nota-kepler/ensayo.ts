@@ -87,7 +87,7 @@ async function main(): Promise<void> {
             (SELECT string_agg(btrim(c4::text) || '-' || btrim(c5::text) || '-' || btrim(c6) || '=' || c20::text, ' ' ORDER BY c6) FROM md.kdxe
               WHERE btrim(c2) = $4 AND c3 = 'A' AND (btrim(c4::text) || '|' || btrim(c5::text) || '|' || btrim(c6)) = ANY($5::text[])) AS saldos,
             (SELECT string_agg(row_to_json(g)::text, ' ') FROM md.kdxg g WHERE btrim(c1) = 'PESOS' AND btrim(c2) = $2 AND btrim(c3) = $4) AS kdxg,
-            (SELECT string_agg(row_to_json(x)::text, ' ' ORDER BY btrim(x.c1)) FROM md.kdc126 x WHERE btrim(x.c1) IN ('201', '513', '122', '122-001', '122-002')) AS kdc126`,
+            (SELECT string_agg(row_to_json(x)::text, ' ' ORDER BY btrim(x.c1)) FROM md.kdc1${tabla.slice(4, 6)} x WHERE btrim(x.c1) IN ('201', '513', '122', '122-001', '122-002')) AS kdc126`,
     [llave, p.sucursal, p.nota.uuid, p.acreedor, folios])).rows[0]);
   const antes = await foto();
 
