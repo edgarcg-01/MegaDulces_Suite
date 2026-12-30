@@ -27,6 +27,8 @@ export interface PriceChange {
   delta: number | null;
   es_baja: boolean;
   hora: string | null;
+  /** `[CPK.1.7.6]` Un precio por volumen: desde qué cantidad regía y desde cuál rige. */
+  volumen?: { desde_anterior: number | null; desde_nuevo: number | null } | null;
 }
 /** `[ETQ-CAMBIOS.6]` Una plaza que la bitácora SÍ puede servir. `ultimo_dia` deja ver de un
  *  vistazo si alguna se quedó atrás, sin tener que entrar a cada una. */

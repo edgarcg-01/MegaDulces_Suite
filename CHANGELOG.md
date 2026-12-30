@@ -10,6 +10,13 @@
 
 ## [Unreleased]
 
+### Added — Etiquetas › Cambios de precio: la tienda se entera de un precio por volumen (CPK.1.7.6 · 2026-12-29)
+- Cuando la Suite ve en Kepler un precio por volumen aprobado, la sucursal recibe el aviso y el producto sale en su lista para reimprimir, con la cantidad y el precio: «3+ $9.00».
+- Avisa sólo lo que cambia la etiqueta: el primer nivel de cada presentación. Si se mueve un nivel de más arriba, no avisa.
+- Si los demás cambios de ese día todavía no llegan de la sucursal, la lista dice que no está completa.
+- En el celular, cada presentación ocupa su renglón y el precio ya no se corta.
+- Sin migración.
+
 ### Changed — Caja de Ruta Directa: el traspaso de la sucursal y la revisión de la interfaz (RD.CAJA.12 · 2026-12-29)
 - La carga del camión se llama «Traspaso», como en la operación, y se puede contar con el día cerrado: en Padre Hidalgo se carga la tarde anterior.
 - Un traspaso que sólo ajusta el inventario de la ruta ya no se ofrece como carga. Queda aparte, con su nota y con «Sí subió» por si la mercancía de verdad subió.
