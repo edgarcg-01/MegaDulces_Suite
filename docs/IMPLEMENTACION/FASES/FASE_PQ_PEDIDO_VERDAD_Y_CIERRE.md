@@ -3355,6 +3355,8 @@ FICHA: Comprarle a quien de verdad entrega
 | D63 | ¿El Calendario cuenta la compra al proveedor real como pedido de la línea? | Sí, si los productos son de esa línea | Si no, avisaría que falta pedir lo ya pedido | **Edgar ✓ 2026-12-23** |
 | D64 | ¿Se cambian las órdenes ya abiertas a `CD012`? | No: se reciben como hasta hoy | Cambiarlas es tocar documentos asentados (ley 3) | **Edgar ✓ 2026-12-23** |
 | D66 | ¿Y si la clave del proveedor cambió de dueño en Kepler? | No se propone: si el nombre de la entrada no es el que la clave tiene hoy, se muestra y el comprador elige | `CD045` tiene entradas de este año con dos nombres distintos: la orden saldría a otra empresa | **Edgar ✓ 2026-12-23** |
+| D67 | ¿Se recuerda el costo que capturó el comprador? | Sí, para el mismo producto y proveedor: aparece escrito con su fecha y quién lo capturó, y se confirma en cada pedido. Deja de proponerse a los 30 días de tecleado, o antes si llega una entrada con el costo bien | Volver a teclearlo en cada pedido es doble trabajo; sin fecha ni plazo, un precio viejo se confirmaría sin mirar | **Edgar ✓ 2026-12-29** |
+| D68 | ¿Se enseña el costo de la última entrada cuando está «por revisar»? | Sí, con su fecha y «parece traer impuestos». Sólo se ve: ni se llena solo ni se le quita el 16 % | Hoy el comprador lo busca en otro lado | **Edgar ✓ 2026-12-29** |
 | D65 | ¿Cuándo sale R1? | Después del 5-ene, al terminar el inventario de la 02. R0 puede empezar con el «sí» | Respeta la veda | **Edgar ✓ 2026-12-23** |
 
 **Lo que esto no puede resolver:** conocer el precio de un proveedor que nunca ha entregado el producto (se captura, en
@@ -3461,6 +3463,12 @@ mercancía entró a nombre de otro proveedor dice «Llegó de …» con la fecha
 - **Lo que no ve:** una entrada que no cita la orden. Y se mira en Pedido porque de «Órdenes abiertas» la orden sale al recibirse.
 - **Miré** la pestaña con datos de ejemplo en los mismos tres tamaños y en oscuro. En 750 y en 390 el «Llegó de …» queda a la derecha de la tabla
   y hay que desplazarla; el filtro y el detalle de la fila sí se ven.
+
+**D67 y D68 (2026-12-29, 🔨, en local y sin subir):** contestadas por Edgar a Francisco por mensaje.
+- **Sin tabla ni migración nueva:** el costo y su origen ya se guardan en el renglón; en `supplier_choice.captured` queda qué día se tecleó y quién.
+- **Confirmar no lo rejuvenece:** los 30 días corren desde que se tecleó. Lo de una requisición cancelada no se propone.
+- **La referencia sale sólo si la entrada parece traer impuestos.** En otra unidad, o de una clave que cambió de dueño, el número confundiría.
+- **Probado** en una base local con el rol de la app: `test-newdb-comprar-a-servidor.js`, 70 de 70.
 
 Confirmado por Edgar el 2026-12-24 (sí a los cinco, contestado a Francisco por mensaje):
 1. El freno de «otra unidad» se agregó a D61 después de la firma.

@@ -34,6 +34,16 @@ describe('[PQ.203] a quién se le compra', () => {
     expect(costoDeProveedor(OFERTA, 'otro', undefined)).toEqual({ estado: 'falta', motivo: 'no ha entregado este producto en 12 meses' });
     expect(costoDeProveedor(OFERTA, 'dos', 1100)).toMatchObject({ estado: 'ok', costo: 1100, fuente: 'captured' });
   });
+  it('⛔ lo recordado y la última entrada se enseñan, pero sigue faltando hasta que la persona lo confirma', () => {
+    const REC = { supplier_id: 'dos', box_cost: 1090, date: '2026-12-10', by: 'ANA' };
+    const o: BuyFromProduct = { ...OFERTA, captured: [REC], options: [OFERTA.options[0],
+      opcion('dos', 'DOS', { status: 'review', issue: 'looks_taxed', receipt: RECIBO, last_box_cost: 1264.4 })] };
+    const c = costoDeProveedor(o, 'dos', undefined);
+    expect(c).toMatchObject({ estado: 'falta', recordado: REC, referencia: { costo: 1264.4, fecha: '2026-12-19' } });
+    expect(resumir([c])).toMatchObject({ estado: 'falta', min: null, recordado: REC, referencia: { min: 1264.4, max: 1264.4 } });
+    expect(costoDeProveedor(o, 'otro', undefined)).not.toHaveProperty('recordado');      // es de otro proveedor
+    expect(costoDeProveedor(o, 'dos', 1090)).toMatchObject({ estado: 'ok', fuente: 'captured' });
+  });
   it('con varias sucursales manda lo que falta, y el costo dice de cuánto a cuánto', () => {
     const ok = costoDeProveedor(OFERTA, 'uno', undefined);
     expect(resumir([ok, { estado: 'falta', motivo: 'x' }])).toMatchObject({ estado: 'falta', motivo: 'x' });

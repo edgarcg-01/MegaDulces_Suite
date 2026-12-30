@@ -182,6 +182,36 @@ const mig = require('../migrations-newdb/20261224123413_pq203_comprar_a_quien_en
       const suc = await trx.transaction((sp) => svc.insertRequisition(sp, T, de([ren(P1)]), { deSucursal: true }));
       ok(!!suc.id, 'lo que manda una sucursal desde Autoabasto sigue saliendo a la línea');
 
+      console.log('\n3b) El costo capturado se propone 30 días, y la última entrada se enseña (Edgar, 2026-12-29)');
+      await trx.raw('SAVEPOINT recuerda');
+      const recuerda = async (p = SIN) => (await api.options({ items: [{ product_id: p.id, warehouse_id: W7 }] })).products[0].captured;
+      const teclea = async (costo) => (await crea(de([elige(SIN, UNO, costo, 'captured')])))[0].id;
+      const envejece = (id, d) => comoDueno(() => trx.raw(`UPDATE commercial.purchase_requisition_lines SET supplier_choice = jsonb_set(supplier_choice, '{captured,on}', to_jsonb(?::text)) WHERE requisition_id = ?`, [dia(d), id]));
+      const m = await recuerda();
+      const deUno = (xs) => xs.find((x) => x.supplier_id === UNO);
+      ok(m.length === 2 && deUno(m).box_cost === 333 && deUno(m).date === HOY && !!deUno(m).by && !('by_id' in deUno(m)), `propone lo capturado, uno por proveedor, con su fecha y quién (${JSON.stringify(m)})`);
+      ok((await recuerda(P2)).length === 0, 'control: el producto que nadie capturó no propone nada');
+      ok((await rechaza(/falta capturar el costo/, de([elige(SIN, UNO, 333)]))).bien, '⛔ lo recordado no pasa solo: sin capturarlo o confirmarlo no se genera');
+      const vieja = await teclea(350);
+      ok(deUno(await recuerda()).box_cost === 350, 'el último que se tecleó gana');
+      await envejece(vieja, -30);
+      ok(deUno(await recuerda())?.date === dia(-30), 'a los 30 días todavía se propone');
+      const otra = await teclea(350);
+      ok((await lineas(otra))[0].supplier_choice.captured.on === dia(-30), '⛔ confirmarlo no lo rejuvenece: conserva la fecha en que se tecleó');
+      await envejece(otra, -31);
+      ok(!deUno(await recuerda()), '⛔ a los 31 ya no se propone, ni regresa el anterior');
+      const nuevo = await teclea(360);
+      ok(deUno(await recuerda()).box_cost === 360 && deUno(await recuerda()).date === HOY, 'uno distinto empieza de nuevo, con la fecha de hoy');
+      await trx('commercial.purchase_requisitions').where({ id: nuevo }).update({ estado: 'cancelled' });
+      ok(deUno(await recuerda())?.box_cost !== 360, '⛔ el de una requisición cancelada no se propone');
+      await teclea(370);
+      await comoDueno(() => documento(20, 'PRB97A', 'PROVEEDOR UNO', dia(-1), [[SIN, 24, 31]]));
+      const conEntrada = (await api.options({ items: [{ product_id: SIN.id, warehouse_id: W7 }] })).products[0].options.find((x) => x.code === 'PRB97A');
+      ok(conEntrada.cost.status === 'ok' && conEntrada.cost.box_cost === 372, 'con una entrada buena manda la entrada: 31 × 12 = 372');
+      ok(o(IVA1).options[0].cost.last_box_cost === 696, 'la que parece traer impuestos se enseña de referencia: 58 × 12 = 696');
+      ok(xc.products.every((p) => p.options[0].cost.last_box_cost === null), '⛔ la que está en otra unidad no se enseña como costo por caja');
+      await trx.raw('ROLLBACK TO SAVEPOINT recuerda');
+
       console.log('\n4) El costo de hoy es el del elegido (escenario 9)');
       await comoDueno(() => trx('analytics.replenishment_plan').where({ tenant_id: T }).whereIn('product_id', [P1.id, SIN.id]).update({ caja_cost: 1100 }));
       let v = (await svc.getRequisition(RQ));

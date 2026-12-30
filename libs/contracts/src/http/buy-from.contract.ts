@@ -18,7 +18,11 @@ export interface BuyFromReceipt { branch: string; folio: string; date: string }
 export type BuyFromCost =
   /** `verified: false` = ninguna otra entrada cercana lo confirma. */
   | { status: 'ok'; box_cost: number; base_cost: number; verified: boolean; receipt: BuyFromReceipt }
-  | { status: 'review'; issue: BuyFromCostIssue; receipt: BuyFromReceipt | null };
+  /** `last_box_cost` = lo que dice esa entrada, sólo de referencia: nunca se usa como costo. */
+  | { status: 'review'; issue: BuyFromCostIssue; receipt: BuyFromReceipt | null; last_box_cost?: number | null };
+
+/** Lo último que alguien capturó para ese proveedor: se propone hasta 30 días y el comprador lo confirma en cada pedido. */
+export interface BuyFromCaptured { supplier_id: string; box_cost: number; date: string; by: string | null }
 
 export interface BuyFromOption {
   /** `null` = entregó en Kepler y no tiene ficha en la Suite: se muestra y no se puede elegir. */
@@ -35,6 +39,7 @@ export interface BuyFromProduct {
   line: { supplier_id: string; code: string; name: string };
   proposed: { code: string | null; reason: BuyFromReason; receipt: BuyFromReceipt | null };
   options: BuyFromOption[];
+  captured?: BuyFromCaptured[];
 }
 
 /** `enabled: false` = ninguna de las líneas pedidas está encendida (o falta la migración): todo sale como siempre. */

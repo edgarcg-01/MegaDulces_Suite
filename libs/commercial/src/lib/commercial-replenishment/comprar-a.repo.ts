@@ -9,10 +9,10 @@
  */
 import type { Knex } from 'knex';
 import type {
-  BuyFromCost, BuyFromCostIssue, BuyFromCostSource, BuyFromLineSupplier, BuyFromProduct, BuyFromReason, BuyFromReceipt, OpenSupplierLine,
+  BuyFromCaptured, BuyFromCost, BuyFromCostIssue, BuyFromCostSource, BuyFromLineSupplier, BuyFromProduct, BuyFromReason, BuyFromReceipt, OpenSupplierLine,
 } from '@megadulces/contracts';
 import {
-  CostoDelProveedor, costoDelProveedor, costoEnCaja, EntradaDeProducto, mismoNombre, MotivoPorRevisarEnCaja, postores, Propuesta, proponerProveedor,
+  CostoDelProveedor, costoDelProveedor, costoEnCaja, costoPorCaja, EntradaDeProducto, mismoNombre, MotivoPorRevisarEnCaja, postores, Propuesta, proponerProveedor,
 } from './comprar-a';
 import { entradasDeLineas, lineasEncendidas } from './comprar-a.lectura';
 import { factoresDeCaja } from './factor-de-caja';
@@ -48,8 +48,14 @@ export interface ContextoComprarA {
   costoMesa: Map<string, number>;
   /** Fichas vivas de la Suite por clave de Kepler. */
   fichas: Map<string, { id: string; name: string }>;
+  /** Lo último que se capturó, por producto. */
+  capturados: Map<string, CostoRecordado[]>;
   hoy: string;
 }
+
+export interface CostoRecordado extends BuyFromCaptured { by_id: string | null }
+/** Cuánto se sigue proponiendo un costo capturado, desde el día en que se tecleó (Edgar, 2026-12-29). */
+export const DIAS_CAPTURADO = 30;
 
 export interface ParProducto { product_id: string; warehouse_id: string }
 
@@ -86,6 +92,32 @@ async function leerCostos(db: Db, tenantId: string, pares: readonly ParProducto[
   return { factor, costoMesa };
 }
 
+/**
+ * El último costo capturado de cada producto y proveedor, si se TECLEÓ hace 30 días o menos. ⛔ La fecha es la de la
+ * captura original (`supplier_choice.captured`): confirmarlo otra vez no lo rejuvenece, o un precio viejo viviría para
+ * siempre. Lo de una requisición cancelada no cuenta.
+ */
+async function leerCapturados(db: Db, tenantId: string, productIds: string[], hoy: string): Promise<Map<string, CostoRecordado[]>> {
+  const { rows } = await db.raw(
+    `SELECT x.product_id, x.supplier_id, x.unit_cost, x.dia, x.by_id, COALESCE(NULLIF(btrim(u.nombre), ''), u.username) AS quien
+       FROM (SELECT DISTINCT ON (l.product_id, l.supplier_id) l.product_id, l.supplier_id, l.unit_cost,
+                    COALESCE(l.supplier_choice #>> '{captured,on}', to_char(r.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD')) AS dia,
+                    COALESCE((l.supplier_choice #>> '{captured,by}')::uuid, r.created_by) AS by_id
+               FROM commercial.purchase_requisition_lines l
+               JOIN commercial.purchase_requisitions r ON r.tenant_id = l.tenant_id AND r.id = l.requisition_id
+              WHERE l.tenant_id = ? AND l.product_id = ANY(?::uuid[]) AND l.supplier_cost_source = 'captured'
+                AND l.supplier_id IS NOT NULL AND l.unit_cost > 0 AND r.estado <> 'cancelled'
+              ORDER BY l.product_id, l.supplier_id, r.created_at DESC, r.folio DESC, l.id) x
+       LEFT JOIN identity.users u ON u.id = x.by_id
+      WHERE x.dia::date >= ?::date - ?::int`, [tenantId, productIds, hoy, DIAS_CAPTURADO]);
+  const out = new Map<string, CostoRecordado[]>();
+  for (const r of rows as Array<{ product_id: string; supplier_id: string; unit_cost: string; dia: string; by_id: string | null; quien: string | null }>) {
+    out.set(r.product_id, [...(out.get(r.product_id) ?? []),
+      { supplier_id: r.supplier_id, box_cost: Number(r.unit_cost), date: r.dia, by: r.quien, by_id: r.by_id }]);
+  }
+  return out;
+}
+
 /** Todo lo que hace falta para decidir, leído UNA vez por lote. `null` = nada que elegir: sale como siempre. */
 export async function leerContexto(db: Db, tenantId: string, pares: readonly ParProducto[], hoy: string): Promise<ContextoComprarA | null> {
   const ok = pares.filter((p) => esUuid(p.product_id) && esUuid(p.warehouse_id));
@@ -101,7 +133,7 @@ export async function leerContexto(db: Db, tenantId: string, pares: readonly Par
       WHERE tenant_id = ? AND deleted_at IS NULL AND btrim(code) = ANY(?) ORDER BY btrim(code), updated_at DESC`,
     [tenantId, [...new Set(entradas.map((e) => e.supplier_code))]]);
   return {
-    productos, entradas, hoy, ...(await leerCostos(db, tenantId, ok.filter((p) => productos.has(p.product_id)))),
+    productos, entradas, hoy, capturados: await leerCapturados(db, tenantId, [...productos.keys()], hoy), ...(await leerCostos(db, tenantId, ok.filter((p) => productos.has(p.product_id)))),
     fichas: new Map((rows as Array<{ code: string; id: string; name: string }>).map((r) => [r.code, { id: r.id, name: r.name }])),
   };
 }
@@ -143,7 +175,9 @@ export function costoDe(
   const c = costoEnCaja(costoBaseDe(ctx.entradas, productId, supplierCode), ctx.factor.get(llave), ctx.costoMesa.get(llave));
   return c.estado === 'ok'
     ? { status: 'ok', box_cost: c.costo_caja, base_cost: c.costo_base, verified: c.comprobado, receipt: recibo(c.entrada) }
-    : { status: 'review', issue: MOTIVO[c.motivo], receipt: c.entrada ? recibo(c.entrada) : null };
+    : { status: 'review', issue: MOTIVO[c.motivo], receipt: c.entrada ? recibo(c.entrada) : null,
+      // Sólo cuando parece traer impuestos: en otra unidad, o de otra empresa, el número no sirve ni de referencia.
+      last_box_cost: c.motivo === 'parece_con_impuestos' && c.entrada?.costo_base ? costoPorCaja(c.entrada.costo_base, ctx.factor.get(llave)) : null };
 }
 
 /** Lo que la mesa ofrece para un renglón. */
@@ -159,6 +193,7 @@ export function ofrecer(ctx: ContextoComprarA, par: ParProducto): BuyFromProduct
       supplier_id: ctx.fichas.get(e.supplier_code)?.id ?? null, code: e.supplier_code, name: e.nombre_hoy ?? e.supplier_name,
       last_receipt: recibo(e), cost: costoDe(ctx, p.id, par.warehouse_id, e.supplier_code),
     })),
+    captured: (ctx.capturados.get(p.id) ?? []).map(({ supplier_id, box_cost, date, by }) => ({ supplier_id, box_cost, date, by })),
   };
 }
 
@@ -231,6 +266,7 @@ const CERCA = 0.01;
 export async function revisarEleccion(
   db: Db, tenantId: string, ctx: ContextoComprarA | null,
   req: { warehouse_id: string; supplier_id?: string | null; lines: readonly RenglonComprado[] },
+  userId: string | null = null,
 ): Promise<EleccionGuardada[]> {
   const abiertos = ctx ? req.lines.filter((l) => ctx.productos.has(l.product_id)) : [];
   // Trae elección y su línea ya no está encendida (se apagó con la pantalla abierta): guardarla callado mentiría.
@@ -271,6 +307,8 @@ export async function revisarEleccion(
       if (!Number.isFinite(mandado) || mandado <= 0) { no.push(`${p.sku}: el costo capturado debe ser mayor que cero`); return null; }
     }
     const oferta = ofrecer(ctx, { product_id: p.id, warehouse_id: wh });
+    // El mismo costo que se le propuso conserva su fecha y a quien lo tecleó; uno distinto empieza de nuevo.
+    const antes = ctx.capturados.get(p.id)?.find((c) => c.supplier_id === elegido.id && Math.abs(c.box_cost - mandado) < 0.0001);
     return {
       unit_cost: costo.status === 'ok' ? costo.box_cost : mandado,
       columnas: {
@@ -279,6 +317,7 @@ export async function revisarEleccion(
         supplier_choice: JSON.stringify({
           chosen: { code: elegido.code, name: elegido.name, cost: costo }, line_code: p.line.code,
           proposed: oferta?.proposed ?? null, options: oferta?.options ?? [],
+          ...(fuente === 'captured' ? { captured: antes ? { on: antes.date, by: antes.by_id } : { on: ctx.hoy, by: esUuid(userId) ? userId : null } } : {}),
         }),
       },
     };

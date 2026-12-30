@@ -28,12 +28,20 @@ import { type GrupoProveedores, type ResumenComprarA, textoCosto } from './pedid
         @if (resumen().motivo; as motivo) {
           <span class="ca-par"><label class="ca-f" [attr.for]="idCampo() + '-c'">Costo por caja sin impuestos</label>
           <p-inputnumber [inputId]="idCampo() + '-c'" mode="currency" currency="MXN" locale="es-MX" [min]="0" [maxFractionDigits]="4"
-                         inputmode="decimal" [inputStyle]="estiloCosto" [ngModel]="capturado()" (ngModelChange)="capturar.emit($event)"
-                         (keydown.enter)="siguiente.emit()"
+                         inputmode="decimal" [inputStyle]="estiloCosto" [ngModel]="capturado() ?? resumen().recordado?.box_cost ?? null" (ngModelChange)="teclear($event)"
+                         (keydown.enter)="enter()"
                          [ariaLabel]="'Costo por caja sin impuestos, ' + producto()"></p-inputnumber></span>
+          @if (resumen().recordado; as r) {
+            <button type="button" class="ca-lnk" (click)="confirmar()" [attr.aria-label]="'Confirmar costo de ' + producto()">Confirmar costo</button>
+            <span class="ca-falta"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Confirma si sigue igual: {{ pesos(r.box_cost) }}, capturado el {{ r.date | date:'dd/MM/yy' }}@if (r.by) { por {{ r.by }} }</span>
+          } @else {
           <span [class]="resumen().estado === 'falta' ? 'ca-falta' : 'ca-nota'">
             @if (resumen().estado === 'falta') { <i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Captura el costo: } @else { Capturado: }
             {{ motivo }}</span>
+          }
+          @if (resumen().referencia; as ref) {
+            <span class="ca-nota">Última entrada, {{ ref.fecha | date:'dd/MM/yy' }}: {{ rango(ref) }} por caja, parece traer impuestos</span>
+          }
         } @else if (resumen().estado === 'ok') {
           <span class="ca-nota"><strong class="ca-m">{{ costo() }}</strong> por caja sin impuestos
             @if (resumen().recibo; as e) { · entrada del {{ e.date | date:'dd/MM/yy' }} en {{ e.branch | sucursal }} }
@@ -72,5 +80,27 @@ export class PedidoComprarAComponent {
   /** El campo interno de `p-inputnumber` se estila por su entrada, no con `::ng-deep` (DESIGN §S). */
   readonly estiloCosto = { width: '8rem', 'text-align': 'right', 'font-variant-numeric': 'tabular-nums' };
 
+  /** La persona cambió lo que se le propuso: Enter ya no confirma lo recordado. */
+  private tocadoEn: string | null = null;
+  private get campo(): string { return `${this.idCampo()}|${this.proveedorId()}`; }   // con otro proveedor empieza de nuevo
+  private get tocado(): boolean { return this.tocadoEn === this.campo; }
+  teclear(v: number | null): void {
+    // El campo puede avisar al salir sin que nadie haya cambiado nada: eso no es confirmar.
+    if (this.capturado() == null && !this.tocado && v === this.resumen().recordado?.box_cost) return;
+    this.tocadoEn = this.campo;
+    this.capturar.emit(v);
+  }
+  enter(): void {
+    if (this.resumen().recordado && !this.tocado) this.confirmar(); else this.siguiente.emit();
+  }
+  confirmar(): void {
+    const r = this.resumen().recordado;
+    if (!r) return;
+    document.getElementById(this.idCampo() + '-c')?.focus();   // el botón se quita: el foco no se pierde
+    this.capturar.emit(r.box_cost);
+    this.siguiente.emit();
+  }
+  pesos(v: number): string { return textoCosto({ min: v, max: v }); }
+  rango(r: { min: number; max: number }): string { return textoCosto(r); }
   costo(): string { return textoCosto(this.resumen()); }
 }

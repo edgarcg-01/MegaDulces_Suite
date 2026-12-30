@@ -1,4 +1,4 @@
-import type { BuyFromCostIssue, BuyFromCostSource, BuyFromProduct, BuyFromReceipt } from '@megadulces/contracts';
+import type { BuyFromCaptured, BuyFromCostIssue, BuyFromCostSource, BuyFromProduct, BuyFromReceipt } from '@megadulces/contracts';
 
 /**
  * `[PQ.203]` «Se le compra a» en la mesa: qué proveedor lleva cada producto de una línea encendida y con qué costo.
@@ -9,7 +9,8 @@ export interface ProveedorRef { id: string; name: string }
 
 export type CostoComprarA =
   | { estado: 'ok'; costo: number; fuente: BuyFromCostSource; recibo: BuyFromReceipt | null; confirmado: boolean; motivo: string | null }
-  | { estado: 'falta'; motivo: string }
+  /** `referencia` y `recordado` sólo se muestran: el costo cuenta hasta que la persona lo captura o lo confirma. */
+  | { estado: 'falta'; motivo: string; referencia?: { costo: number; fecha: string }; recordado?: BuyFromCaptured }
   | { estado: 'sin_proveedor' | 'cargando' | 'error' };
 
 const MOTIVO: Record<BuyFromCostIssue, string> = {
@@ -37,9 +38,12 @@ export function costoDeProveedor(oferta: BuyFromProduct, proveedorId: string, ca
     return { estado: 'ok', costo: o.cost.box_cost, fuente: 'last_receipt', recibo: o.cost.receipt, confirmado: o.cost.verified, motivo: null };
   }
   const motivo = MOTIVO[o?.cost.status === 'review' ? o.cost.issue : 'no_receipts'];
+  const recordado = oferta.captured?.find((x) => x.supplier_id === proveedorId);
   return capturado != null && capturado > 0
     ? { estado: 'ok', costo: capturado, fuente: 'captured', recibo: null, confirmado: true, motivo }
-    : { estado: 'falta', motivo };
+    : { estado: 'falta', motivo, ...(o?.cost.status === 'review' && o.cost.last_box_cost && o.cost.receipt
+      ? { referencia: { costo: o.cost.last_box_cost, fecha: o.cost.receipt.date } } : {}),
+    ...(recordado ? { recordado } : {}) };
 }
 
 export interface ResumenComprarA {
@@ -50,6 +54,9 @@ export interface ResumenComprarA {
   confirmado: boolean;
   /** Por qué se captura el costo. Se conserva ya capturado, para poder corregirlo. */
   motivo: string | null;
+  /** Lo que se propone mientras falta: lo capturado hace 30 días o menos, y lo que dice la última entrada. */
+  recordado?: BuyFromCaptured;
+  referencia?: { min: number; max: number; fecha: string };
 }
 /** «$1,200.00», o de cuánto a cuánto si cambia por sucursal. */
 export function textoCosto({ min, max }: Pick<ResumenComprarA, 'min' | 'max'>): string {
@@ -65,10 +72,13 @@ export function resumir(costos: readonly CostoComprarA[]): ResumenComprarA {
   const ok = costos.filter((c): c is Extract<CostoComprarA, { estado: 'ok' }> => c.estado === 'ok');
   const falta = costos.find((c): c is Extract<CostoComprarA, { estado: 'falta' }> => c.estado === 'falta');
   const montos = ok.map((c) => c.costo);
+  const refs = costos.flatMap((c) => (c.estado === 'falta' && c.referencia ? [c.referencia] : []));
   return {
     estado, min: montos.length ? Math.min(...montos) : null, max: montos.length ? Math.max(...montos) : null,
     recibo: ok.find((c) => c.recibo)?.recibo ?? null, confirmado: ok.every((c) => c.confirmado),
     motivo: falta?.motivo ?? ok.find((c) => c.motivo)?.motivo ?? null,
+    ...(falta?.recordado ? { recordado: falta.recordado } : {}),
+    ...(refs.length ? { referencia: { min: Math.min(...refs.map((x) => x.costo)), max: Math.max(...refs.map((x) => x.costo)), fecha: refs[0].fecha } } : {}),
   };
 }
 

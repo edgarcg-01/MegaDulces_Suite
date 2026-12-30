@@ -250,4 +250,28 @@ describe('[PQ.203] «Se le compra a» en la mesa', () => {
     mete(P1); cajas(P1, '01', 1);
     expect(c.carrito()).toMatchObject({ pendientes: 1, porCompletar: 0 });
   });
+
+  it('el costo recordado sale escrito, no cuenta hasta confirmarlo, y tras generar se vuelve a leer', async () => {
+    const REC = { supplier_id: 'dos', box_cost: 1050, date: '2026-12-20', by: 'ANA' };
+    const lee = vi.fn((items: { product_id: string; warehouse_id: string }[]) => of({ enabled: true, suppliers: [],
+      products: items.map((x) => ({ ...oferta(x), captured: x.product_id === 'p2' ? [REC] : [] })) }));
+    const { c, f, mete, cajas, compras, crear } = montar({ extra: { buyFromOptions: lee } });
+    mete(P2); cajas(P2, '01', 1); cajas(P2, '04', 0);
+    c.abrirCarrito(); f.detectChanges();
+    const li = () => document.querySelector('.pr-cart-i')!;
+    expect(li().textContent).toMatch(/Confirma si sigue igual: \$1,050\.00, capturado el 20\/12\/26 por ANA/);
+    expect(c.carrito().porCompletar).toBe(1);
+    c.buildReq();
+    expect(compras()).toEqual([]);                                 // no pasa solo
+    await f.whenStable();                                          // el campo ya trae el costo propuesto
+    [...li().querySelectorAll('button')].find((b) => b.textContent?.includes('Confirmar costo'))!.click(); f.detectChanges();
+    expect(c.carrito().porCompletar).toBe(0);
+    c.buildReq();
+    expect(compras().map((d) => [d.lines[0].unit_cost, d.lines[0].supplier_cost_source])).toEqual([[1050, 'captured']]);
+    const antes = lee.mock.calls.length;
+    c.confirmarPlan(); f.detectChanges();
+    expect(crear).toHaveBeenCalledTimes(1);
+    mete(P2);
+    expect(lee.mock.calls.length).toBeGreaterThan(antes);
+  });
 });

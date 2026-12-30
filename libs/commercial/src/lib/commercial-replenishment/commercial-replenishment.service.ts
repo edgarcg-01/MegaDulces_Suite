@@ -4947,7 +4947,7 @@ export class CommercialReplenishmentService {
     const eleccion = srcTypes.has('branch') || opts?.deSucursal ? lines.map(() => null)
       : await revisarEleccion(trx, tenantId,
         opts?.comprarA !== undefined ? opts.comprarA : await this.contextoComprarA(trx, tenantId, [dto]),
-        { warehouse_id: dto.warehouse_id, supplier_id: dto.supplier_id, lines }).catch((e: unknown) => { throw aHttp(e); });
+        { warehouse_id: dto.warehouse_id, supplier_id: dto.supplier_id, lines }, userId).catch((e: unknown) => { throw aHttp(e); });
     lines.forEach((l, i) => { const e = eleccion[i]; if (e) lines[i] = { ...l, unit_cost: e.unit_cost }; });
 
     {

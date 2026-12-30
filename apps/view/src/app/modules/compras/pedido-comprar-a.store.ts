@@ -121,6 +121,8 @@ export class PedidoComprarAStore {
   olvidar(pids?: ReadonlySet<string>): void {
     const quedan = <T>(m: Readonly<Record<string, T>>) =>
       Object.fromEntries(pids ? Object.entries(m).filter(([k]) => !pids.has(k.split('|')[0])) : []) as Record<string, T>;
+    // Lo recién generado puede traer un costo capturado: la siguiente vez se vuelve a leer, para que se proponga.
+    if (pids) this.ofertas.update((m) => new Map([...m].filter(([k]) => !pids.has(k.split('|')[0]))));
     this.elegidos.set(quedan(this.elegidos()));
     this.capturados.set(quedan(this.capturados()));
   }
