@@ -18224,3 +18224,8 @@ Pedido de Francisco (2026-12-20): escribir costos y precios desde la Suite en el
 - [ ] **[CPK.R3]** ⬜ Ola 2: campos descriptivos de la ficha. «Sí» de Edgar el 2026-12-30, después de los precios y con su ficha cerrada antes del código (D35).
 - [ ] **[CPK.R4]** ⬜ Ola 3: unidades, factores, códigos de barras, impuestos y claves del SAT, con sus candados. «Sí» de Edgar el 2026-12-30, como R3. Los datos del CFDI viven en `kdfe33relprd`, que no se midió en `[CPK.0.2]`.
 - [ ] **[CPK.R5]** ⬜ Cerrar la puerta vieja: el Concentrador deja de editar costos y precios.
+
+## Fase CAU — Cobranza automática · plan en [`FASE_CAU_COBRANZA_AUTOMATICA`](FASES/FASE_CAU_COBRANZA_AUTOMATICA.md) §8
+
+- [x] **[CAU.8.4]** ✅ PROD 2026-12-30 (`7ee680009`) **Por autorizar** ordenado por riesgo: autorizar ya no pide motivo salvo en riesgo alto, que es más de 120 días de vencido (D-H3 reemplaza a D27, decisión de Edgar del 2026-12-30). Se miró en prod, en escritorio y a 390 px, en claro y oscuro. Abierto: a 390 px la tabla no se apila.
+- [x] **[CAU.8.6]** ✅ PROD 2026-12-30 (`7ee680009`) **La marca de Kepler** («lo escribió la Suite» / «capturado a mano» / «Falta en Kepler» / «No va a Kepler») en Cobros de clientes, la ficha de Cartera (Pagos del banco) y Depósitos (columna y filtro). Cobros de clientes pasa al menú de Crédito (`/finanzas/credito/cobros-clientes`) y sale de Bancos; el enlace viejo redirige con su mes. Se miró en prod, en escritorio y a 390 px, en claro y oscuro; la campana, sólo en el código, porque no había cobros sin timbre. Abiertos: la marca se corta a 390 px, Cobros de clientes tarda unos 20 s en cargar, y su encabezado cuenta como «se registrarían solos» depósitos que ya están en Kepler.
