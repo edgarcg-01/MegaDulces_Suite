@@ -170,6 +170,9 @@ const ENTRADA: Record<ProductPriceChangeKind, (c: CasillaDelTestigo) => boolean>
   branch_cost: (c) => c.kepler_table === 'kdpv_prov_prod' && ['c4', 'c5', 'c6'].includes(c.field),
   markup: (c) => c.kepler_table === 'kdii' && ['c87', 'c88', 'c89'].includes(c.field),
   price: (c) => c.kepler_table === 'kdii' && ['c87', 'c88', 'c89', 'c90', 'c91', 'c92'].includes(c.field),
+  // `[CPK.1.7.3]` Las cantidades (c4, c5) todavía no se leen aquí, así que un precio por volumen queda «sin ver» y no se
+  // cierra ni se vence solo. ⛔ No quitarlas de la lista: su comparación, por escala completa, es `[CPK.1.7.4]`.
+  volume: (c) => c.kepler_table === 'kdpv_prod_util' && ['c4', 'c5', 'c6'].includes(c.field),
 };
 /** Si lo que se teclea no dejó casillas (sólo cambia el tercer descuento), los totales del renglón lo identifican. */
 const RESPALDO: Record<ProductPriceChangeKind, (c: CasillaDelTestigo) => boolean> = {
@@ -177,6 +180,7 @@ const RESPALDO: Record<ProductPriceChangeKind, (c: CasillaDelTestigo) => boolean
   branch_cost: (c) => c.kepler_table === 'kdpv_prov_prod' && ['c8', 'c9', 'c10'].includes(c.field),
   markup: () => false,
   price: () => false,
+  volume: () => false,
 };
 
 /** Las casillas de una sucursal que dicen si se capturó. Vacío = no hay cómo saberlo (la sucursal queda sin ver). */

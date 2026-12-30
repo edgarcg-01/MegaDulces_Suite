@@ -31,6 +31,7 @@ export const TIPO_TEXTO: Record<ProductPriceChangeKind, string> = {
   markup: 'Markup',
   price: 'Precio',
   branch_cost: 'Costo de una sucursal',
+  volume: 'Precio por volumen',
 };
 
 export const ESTADO_TEXTO: Record<ProductPriceChangeStatus, string> = {
