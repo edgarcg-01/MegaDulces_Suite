@@ -78,6 +78,11 @@
 - Si Prevención recuenta un producto en unos lugares y no pasa por otro donde el inventario lo había contado (la bodega o un anaquel), la corrección ahora suma ese lugar con lo que se contó ahí. Antes esa mercancía desaparecía de Kepler.
 - Si lo recontado ya alcanza por sí solo todo lo que se había contado, no se suma nada: la mercancía sólo cambió de lugar.
 - La pantalla dice qué productos se sumaron así y cuáles no. Si lo contado por lugar no cuadra con el cierre, el ajuste se detiene.
+### Added — Prevención puede mandar a contar los productos en negativo (ICR.SEG.29 · 2026-12-30)
+- Almacén › Seguimiento: «Mandar negativos a contar» agrega a la lista los productos del inventario que están en negativo en Kepler y tuvieron salida desde el día del corte, o desde la fecha que elijas. Antes de mandarlos dice cuántos son.
+- Si la lista ya había terminado, se vuelve a abrir con su plazo completo. Los productos sin ficha de Kepler en la sucursal no se mandan, y se dice cuántos son.
+- **Changed:** si la rectificación del inventario ya salió a Kepler, lo que se cuente después no la cambia: se rectifica en Seguimiento, producto por producto. Un conteo que ya salió en esa rectificación no se puede volver a pedir.
+- Internal: sin migración. No escribe en Kepler.
 ### Added — Prevención puede pedir que un producto se vuelva a contar (ICR.SEG.28 · 2026-12-29)
 - Almacén › Seguimiento: en la ficha de un producto ya contado está «Volver a contar». Pide el motivo; el conteo anterior deja de valer, se conserva con su nombre y su hora, y el producto le sale a otra persona de la sucursal.
 - Sólo con la lista abierta y antes de rectificar.

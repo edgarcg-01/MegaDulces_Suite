@@ -21,10 +21,12 @@ import {
   DEFINICIONES_SEGUIMIENTO,
   elegirLaLista,
   LISTA_BUSCAR,
+  LISTA_RECONTAR,
   LISTAS_SEGUIMIENTO,
   MOTIVO_VENCIO,
   repartir,
   validarReglas,
+  type ListaSeguimiento,
   type ReglasDelSeguimiento,
   type RenglonDelCierre,
 } from './seguimiento';
@@ -153,6 +155,60 @@ export async function sembrarSeguimiento(trx: Knex.Transaction, countId: string,
     );
   }
   return { estado: 'sembrada', seguimiento_id: enc.id, buscar, recontar, vence: new Date(enc.due_at).toISOString() };
+}
+
+/** Un producto en negativo hoy en Kepler que está en el folio y no en su lista. */
+export interface NegativoPorContar { item_id: string; product_id: string; sku: string | null; lista: ListaSeguimiento; excluidos: string[] }
+
+/**
+ * `[ICR.SEG.29]` **Los negativos de Kepler que la lista no trae**, con salida desde `desde` (sin fecha, el día del corte).
+ *
+ * El cierre deja un negativo como está si nadie encontró el producto (clase E1), y uno ya ajustado puede volver a quedar en
+ * negativo si se vendió más de lo contado. Ninguno de los dos entraba a la lista.
+ * ⛔ Cada vista se lee UNA vez y materializada: unidas renglón por renglón, el plan las recalcula enteras.
+ */
+export async function leerNegativosPorContar(trx: Knex.Transaction, countId: string, desde: string | null): Promise<{ desde: string; productos: NegativoPorContar[] }> {
+  const f = (await trx('commercial.inventory_counts').where({ id: countId })
+    .first('warehouse_id', trx.raw(`to_char(COALESCE(cut_at, created_at) AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS dia`))) as { warehouse_id: string; dia: string } | undefined;
+  if (!f) throw new ErrorDelSeguimiento('no existe el folio');
+  const fecha = desde ?? f.dia;
+  const { rows } = await trx.raw(
+    `WITH neg AS MATERIALIZED (SELECT product_id FROM analytics.v_kepler_negative_stock WHERE warehouse_id = :almacen AND product_id IS NOT NULL AND ult_salida >= :fecha::date),
+          v AS MATERIALIZED (SELECT item_id, product_id, sku, counted_qty, counted_by FROM ${VISTA} WHERE count_id = :folio)
+     SELECT v.item_id::text AS item_id, v.product_id::text AS product_id, v.sku, COALESCE(v.counted_qty, 0) > 0 AS lo_encontraron, v.counted_by::text[] AS counted_by
+       FROM neg JOIN v ON v.product_id = neg.product_id
+      WHERE NOT EXISTS (SELECT 1 FROM ${RECUENTOS} r WHERE r.count_id = :folio AND r.item_id = v.item_id AND r.list = ANY(:listas::text[]))
+      ORDER BY v.sku`,
+    { almacen: f.warehouse_id, fecha, folio: countId, listas: [...LISTAS_SEGUIMIENTO] },
+  ) as { rows: { item_id: string; product_id: string; sku: string | null; lo_encontraron: boolean; counted_by: string[] | null }[] };
+  return {
+    desde: fecha,
+    productos: rows.map((r) => ({
+      item_id: r.item_id, product_id: r.product_id, sku: r.sku, lista: r.lo_encontraron ? LISTA_RECONTAR : LISTA_BUSCAR, excluidos: [...new Set(r.counted_by ?? [])],
+    })),
+  };
+}
+
+/**
+ * **Agregarlos a la lista**, y volver a abrirla si ya había terminado: el trabajo nuevo trae su plazo completo desde hoy.
+ * Cada tarea guarda quién la mandó y por qué (ley 3). Va con el candado del folio puesto por quien llama.
+ */
+export async function agregarNegativos(trx: Knex.Transaction, countId: string, productos: readonly NegativoPorContar[], actor: string, nota: string): Promise<{ reabierta: boolean; vence: string; una_tarea: string | null }> {
+  const enc = (await trx(SEG).where({ count_id: countId }).forUpdate().first('id', 'status', 'due_at')) as { id: string; status: string; due_at: Date | string } | undefined;
+  if (!enc) throw new ErrorDelSeguimiento('el folio no tiene lista de seguimiento');
+  if (!productos.length) return { reabierta: false, vence: new Date(enc.due_at).toISOString(), una_tarea: null };
+  const buscar = productos.filter((p) => p.lista === LISTA_BUSCAR).length;
+  const [una] = (await trx(RECUENTOS).insert(productos.map((p) => ({
+    tenant_id: trx.raw('public.current_tenant_id()'), count_id: countId, item_id: p.item_id, product_id: p.product_id, list: p.lista, status: 'pendiente',
+    excluded_user_ids: p.excluidos, recounted_at: null, note: `${todayMx()} ${nota}`, created_by: actor, updated_by: actor,
+  }))).returning('id')) as { id: string }[];
+  const [h] = (await trx(SEG).where({ id: enc.id }).update({
+    status: 'abierta', closed_at: null, closed_by: null, close_reason: null,
+    products_search: trx.raw('products_search + ?', [buscar]), products_recount: trx.raw('products_recount + ?', [productos.length - buscar]),
+    due_at: trx.raw(`GREATEST(due_at, ((date_trunc('day', clock_timestamp() AT TIME ZONE 'America/Mexico_City') + make_interval(days => days + 1)) AT TIME ZONE 'America/Mexico_City') - interval '1 second')`),
+    updated_at: trx.raw('clock_timestamp()'), updated_by: actor,
+  }).returning('due_at')) as { due_at: Date | string }[];
+  return { reabierta: enc.status !== 'abierta', vence: new Date(h.due_at).toISOString(), una_tarea: una.id };
 }
 
 /** Lo mínimo de un `Logger` de NestJS. */
