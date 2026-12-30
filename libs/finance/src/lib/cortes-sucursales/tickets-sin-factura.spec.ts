@@ -13,7 +13,7 @@
  *  · `UD1003-0042088` (hoy): hasta CSU.45 esperaba su global (reciente); sin espera se clasifica como cualquier otro.
  */
 import {
-  DIAS_DE_GRACIA, SQL_FACTURAS_DE_LOS_TICKETS, SQL_TICKETS_SIN_FACTURA, VENTANA_GLOBAL_DIAS, armarTicketsSinFactura,
+  DIAS_DE_GRACIA, SQL_FACTURAS_DE_LOS_TICKETS, SQL_TICKETS_SIN_FACTURA, VENTANA_GLOBAL, armarTicketsSinFactura,
   clasificarTicket, costoUtil, diasEntre, documentoDelTicket, importeDeClase, indexarFacturas, llaveTicket,
   parametrosFacturasDeLosTickets, parametrosTicketsSinFactura, resumirTicketsSinFactura,
   type ReferenciaCruda, type RenglonTicketCrudo, type TicketSinFacturaCrudo,
@@ -225,14 +225,18 @@ describe('[CSU.35] las dos consultas', () => {
     expect((SQL_TICKETS_SIN_FACTURA.match(/\?/g) ?? []).length).toBe(1);
   });
 
-  it(`la 2 lleva los días de los tickets ±${VENTANA_GLOBAL_DIAS} y las llaves, en el orden de sus 5 \`?\``, () => {
+  // `[CSU.GL.6.2]` 5 días antes y 15 después: una global semanal lleva la fecha de su domingo (D17) y se pide hasta dos días después.
+  it(`la 2 lleva los días de los tickets −${VENTANA_GLOBAL.antes}/+${VENTANA_GLOBAL.despues} y las llaves, en el orden de sus 5 \`?\``, () => {
     const [s, dias, llaves, s2, llaves2] = parametrosFacturasDeLosTickets(['03'], [C20447, CPARCIAL]);
     expect(s).toEqual(['03']);
     expect(s2).toEqual(['03']);
     expect(dias[0]).toBe('2026-03-08');
     expect(dias).toContain('2026-03-18');
     expect(dias).toContain('2026-08-31');
-    expect(dias).toHaveLength(22);
+    expect(dias).toContain('2026-03-28');
+    expect(dias).not.toContain('2026-03-29');
+    expect(dias).toContain('2026-09-10');
+    expect(dias).toHaveLength(42);
     expect(llaves).toEqual(['03|1|0020447', '03|2|0099999']);
     expect(llaves2).toBe(llaves);
     expect((SQL_FACTURAS_DE_LOS_TICKETS.match(/\?/g) ?? []).length).toBe(5);

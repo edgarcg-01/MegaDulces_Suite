@@ -1539,6 +1539,23 @@ puede timbrar el lunes.
   lunes), con quién la cambió y por qué (ley 5). El servicio, la exclusión con la conversión y la búsqueda en Kepler, por rango. Y lo que
   pidió la crítica: la restricción por rango junto con su `ON CONFLICT`, el candado de cada día de la semana, una sola ventana para que la
   conversión vea la global de la semana, y la global reconocida por sus tickets, no por cuántos son.
+
+  **Hecho, en local (2026-12-29), 🧪.** La migración `csugl62` le da al pedido su primer día (`period_start`; vacío es un día, como los
+  de antes) y su periodicidad, con dos CHECK que dicen qué es un periodo (la semana empieza en lunes o en día 1 y acaba en domingo o en
+  fin de mes; la diaria es un día) y una exclusión por rango: dos pedidos vivos que se traslapen no caben. El índice único por día se
+  queda, porque el código de antes lo nombra en su `ON CONFLICT` mientras se despliega el nuevo; el nuevo inserta sin nombrarlo. La
+  periodicidad vive en `finance.global_invoice_periodicity` (desde qué lunes, quién y por qué; la app sólo agrega renglones, con RLS),
+  sembrada con el piloto de D20. Sin renglón, la sucursal es diaria. El servicio pide la semana con su último día y toma el candado de
+  cada uno de sus días, en orden; la conversión de tickets y la global se excluyen por rango. En Kepler la global se reconoce por sus
+  tickets (`caja|folio`), no por cuántos son, y se busca entre las fechadas en el periodo y las que tomaron alguno de sus tickets; una
+  global cancelada se confirma por el folio guardado, y si el periodo tiene otra, no se pide otra más. La conversión y la global miran la
+  misma ventana: 5 días antes y 15 después (antes, ±5 volvía a ofrecer un ticket del lunes que ya iba en la global del domingo). Probado:
+  13 pruebas nuevas de unidad y 14 contra un Postgres 18 desechable con el rol de la app, entre ellas la carrera de una conversión a medio
+  confirmar contra la semana; de 8 mutaciones, 7 ponen una prueba en rojo, y la octava es equivalente (la vigencia sólo admite lunes).
+  Seis pruebas de antes cambian, con el visto del dev en turno (ley 16): reconocían la global por cuántos tickets tenía o miraban ±5 días.
+  ⚠️ **NO MEDIDO:** cuánto tarda en la sucursal más grande la búsqueda por tickets (lee los renglones de las globales de 21 días), y si
+  el alta de una semana cabe en `ESPERA_DEL_ALTA_MS` y `MINUTOS_ESCRIBIENDO`: los dice el piloto. Lo que pide al soltar: la migración,
+  antes que el código.
 - **R6c — la pestaña y el control (C3).** La semana con sus días, una «semana abierta» en lugar de «por timbrar», y el botón cuando
   cierra. El control `csugl1` juzga por periodo.
 - **R6d — el piloto (C4).** Yurécuaro. Finanzas operativo pide desde la Suite la semana del 4 al 10 de enero el lunes 11. Contabilidad revisa la póliza y el CFDI (también la fecha de la póliza, que el

@@ -151,6 +151,9 @@ export interface PedidoFacturaGlobalDto {
   /** ISO: cuándo se pidió, y cuándo cambió de estado por última vez. */
   pedida: string;
   cambio: string;
+  /** `[CSU.GL.6.2]` Sólo en el pedido de una semana: su primer día (`fecha` es el último) y `semanal`. Sin ellos, es de un día. */
+  desde?: string;
+  periodicidad?: 'semanal';
 }
 
 /** Una sucursal donde hoy se puede pedir la global desde aquí. En las que no están, se hace en Kepler. */
