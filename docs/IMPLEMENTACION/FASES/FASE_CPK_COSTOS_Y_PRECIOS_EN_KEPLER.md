@@ -1074,6 +1074,15 @@ y de ahí lo copian la caja y la ingesta.
     Las pruebas de hoy que proponen «Markup», «Precio» o «Precio por volumen» cambian con `[CPK.1.8.3]`: se pide permiso entonces, con
     la lista. Nada sale a prod durante la veda del inventario de la 02 (29-dic al 5-ene).
 
+    **Lo que quedó fijo al construir `[CPK.1.8.2]`** (2026-12-30; funciones puras, todavía sin API ni pantalla):
+
+    - Las distancias salen de la escala que tienen más sucursales, y queda una sola para todas; si alguna era distinta, se avisa.
+    - Con el markup de hoy también se guarda la ficha si su costo no es el de la lista: el precio iba a cambiar de todos modos.
+    - Una ficha que repite la unidad con dos markups se corrige aquí tecleando el que debe quedar. «Redondear» no elige por la persona.
+    - Un nivel que hoy tiene el rango al revés, un hueco o un tope al final frena hasta corregir sus cantidades en la misma ficha.
+    - Contra los 105 productos del 24-dic: sin cambio tecleado, ninguna casilla; al redondear, 97 pasan y 8 frenan con su motivo. De
+      432 precios sugeridos, 403 terminan en .00 o .50, 22 se quedan exactos por el tope y 7 por empate.
+
     **Sin medir:**
 
     | # | Qué | Cómo se cierra |

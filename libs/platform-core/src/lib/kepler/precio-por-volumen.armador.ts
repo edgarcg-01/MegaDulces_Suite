@@ -15,9 +15,10 @@
  * puede con él frena con su motivo.
  */
 import {
-  type CasillaDePrecio, despejarMarkup, type EstadoDePrecioEnServidor, frenosDeLaFicha, frenoSinCosto, lasUnidades, peldanos,
+  type CasillaDePrecio, despejarMarkup, type EstadoDePrecioEnServidor, frenosDeLaFicha, frenoSinCosto, lasUnidades,
   type PlanDePrecioEnServidor, precioKepler, primerRenglonDeLista, redondearDecimal, type TramoKepler, tramoCumple,
 } from './precio-producto.armador';
+import { costoDe, lugaresDe, nivelesDe } from './precio-escala.interno';
 import { mismo, n } from './precio-kepler.interno';
 import { nombreDeUnidad } from '@megadulces/contracts';
 
@@ -113,22 +114,6 @@ export function normalizarVolumen(entrada: unknown): { propuesta: PropuestaDeVol
 }
 const redondear = (v: string, escala: number): string => redondearDecimal(v, escala);
 
-/** Los niveles de una unidad como están hoy, de la menor cantidad a la mayor. */
-const nivelesDe = (e: EstadoDePrecioEnServidor, unidad: string): TramoKepler[] =>
-  e.tramos.filter((t) => t.unidad === unidad).sort((a, b) => n(a.desde) - n(b.desde) || n(a.nivel) - n(b.nivel));
-
-/** Los lugares de la ficha que llevan esa unidad: la ficha puede repetirla (paquete, paquete y caja). */
-const lugaresDe = (e: EstadoDePrecioEnServidor, unidad: string): number[] => {
-  const { activos } = peldanos(e.ficha);
-  return [0, 1, 2].filter((p) => activos[p] && e.ficha.unidades[p] === unidad);
-};
-/** El total de la lista con que Kepler calcula los niveles de esa unidad. `null` = no hay o no es uno solo. */
-function costoDe(e: EstadoDePrecioEnServidor, unidad: string): string | null {
-  const primero = primerRenglonDeLista(e.lista);
-  const totales = [...new Set(lugaresDe(e, unidad).map((p) => n(primero?.totales[p])))];
-  return totales.length === 1 && totales[0] > 0 ? redondear(String(totales[0]), 2) : null;
-}
-
 /**
  * El markup de un nivel, uno para toda la red. Si se tecleó el precio: primero el que ya tiene ese nivel en Kepler, si lo
  * da exacto (varios markups dan el mismo centavo, y cambiarlo sin necesidad ensucia el cambio); si no, el despejado.
@@ -175,9 +160,9 @@ function cambia(c: CasillaDePrecio): boolean {
 }
 
 /** Lo que conviene saber de una unidad en una base, sin frenar (D20). */
-function avisosDe(e: EstadoDePrecioEnServidor, x: EscalaResuelta, costo: string): string[] {
+function avisosDe(e: EstadoDePrecioEnServidor, x: EscalaResuelta, costo: string, normalNuevo?: string): string[] {
   const avisos: string[] = [], u = enPalabras(x.unidad);
-  const normal = e.ficha.precios[lugaresDe(e, x.unidad)[0]];
+  const normal = normalNuevo ?? e.ficha.precios[lugaresDe(e, x.unidad)[0]];
   let previo: { precio: number; rango: string } | null = null;
   for (const v of x.niveles) {
     const rango = rangoEnPalabras(v.desde, v.hasta);
@@ -200,8 +185,9 @@ const escalaComparable = (e: EstadoDePrecioEnServidor, unidad: string): string =
 /**
  * El plan de la red. Una unidad que ya está igual en todas las bases no entra; si cambia en una, entra completa en las
  * nueve, para que el testigo compare toda la escala. Recibe la propuesta ya normalizada, sin errores.
+ * `normales`: el precio normal que va a quedar por unidad, si el mismo cambio lo mueve (`[CPK.1.8.2]`); sólo para avisar.
  */
-export function armarPlanDeVolumen(estados: EstadoDePrecioEnServidor[], propuesta: PropuestaDeVolumen): PlanDePrecioEnServidor[] {
+export function armarPlanDeVolumen(estados: EstadoDePrecioEnServidor[], propuesta: PropuestaDeVolumen, normales: Record<string, string> = {}): PlanDePrecioEnServidor[] {
   const escalas: EscalaResuelta[] = propuesta.unidades.map((x) => ({
     unidad: x.unidad,
     niveles: x.niveles.map((v) => ({ desde: v.desde, hasta: v.hasta ?? String(EN_ADELANTE), markup: markupDe(v, x.unidad, estados), precio: v.precio })),
@@ -245,7 +231,7 @@ export function armarPlanDeVolumen(estados: EstadoDePrecioEnServidor[], propuest
   return planes.map((p, i) => {
     const e = estados[i];
     const primero = primerRenglonDeLista(e.lista);
-    const avisos = vivas.flatMap(({ x }) => avisosDe(e, x, costoDe(e, x.unidad) as string));
+    const avisos = vivas.flatMap(({ x }) => avisosDe(e, x, costoDe(e, x.unidad) as string, normales[x.unidad]));
     for (const { x } of vivas)
       if (new Set(estados.map((o) => escalaComparable(o, x.unidad))).size > 1)
         avisos.push(`${enPalabras(x.unidad)}: hoy los niveles son distintos entre sucursales, y quedan iguales en todas`);
