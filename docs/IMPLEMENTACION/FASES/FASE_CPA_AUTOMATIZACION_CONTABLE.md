@@ -688,7 +688,7 @@ Va **al final** a propósito: para cuando llegue, los cuatro anteriores ya proba
 |---|---|---|
 | D1 | ¿Se construye copiar y pegar? | Sí, empezando por Morelia Abastos, que cuadró los 30 días de noviembre |
 | D2 | ¿Cómo se escribe después en ContPAQi? | Archivo que Contabilidad importa; si no alcanza, SDK. ⛔ Nunca directo a la base (ADR-040) |
-| D3 | ¿Qué días se ofrecen para copiar? | Sólo los completos: global timbrada, cuentas en el mapa y cargos = abonos. Los demás se ven con su motivo |
+| D3 | ¿Qué días se ofrecen para copiar? | Sólo los completos: global timbrada, cuentas en el mapa y cargos = abonos. Los demás se ven con su motivo. Dos globales con la misma fecha sólo avisan, si no comparten tickets |
 | D4 | ¿Canceladas en Kepler que aún no constan ante el SAT? | Fuera de la póliza y listadas junto a ella |
 | D5 | ¿El día ya tiene póliza? | No se ofrece copiar; se compara con la calculada y se avisa si parece provisional |
 | D6 | ¿Dónde vive? | En «Mi cierre», sin módulo nuevo y con los permisos que existen |
@@ -708,9 +708,11 @@ D4, D5 y D8 se confirman con Contabilidad antes de construir.
 ⚠️ **NO MEDIDO: que la captura de ContPAQi acepte pegar varios renglones.** Es R0 y es un alto: si no acepta, se prueba
 la Hoja Electrónica de ContPAQi antes de escribir código.
 
-**Pruebas:** noviembre completo y el día de control contra lo capturado. No ofrece copiar si falta la global, hay dos del
-mismo día, falta una cuenta, no cuadra o ya hay póliza. Avisa si una factura se cancela después de copiar. Simulacro:
-la persona de Contabilidad copia, pega y revisa un día real en su equipo, sin afectar saldos.
+**Pruebas:** noviembre completo y el día de control contra lo capturado. No ofrece copiar si falta la global, dos
+globales comparten tickets, falta una cuenta, no cuadra o ya hay póliza. Avisa, sin bloquear, si hay dos globales con la
+misma fecha, y muestra qué día de venta cubre cada una: medido en la 08, una global de diciembre se canceló y la que la
+repuso salió con fecha de tres días después, junto a la de ese día. Avisa si una factura se cancela después de copiar.
+Simulacro: la persona de Contabilidad copia, pega y revisa un día real en su equipo, sin afectar saldos.
 
 #### `[CPA.10]` La bandeja «Mi cierre» 🔨 EN CÓDIGO 2026-10-12 — *la mitad que faltaba: la adopción*
 
