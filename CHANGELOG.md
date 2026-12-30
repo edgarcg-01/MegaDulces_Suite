@@ -10,6 +10,8 @@
 
 ## [Unreleased]
 
+### Fixed — Calendario de pagos: la lista vuelve a abrir rápido (PGP.266 · 2026-12-29)
+- Desde que el Calendario dejó de ofrecer lo que Caja General ya pagó en efectivo, la lista de facturas tardaba unos 10 segundos en abrir y en cada búsqueda. Se corrigió la consulta; las facturas y los importes son los mismos.
 ### Fixed — Costos y precios: lo que encontró el ensayo del precio por volumen (CPK.1.7.7 · 2026-12-29)
 - Si se tecleaban muy seguido la cantidad y el markup de un nivel, la propuesta podía guardar sólo el último aunque el campo enseñara los dos. Ya guarda los dos.
 - Si en Kepler se cambia la cantidad sin volver a teclear el porcentaje, el precio se queda como estaba. Ahora el detalle del cambio lo dice: qué precio quedó, cuál se aprobó y qué hacer.
