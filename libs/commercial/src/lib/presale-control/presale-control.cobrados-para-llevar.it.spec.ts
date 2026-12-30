@@ -51,6 +51,9 @@ suite('[MCP.95] lo cobrado sale para la guía (Postgres real, transacción rever
     await cobrar('PD-MCP95SIN', sin.id, 0, '95UD1004-0000002');
     await cobrar('PD-MCP95ANT', con.id, 90, '95UD1004-0000003');
     await trx('commercial.orders').insert(pedido('PD-MCP95NOPAGA', sin.id, 0));
+    // Un pedido SIN día de entrega: la columna es nullable y en prod hay 37 pescables así (2026-12-30).
+    // Sin este caso sembrado, las cuatro pruebas de arriba pasan con la lista rota.
+    await trx('commercial.orders').insert({ ...pedido('PD-MCP95SINDIA', con.id, 0), requested_delivery_date: null });
   }, 180_000);
 
   afterAll(async () => {
@@ -73,6 +76,15 @@ suite('[MCP.95] lo cobrado sale para la guía (Postgres real, transacción rever
   it('el orden no cambia: por día de entrega, lo más viejo primero', async () => {
     const c = await codigos();
     expect(c[0]).toBe('PD-MCP95ANT');
-    expect(c.slice(-2).sort()).toEqual(['PD-MCP95HOY', 'PD-MCP95SIN']);
+    expect(c.filter((x) => x !== 'PD-MCP95SINDIA').slice(-2).sort()).toEqual(['PD-MCP95HOY', 'PD-MCP95SIN']);
+  });
+
+  // ⛔ Las cuatro de arriba pasaban con la lista rota: ninguna sembraba un pedido sin día de entrega.
+  // Con `DESC` pelón, Postgres sube los NULL a la cabeza del tope, y ahí el orden en memoria le leía
+  // `.localeCompare` a un null: TypeError, y se caía la lista ENTERA. En prod son 37 pedidos (2026-12-30).
+  it('⛔ un pedido SIN día de entrega no tira la lista, y va al final', async () => {
+    const c = await codigos();
+    expect(c).toContain('PD-MCP95SINDIA');
+    expect(c[c.length - 1]).toBe('PD-MCP95SINDIA');
   });
 });

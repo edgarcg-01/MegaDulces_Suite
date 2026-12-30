@@ -626,8 +626,14 @@ export class PresaleControlService {
     // la nota vive en el ODS y se lee por lote; los devueltos son pocos y no desplazan el tope de filas.)
     if (!f.paraPescar) return pedidos;
     // [MCP.95] El tope se llenó por lo cobrado y lo más nuevo; se devuelve en el orden de siempre, por día de entrega.
+    // ⛔ `requested_delivery_date` es NULLABLE y llega en null: medido en prod el 2026-12-30, 37 pedidos pescables
+    // sin día de entrega, y los seis almacenes que los tienen los meten dentro del tope. Leerle `.localeCompare`
+    // a un null tira TypeError y se cae la lista ENTERA, no la fila. Sin fecha va al final, como hacía el ORDER BY
+    // viejo (`ASC` deja los NULL al final): el pedido se ve, pero no se mete adelante de los que sí tienen día.
+    const porDia = (x: string | null) => x ?? '\uffff';
     return pedidos.filter((p) => p.stage !== 'devuelto')
-      .sort((a, b) => a.requested_delivery_date.localeCompare(b.requested_delivery_date) || +new Date(a.created_at) - +new Date(b.created_at));
+      .sort((a, b) => porDia(a.requested_delivery_date).localeCompare(porDia(b.requested_delivery_date))
+        || +new Date(a.created_at) - +new Date(b.created_at));
   }
 
   /** Lee los pedidos de preventa con los hechos que necesita el motor. */
@@ -727,8 +733,11 @@ export class PresaleControlService {
     // que un pedido desapareciera de la guía y de su snapshot.
     params.push(f.orderIds ? 100000 : MAX_FILAS);
     // [MCP.95] Lo que se va a llevar: si hay más que el tope, lo que se corta es lo viejo sin cobrar, nunca lo cobrado ni lo nuevo.
+    // ⛔ `NULLS LAST` es obligatorio: en Postgres un `DESC` pelón pone los NULL PRIMERO, así que los pedidos sin día
+    // de entrega (37 pescables, medidos en prod el 2026-12-30) se meterían a la cabeza del tope y desplazarían a los
+    // que sí tienen día. El `ASC` de la otra rama ya los deja al final por omisión; esto le da el mismo trato.
     const orden = f.paraPescar
-      ? '(d.order_id IS NOT NULL) DESC, o.requested_delivery_date DESC, o.created_at DESC'
+      ? '(d.order_id IS NOT NULL) DESC, o.requested_delivery_date DESC NULLS LAST, o.created_at DESC'
       : 'o.requested_delivery_date ASC, o.created_at ASC';
 
     const { rows } = await trx.raw(
