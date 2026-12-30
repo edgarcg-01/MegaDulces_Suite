@@ -182,6 +182,8 @@ export class CajaExcepcionesComponent {
   /** El periodo de la pantalla (fechas de México, inclusivas). */
   readonly desde = input.required<string>();
   readonly hasta = input.required<string>();
+  /** Vacía: todas las que alcanza quien pregunta. */
+  readonly sucursal = input('');
   /** Lo sube la página en cada «Actualizar» y en cada encuesta: vuelve a pedir aunque el periodo no cambie. */
   readonly refresco = input(0);
 
@@ -214,7 +216,7 @@ export class CajaExcepcionesComponent {
   readonly tope = computed(() => this.res()?.excepciones.length ?? 0);
 
   constructor() {
-    effect(() => { this.desde(); this.hasta(); this.refresco(); this.cargar(); });
+    effect(() => { this.desde(); this.hasta(); this.sucursal(); this.refresco(); this.cargar(); });
   }
 
   private pedido: Subscription | null = null;
@@ -226,7 +228,7 @@ export class CajaExcepcionesComponent {
     this.pedido?.unsubscribe();
     this.cargando.set(true);
     this.error.set(null);
-    this.pedido = this.svc.listar(d, h).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.pedido = this.svc.listar(d, h, this.sucursal()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => { this.res.set(r); this.cargando.set(false); },
       error: (e: HttpErrorResponse) => { this.cargando.set(false); this.error.set(motivoHttp(e, 'cargar la caja de la Suite')); },
     });
@@ -238,7 +240,7 @@ export class CajaExcepcionesComponent {
     const d = this.desde(), h = this.hasta();
     this.pedidoCortes?.unsubscribe();
     this.errorCortes.set(null);
-    this.pedidoCortes = this.svc.cortes(d, h).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.pedidoCortes = this.svc.cortes(d, h, this.sucursal()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => this.resCortes.set(r),
       error: (e: HttpErrorResponse) => { this.resCortes.set(null); this.errorCortes.set(motivoHttp(e, 'leer los cortes')); },
     });

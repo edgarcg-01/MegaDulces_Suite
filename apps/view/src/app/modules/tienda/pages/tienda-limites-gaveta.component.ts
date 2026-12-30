@@ -18,6 +18,7 @@ import { SidePeekComponent } from '../../../shared/components/side-peek/side-pee
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { uuidV4 } from '../../../core/utils/uuid';
+import { ADistanciaSucursalesComponent } from '../components/a-distancia-sucursales.component';
 import { LimitesGavetaService } from '../limites-gaveta.service';
 import {
   cuentaDeCajas, diaCorto, faltaEnElLimite, historialDe, pesos, pesosTecleados, reglaQueRige, renglonesDeLimites,
@@ -56,7 +57,7 @@ import {
   providers: [ConfirmationService, MessageService],
   imports: [
     FormsModule, ButtonModule, DialogModule, InputTextModule, SelectModule, TableModule, ConfirmDialogModule,
-    ToastModule, LoadStateComponent, SidePeekComponent, SucursalPipe,
+    ToastModule, LoadStateComponent, SidePeekComponent, SucursalPipe, ADistanciaSucursalesComponent,
   ],
   template: `
     <section class="surf-page lg-page">
@@ -65,7 +66,10 @@ import {
           <h1>Límites de la gaveta</h1>
           <p class="lg-sub">Efectivo que pide retiro y efectivo que frena la venta.</p>
         </div>
-        <button pButton type="button" (click)="abrirAlta(null, null)">Fijar límite</button>
+        <div class="lg-acciones">
+          <button pButton type="button" severity="secondary" [outlined]="true" (click)="verDistancia.set(true)">Autorizar a distancia</button>
+          <button pButton type="button" (click)="abrirAlta(null, null)">Fijar límite</button>
+        </div>
       </header>
 
       <app-load-state [loading]="res.isLoading() && !datos()" [error]="error()"
@@ -184,6 +188,11 @@ import {
         }
       </app-side-peek>
 
+      <!-- [PDV.DIS] La otra regla de la caja por sucursal: si se puede autorizar desde el teléfono de quien no está. -->
+      <app-side-peek [open]="verDistancia()" (openChange)="verDistancia.set($event)" title="Autorizar a distancia" subtitle="Por sucursal" [width]="520">
+        @if (verDistancia()) { <app-a-distancia-sucursales /> }
+      </app-side-peek>
+
       <p-dialog [visible]="alta()" (visibleChange)="alta.set($event)" [modal]="true" header="Fijar límite"
                 [style]="{ width: '30rem' }" [draggable]="false" (onShow)="enfocarAlta()">
         <div class="lg-form">
@@ -268,6 +277,7 @@ export class TiendaLimitesGavetaComponent {
   readonly cuenta = computed(() => cuentaDeCajas(this.datos()));
 
   readonly guardando = signal(false);
+  readonly verDistancia = signal(false);
 
   // ── La ficha de un renglón ─────────────────────────────────────────────────────────────────
   /** El lugar abierto (sucursal + caja), no la fila: la fila queda vieja en cuanto se fija otro límite. */

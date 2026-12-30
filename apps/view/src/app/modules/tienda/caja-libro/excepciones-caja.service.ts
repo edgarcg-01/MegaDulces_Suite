@@ -15,14 +15,21 @@ export class ExcepcionesCajaService {
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiUrl}/commercial/pos/exceptions`;
 
-  listar(desde: string, hasta: string): Observable<ExcepcionesCajaRespuesta> {
-    return this.http.get<ExcepcionesCajaRespuesta>(this.url, { params: new HttpParams().set('from', desde).set('to', hasta) });
+  /** `sucursal` vacía: todas las que alcanza quien pregunta. */
+  listar(desde: string, hasta: string, sucursal = ''): Observable<ExcepcionesCajaRespuesta> {
+    return this.http.get<ExcepcionesCajaRespuesta>(this.url, { params: periodoYSucursal(desde, hasta, sucursal) });
   }
 
   /** `[PDV.AUT]` AUT.2 R2 — Los cortes de la caja por cajera: contado contra lo esperado. */
-  cortes(desde: string, hasta: string): Observable<CortesCajaRespuesta> {
-    return this.http.get<CortesCajaRespuesta>(`${environment.apiUrl}/commercial/pos/shift-closings`, { params: new HttpParams().set('from', desde).set('to', hasta) });
+  cortes(desde: string, hasta: string, sucursal = ''): Observable<CortesCajaRespuesta> {
+    return this.http.get<CortesCajaRespuesta>(`${environment.apiUrl}/commercial/pos/shift-closings`, { params: periodoYSucursal(desde, hasta, sucursal) });
   }
+}
+
+/** El periodo de la pantalla y, si se eligió, su sucursal. */
+export function periodoYSucursal(desde: string, hasta: string, sucursal: string): HttpParams {
+  const p = new HttpParams().set('from', desde).set('to', hasta);
+  return sucursal ? p.set('warehouse', sucursal) : p;
 }
 
 /**
@@ -108,8 +115,9 @@ export function totalExcepciones(c: ExcepcionesCajera): number {
 }
 
 /** `[PDV.QR]` Quién lo autorizó y si alguien lo comprobó. Los actos de antes del QR, y los que no piden a nadie, no dicen nada. */
-export function textoDeQuienAutorizo(x: Pick<ExcepcionCaja, 'autorizo' | 'autorizacion_comprobada'>): string {
+export function textoDeQuienAutorizo(x: Pick<ExcepcionCaja, 'autorizo' | 'autorizacion_comprobada' | 'a_distancia'>): string {
   if (!x.autorizacion_comprobada) return '';
+  if (x.a_distancia) return x.autorizacion_comprobada === 'nadie' ? ' · dice «a distancia» y nadie la autorizó' : ` · autorizó a distancia ${x.autorizo ?? 'alguien sin nombre'}`;
   if (x.autorizacion_comprobada === 'nadie') return ' · PIN sin comprobar';
   return ` · autorizó ${x.autorizo ?? 'alguien sin nombre'}${x.autorizacion_comprobada === 'caja' ? ' (comprobado sin conexión)' : ''}`;
 }

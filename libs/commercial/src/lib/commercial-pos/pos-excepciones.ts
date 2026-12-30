@@ -65,6 +65,19 @@ const CON_SIN_ACTO = `base AS (
          FROM base b LEFT JOIN dinero d USING (event_id)
      )`;
 
+/** Un nombre de la Suite por su usuario, como lo guarda el libro (en mayúsculas). `col` es una columna del SQL, nunca un dato. */
+export const nombreDe = (col: string, tenant: string) => `(SELECT nullif(btrim(u.nombre), '') FROM identity.users u
+              WHERE u.tenant_id = ${tenant} AND upper(btrim(u.username)) = ${col} AND u.deleted_at IS NULL LIMIT 1)`;
+
+/** Lo que necesita {@link autorizacionDelActo} de un evento `e`: el sello, quién, y si la central de verdad lo autorizó. */
+export const COLUMNAS_AUTORIZO = `e.payload->>'autorizacion' AS autorizacion, e.authorized_by,
+            ${nombreDe('e.authorized_by', 'e.tenant_id')} AS autorizo_nombre,
+            -- [PDV.QR] Lo que dice la caja se coteja con lo que contestó la central: esa persona, ese día, ese acto.
+            EXISTS (SELECT 1 FROM commercial.pos_approvals ap JOIN identity.users u ON u.tenant_id = ap.tenant_id AND u.id = ap.approved_by
+                     WHERE ap.tenant_id = e.tenant_id AND ap.ok AND ap.id::text = e.payload->>'autorizacion_id'
+                       AND (ap.method = 'remote') = (e.payload->>'autorizacion' = 'a_distancia')
+                       AND upper(btrim(u.username)) = e.authorized_by) AS autorizacion_cotejada`;
+
 export async function excepcionesDeCaja(
   trx: Knex | Knex.Transaction, tenantId: string, f: FiltroExcepciones,
 ): Promise<{ cajeras: ExcepcionesCajera[]; ultimo_recibido: string | null }> {
@@ -148,6 +161,9 @@ export async function excepcionesDeCaja(
   return { cajeras, ultimo_recibido: ultimo === null ? null : new Date(ultimo).toISOString() };
 }
 
+/** `[PDV.PV]` Con qué abrir el ticket o el turno del acto. Sólo viajan cuando los pide Punto de venta. */
+export interface LigasDelActo { device_id?: string; seq?: number; ticket_id?: string | null; nombre?: string | null }
+
 /**
  * Los actos detrás de las cifras de {@link excepcionesDeCaja}: cada renglón quitado (con supervisor o corrección de 15 s),
  * cada ticket cancelado, cada apertura de gaveta sin orden y cada vez que el sensor de la gaveta dejó de avisar (G3), del más nuevo al más viejo. Se pide uno más que el tope para
@@ -155,7 +171,9 @@ export async function excepcionesDeCaja(
  */
 export async function actosDeExcepcion(
   trx: Knex | Knex.Transaction, tenantId: string, f: FiltroExcepciones, tope: number,
-): Promise<{ excepciones: ExcepcionCaja[]; completas: boolean }> {
+  /** `[PDV.PV]` Punto de venta pide sólo simulación o sólo real, y sin las correcciones de 15 s. Sin esto, todos. */
+  solo?: { practica: boolean },
+): Promise<{ excepciones: (ExcepcionCaja & LigasDelActo)[]; completas: boolean }> {
   if (f.warehouse_codes && f.warehouse_codes.length === 0) return { excepciones: [], completas: true };
   const porSucursal = f.warehouse_codes ? 'AND e.warehouse_code = ANY(?::text[])' : '';
   const params: Knex.RawBinding[] = [tenantId, f.desde, f.hasta, ...(f.warehouse_codes ? [f.warehouse_codes] : []), tope + 1];
@@ -169,13 +187,8 @@ export async function actosDeExcepcion(
             e.payload->>'accion' AS accion,
             (e.payload->>'autorizacion') = 'correccion_inmediata' AS inmediata,
             (e.payload->>'de_espera') = 'true' AS de_espera,
-            e.payload->>'autorizacion' AS autorizacion, e.authorized_by,
-            (SELECT nullif(btrim(u.nombre), '') FROM identity.users u
-              WHERE u.tenant_id = e.tenant_id AND upper(btrim(u.username)) = e.authorized_by AND u.deleted_at IS NULL LIMIT 1) AS autorizo_nombre,
-            -- [PDV.QR] Lo que dice la caja se coteja con lo que contestó la central: esa persona, ese día, ese acto.
-            EXISTS (SELECT 1 FROM commercial.pos_approvals ap JOIN identity.users u ON u.tenant_id = ap.tenant_id AND u.id = ap.approved_by
-                     WHERE ap.tenant_id = e.tenant_id AND ap.ok AND ap.id::text = e.payload->>'autorizacion_id'
-                       AND upper(btrim(u.username)) = e.authorized_by) AS autorizacion_cotejada,
+            ${COLUMNAS_AUTORIZO},
+            e.device_id, e.seq, e.payload->>'ticket_id' AS ticket_id, ${nombreDe('e.actor', 'e.tenant_id')} AS nombre,
             e.payload->'renglon'->>'nombre' AS producto,
             CASE WHEN e.kind = 'ticket_impreso' THEN (e.payload->>'copia')::int END AS copia,
             CASE e.kind
@@ -187,18 +200,19 @@ export async function actosDeExcepcion(
                                                ELSE (e.payload->'renglon'->>'importe_con_impuestos')::numeric END
             END AS importe
        FROM e
-      WHERE e.kind IN ('renglon_quitado', 'ticket_cancelado', 'ticket_devuelto')
+      WHERE ${solo ? `e.practica = ${solo.practica} AND e.payload->>'autorizacion' IS DISTINCT FROM 'correccion_inmediata' AND` : ''}
+         (e.kind IN ('renglon_quitado', 'ticket_cancelado', 'ticket_devuelto')
          OR (e.kind = 'gaveta_abierta' AND e.payload->>'motivo' = 'sin_orden')
          OR (e.kind = 'gaveta_sensor' AND e.payload->>'estado' = 'caido')
          OR (e.kind = 'ticket_impreso' AND (e.payload->>'copia')::int > 0)
          OR e.sin_acto
-         OR e.espera_sin_cobrar
+         OR e.espera_sin_cobrar)
       ORDER BY e.occurred_at DESC, e.event_id
       LIMIT ?`,
     params,
   );
   const completas = rows.length <= tope;
-  const excepciones: ExcepcionCaja[] = rows.slice(0, tope).map((r: Record<string, unknown>) => ({
+  const excepciones = rows.slice(0, tope).map((r: Record<string, unknown>): ExcepcionCaja & LigasDelActo => ({
     warehouse_code: String(r['warehouse_code']),
     actor: String(r['actor']),
     practica: r['practica'] === true,
@@ -216,6 +230,7 @@ export async function actosDeExcepcion(
     ...(r['copia'] != null ? { copia: Number(r['copia']) } : {}),
     ...(r['de_espera'] === true ? { de_espera: true } : {}),
     ...autorizacionDelActo(r),
+    ...(solo ? { device_id: String(r['device_id']), seq: Number(r['seq']), ticket_id: (r['ticket_id'] as string | null) || null, nombre: (r['nombre'] as string | null) ?? null } : {}),
   }));
   return { excepciones, completas };
 }
@@ -225,9 +240,9 @@ export async function actosDeExcepcion(
  * `caja`: la caja comprobó la firma sin red. `nadie`: el PIN no se comprobó, o la caja dice una autorización que la central
  * no dio. Las correcciones de 15 s y lo que no pide a nadie no llevan nada.
  */
-export function autorizacionDelActo(r: Record<string, unknown>): Pick<ExcepcionCaja, 'autorizo' | 'autorizacion_comprobada'> {
+export function autorizacionDelActo(r: Record<string, unknown>): Pick<ExcepcionCaja, 'autorizo' | 'autorizacion_comprobada' | 'a_distancia'> {
   const sello = r['autorizacion'] as string | null;
   if (!sello || sello === 'correccion_inmediata') return {};
-  const comprobada = sello === 'qr_sin_red' ? 'caja' as const : (sello === 'qr' || sello === 'pin') && r['autorizacion_cotejada'] === true ? 'central' as const : 'nadie' as const;
-  return { autorizo: comprobada === 'nadie' ? null : ((r['autorizo_nombre'] as string | null) ?? (r['authorized_by'] as string | null) ?? null), autorizacion_comprobada: comprobada };
+  const comprobada = sello === 'qr_sin_red' ? 'caja' as const : (sello === 'qr' || sello === 'pin' || sello === 'a_distancia') && r['autorizacion_cotejada'] === true ? 'central' as const : 'nadie' as const;
+  return { autorizo: comprobada === 'nadie' ? null : ((r['autorizo_nombre'] as string | null) ?? (r['authorized_by'] as string | null) ?? null), autorizacion_comprobada: comprobada, ...(sello === 'a_distancia' ? { a_distancia: true } : {}) };
 }

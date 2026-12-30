@@ -761,12 +761,12 @@ export class LayoutComponent implements OnInit, OnDestroy {
       title: 'Operación',
       items: [
         // `[PDV.31]` La caja de mostrador va primero: es la tarea del mostrador. Modo práctica hasta D0/D1.
-        { label: 'Caja (práctica)', icon: 'pi pi-shopping-cart', route: '/tienda/caja', permission: Permission.STORE_LIVE_VER,
+        { label: 'Caja', icon: 'pi pi-shopping-cart', route: '/tienda/caja', permission: Permission.STORE_LIVE_VER,
           anyOf: [Permission.STORE_LIVE_VER, Permission.STORE_ARQUEO_CAPTURAR] },
         // `[MOV]` Barra del celular en Tienda, medida en celular (persona-días, 30 días al 2026-11-13):
         // Verificador 22 · Monitor en vivo 22 · Arqueo 9 · Faltantes 4 (empate a 4 con Sucursales,
         // Caducidades y Etiquetas: gana la captura de piso, la única que se usa más en celular que
-        // en computadora junto con Sucursales). Caja (práctica) 1 y Ritmo del día 1 quedan en «Más».
+        // en computadora junto con Sucursales). Caja 1 y Ritmo del día 1 quedan en «Más».
         { label: 'Verificador de precios', icon: 'pi pi-barcode', route: '/tienda/verificador', permission: Permission.STORE_PRICE_CHECK_VER, movil: 1 },
         { label: 'Monitor en vivo', icon: 'pi pi-bolt',       route: '/tienda/live',     permission: Permission.STORE_LIVE_VER, movil: 2 },
         { label: 'Sucursales',      icon: 'pi pi-building',    route: '/tienda/branches', permission: Permission.STORE_LIVE_VER },
@@ -801,6 +801,10 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Etiquetas', icon: 'pi pi-tag', route: '/tienda/etiquetas', tabs: ETIQUETAS_TABS },
         // `[PDV.QR]` El QR con que la encargada autoriza en la caja. Primero en su barra del celular SIN uso medido: Edgar lo pidió de acceso rápido (2026-12-23).
         { label: 'Autorizar en caja', icon: 'pi pi-qrcode', route: '/tienda/autorizar', permission: Permission.STORE_POS_AUTORIZAR, movil: 0 },
+        // `[PDV.DIS]` Lo que las cajas piden autorizar a distancia, para el jefe de zona y Dirección (diseño firmado por Edgar, 2026-12-26).
+        { label: 'Solicitudes de caja', icon: 'pi pi-inbox', route: '/tienda/solicitudes-caja', permission: Permission.STORE_POS_AUTORIZAR },
+        // `[PDV.PV]` DM: ventas, tickets, turnos y cortes de las cajas de la Suite, para quien supervisa (diseño firmado por Edgar, 2026-12-26).
+        { label: 'Punto de venta', icon: 'pi pi-desktop', route: '/tienda/punto-de-venta', permission: Permission.STORE_POS_PANEL_VER },
         // `[PDV.AUT]` AUT.3 R2: el límite de efectivo de las cajas, para quien supervisa (DL2).
         { label: 'Límites de la gaveta', icon: 'pi pi-wallet', route: '/tienda/limites-gaveta', permission: Permission.STORE_POS_LIMITE_FIJAR },
         // `[PDV.VAL]` R2: los pedidos de factura que dejan los clientes desde el QR del ticket, para quien factura en la sucursal.
