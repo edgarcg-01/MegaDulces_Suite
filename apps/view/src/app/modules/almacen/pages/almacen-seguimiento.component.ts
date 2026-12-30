@@ -1,11 +1,13 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import type { Subscription } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TableModule } from 'primeng/table';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
+import { DatePickerModule } from 'primeng/datepicker';
 import { DialogModule } from 'primeng/dialog';
 import { CheckboxModule } from 'primeng/checkbox';
 import { ToastModule } from 'primeng/toast';
@@ -20,7 +22,7 @@ import { SegmentedComponent, type SegOption } from '../../../shared/components/s
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { motivoHttp } from '../shared/http-motivo';
 import {
-  SeguimientoApi, type FollowUpCandidate, type FollowUpInbox, type FollowUpItem, type FollowUpList, type FollowUpRow,
+  SeguimientoApi, type FollowUpCandidate, type FollowUpInbox, type FollowUpItem, type FollowUpList, type FollowUpNegatives, type FollowUpRow,
 } from '../seguimiento/seguimiento.api';
 import {
   avisoDelPulso, cantidad, cantidadConSigno, coincide, colaDeLaOpcion, conteos, diaYHora, dinero, filtrar, lineaDeHistoria, lineaDePersona, nombreDeUnidad, personas, porQueNoSeRectifica,
@@ -28,6 +30,11 @@ import {
   aplicaExtras, hayExtras, keplerParaFiltro, motivosParaFiltro, ordenar, personasParaFiltro, SIN_EXTRAS,
   type Direccion, type FiltrosExtra, type OpcionDeFiltro, type Orden,
 } from '../seguimiento/seguimiento.logic';
+
+/** El día que se eligió en el calendario, como `YYYY-MM-DD` y sin pasar por UTC. */
+function diaISO(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 /** «Ana (12)»: el filtro dice cuántas filas te va a dejar antes de que lo elijas. */
 function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }[] {
@@ -53,7 +60,7 @@ function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }
 @Component({
   selector: 'app-almacen-seguimiento',
   standalone: true,
-  imports: [FormsModule, RouterLink, TableModule, ButtonModule, SelectModule, InputTextModule, DialogModule, CheckboxModule, ToastModule,
+  imports: [FormsModule, RouterLink, TableModule, ButtonModule, SelectModule, InputTextModule, DatePickerModule, DialogModule, CheckboxModule, ToastModule,
     LoadStateComponent, FreshnessPillComponent, SegmentedComponent, SidePeekComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -112,12 +119,20 @@ function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }
               <li class="sg-tenue">Nadie designado todavía.</li>
             }
           </ul>
-          @if (puedeGestionar() && l.list.status === 'abierta') {
-            <button pButton type="button" [severity]="l.list.assignees.length ? 'secondary' : undefined" [outlined]="!!l.list.assignees.length"
-                    (click)="abrirDesignar()">
-              <span class="p-button-icon p-button-icon-left pi pi-users" aria-hidden="true"></span>
-              <span class="p-button-label">{{ l.list.assignees.length ? 'Cambiar personas' : 'Designar personas' }}</span>
-            </button>
+          @if (puedeGestionar()) {
+            <div class="sg-acciones">
+              <!-- [ICR.SEG.29] También con la lista terminada: mandarlos la vuelve a abrir. -->
+              <button pButton type="button" severity="secondary" [outlined]="true" (click)="abrirNegativos()">
+                <span class="p-button-label">Mandar negativos a contar</span>
+              </button>
+              @if (l.list.status === 'abierta') {
+                <button pButton type="button" [severity]="l.list.assignees.length ? 'secondary' : undefined" [outlined]="!!l.list.assignees.length"
+                        (click)="abrirDesignar()">
+                  <span class="p-button-icon p-button-icon-left pi pi-users" aria-hidden="true"></span>
+                  <span class="p-button-label">{{ l.list.assignees.length ? 'Cambiar personas' : 'Designar personas' }}</span>
+                </button>
+              }
+            </div>
           }
         </div>
 
@@ -392,6 +407,29 @@ function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }
         </button>
       </ng-template>
     </p-dialog>
+
+    <!-- [ICR.SEG.29] Se dice cuántos son antes de mandarlos: es trabajo para la sucursal. -->
+    <p-dialog [visible]="verNegativos()" (visibleChange)="$event || cerrarNegativos()" [modal]="true" header="Mandar negativos a contar"
+              [style]="{ width: '30rem', maxWidth: '96vw' }" [dismissableMask]="!mandando()" [closable]="!mandando()" [closeOnEscape]="!mandando()">
+      <p>Productos de este inventario con existencia negativa en Kepler que no están en la lista.</p>
+      <label class="sg-campo" for="sg-neg-desde">Con salida desde</label>
+      <p-datepicker inputId="sg-neg-desde" [ngModel]="negDesde()" (ngModelChange)="leerNegativos($event)" [maxDate]="hoy" [readonlyInput]="true"
+                    [disabled]="mandando()" dateFormat="dd/mm/yy" [showIcon]="true" appendTo="body"></p-datepicker>
+      <app-load-state [loading]="leyendoNegativos()" [error]="errorNegativos()" (retry)="leerNegativos(negDesde())">
+        @if (negativos(); as n) {
+          <p role="status"><b>{{ textoNegativos(n) }}</b></p>
+          @if (n.without_unit) { <p class="sg-tenue">{{ n.without_unit }} más sin ficha de Kepler en la sucursal: no se mandan.</p> }
+          @if (n.total && n.list_closed) { <p>La lista ya terminó: se vuelve a abrir.</p> }
+        }
+      </app-load-state>
+      @if (errorMandar(); as e) { <p class="sg-error" role="alert">{{ e }}</p> }
+      <ng-template #footer>
+        <button pButton type="button" [text]="true" severity="secondary" [disabled]="mandando()" (click)="cerrarNegativos()"><span class="p-button-label">Cancelar</span></button>
+        <button pButton type="button" [disabled]="!negativos()?.total || leyendoNegativos() || mandando()" [loading]="mandando()" (click)="mandarNegativos()">
+          <span class="p-button-label">{{ negativos()?.total ? 'Mandar ' + negativos()!.total + ' a contar' : 'Mandar a contar' }}</span>
+        </button>
+      </ng-template>
+    </p-dialog>
   `,
   styles: [`
     :host { display: block; }
@@ -407,6 +445,7 @@ function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }
     .sg-pulso--ambar { background: var(--warn-soft-bg); color: var(--warn-soft-fg); border-color: transparent; }
     .sg-resumen { margin: 0 0 var(--sp-3); font-size: var(--fs-lg); font-weight: 600; color: var(--text-main); font-variant-numeric: tabular-nums; }
     .sg-personas { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-4); }
+    .sg-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
     .sg-personas ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-main); }
     .sg-personas li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
     .sg-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }
@@ -493,6 +532,17 @@ export class AlmacenSeguimientoComponent {
   readonly motivoRepetir = signal('');
   readonly repitiendo = signal(false);
   readonly errorRepetir = signal<string | null>(null);
+  /** `[ICR.SEG.29]` Los negativos que se mandarían a contar, y desde qué día de salida. */
+  readonly verNegativos = signal(false);
+  readonly negativos = signal<FollowUpNegatives | null>(null);
+  readonly negDesde = signal<Date | null>(null);
+  readonly leyendoNegativos = signal(false);
+  readonly errorNegativos = signal<string | null>(null);
+  readonly mandando = signal(false);
+  readonly errorMandar = signal<string | null>(null);
+  readonly hoy = new Date();
+  /** La última consulta manda: al cambiar la fecha dos veces, la respuesta vieja no pisa a la nueva. */
+  private lecturaDeNegativos?: Subscription;
   readonly uid = computed(() => this.auth.user()?.sub ?? null);
 
   readonly opcionesDeLista = computed(() =>
@@ -799,6 +849,64 @@ export class AlmacenSeguimientoComponent {
       error: (e) => {
         this.repitiendo.set(false);
         this.errorRepetir.set(motivoHttp(e, 'pedir que se vuelva a contar'));
+      },
+    });
+  }
+
+  abrirNegativos(): void {
+    this.errorMandar.set(null);
+    this.negDesde.set(null);
+    this.verNegativos.set(true);
+    this.leerNegativos(null);
+  }
+
+  cerrarNegativos(): void {
+    if (this.mandando()) return;
+    this.lecturaDeNegativos?.unsubscribe();
+    this.verNegativos.set(false);
+  }
+
+  leerNegativos(desde: Date | null): void {
+    const id = this.countId();
+    if (!id) return;
+    this.lecturaDeNegativos?.unsubscribe();
+    this.negativos.set(null);
+    this.errorNegativos.set(null);
+    this.errorMandar.set(null);
+    this.leyendoNegativos.set(true);
+    if (desde) this.negDesde.set(desde);
+    this.lecturaDeNegativos = this.api.negativos(id, desde ? diaISO(desde) : null).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (n) => {
+        this.negativos.set(n);
+        this.negDesde.set(new Date(`${n.since}T12:00:00`));
+        this.leyendoNegativos.set(false);
+      },
+      error: (e) => {
+        this.leyendoNegativos.set(false);
+        this.errorNegativos.set(motivoHttp(e, 'leer los negativos'));
+      },
+    });
+  }
+
+  readonly textoNegativos = (n: FollowUpNegatives): string =>
+    !n.total ? 'No hay negativos por mandar.' : n.total === 1 ? '1 producto por contar.' : `${n.total.toLocaleString('es-MX')} productos por contar.`;
+
+  mandarNegativos(): void {
+    const id = this.countId();
+    const n = this.negativos();
+    if (!id || !n?.total || this.mandando()) return;
+    this.mandando.set(true);
+    this.errorMandar.set(null);
+    this.api.mandarNegativos(id, n.since).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.mandando.set(false);
+        this.verNegativos.set(false);
+        this.toast.add({ severity: 'success', summary: r.sent === 1 ? '1 producto quedó por contar.' : `${r.sent.toLocaleString('es-MX')} productos quedaron por contar.` });
+        this.recargar();
+      },
+      error: (e) => {
+        this.mandando.set(false);
+        this.errorMandar.set(motivoHttp(e, 'mandarlos a contar'));
       },
     });
   }
