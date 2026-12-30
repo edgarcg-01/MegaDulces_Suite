@@ -127,6 +127,12 @@ interface FilaCambio {
 /** Los tipos que mueven un precio por volumen a propósito: guardan la escala, lo publicado y los avisos. */
 const LLEVA_VOLUMEN: ProductPriceChangeSummaryDto['kind'][] = ['volume', 'price_sheet'];
 
+/**
+ * `[CPK.1.8.5]` Los que reemplazó la ficha única: no se aceptan propuestas nuevas. Los que están abiertos siguen su camino
+ * (se aprueban, se rechazan, se cancelan y el testigo los cierra).
+ */
+export const TIPOS_REEMPLAZADOS: ProductPriceChangeSummaryDto['kind'][] = ['markup', 'price', 'volume'];
+
 const iso = (v: Date | string | null | undefined): string | null => (v == null ? null : new Date(v).toISOString());
 const mayuscula = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -148,6 +154,8 @@ const mayuscula = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 @Injectable()
 export class ProductPriceChangesService {
   private readonly logger = new Logger(ProductPriceChangesService.name);
+  /** Las pruebas de los cambios que quedaron abiertos la vacían para poder crearlos. */
+  protected reemplazados = TIPOS_REEMPLAZADOS;
 
   constructor(
     private readonly tk: TenantKnexService,
@@ -264,6 +272,9 @@ export class ProductPriceChangesService {
   private validar(dto: Partial<ProposeProductPriceChangeDto> | undefined, exigirMotivo: boolean): PropuestaValidada {
     const v = validarPropuesta(dto, { exigirMotivo });
     if (!v.ok) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'PROPUESTA_INVALIDA', message: v.errores.join('; '), errores: v.errores });
+    if (this.reemplazados.includes(v.valor.kind)) {
+      throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'TIPO_REEMPLAZADO', message: 'El markup, el precio y el precio por volumen ahora se proponen juntos en «Markup y precios»: recarga la página.' });
+    }
     return v.valor;
   }
 

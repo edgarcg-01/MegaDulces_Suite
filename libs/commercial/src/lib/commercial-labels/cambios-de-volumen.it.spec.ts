@@ -57,8 +57,9 @@ suite('[CPK.1.7.6] el precio por volumen llega a la tienda (Postgres real, trans
       });
     return { run: (a: any, b?: any) => (typeof a === 'function' ? correr(tenant, a) : correr(a, b)) };
   };
-  const como = (p: string) => new ProductPriceChangesService(corredor(M) as never,
-    { requireTenantId: () => M, get: () => ({ tenantId: M, userId: U[p], username: 'cpk-it' }) } as never, {} as never);
+  // `[CPK.1.8.5]` El tipo «volume» ya no se propone; aquí se crea como los que quedaron abiertos.
+  const como = (p: string) => Object.assign(new ProductPriceChangesService(corredor(M) as never,
+    { requireTenantId: () => M, get: () => ({ tenantId: M, userId: U[p], username: 'cpk-it' }) } as never, {} as never), { reemplazados: [] });
   const etiquetas = (tenant = M) => new CommercialLabelsService(corredor(tenant) as never, { requireTenantId: () => tenant } as never);
   const avisos = () => new PriceChangeNoticesService(knex as never, corredor(M) as never, etiquetas());
   const delDia = (dia: string, tenant = M, suc = plaza) => corredor(tenant).run((t: Knex.Transaction) => etiquetas(tenant).filasDelDia(t, suc, dia));

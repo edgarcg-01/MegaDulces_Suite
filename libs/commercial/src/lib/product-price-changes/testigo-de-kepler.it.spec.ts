@@ -61,7 +61,8 @@ suite('[CPK.1.6] el testigo de Kepler (Postgres real, transacción revertida)', 
   });
   const ctx = (uid: string) => ({ requireTenantId: () => M, get: () => ({ tenantId: M, userId: uid, username: 'cpk-testigo' }) });
   const almacen = { putBuffer: async () => ({ key: 'x' }), signedUrl: async () => 'https://firmado.invalid/x' };
-  const como = (p: string) => new ProductPriceChangesService(tk() as never, ctx(U[p]) as never, almacen as never);
+  // `[CPK.1.8.5]` Este tipo ya no se propone; aquí se crea para probar que los que quedaron abiertos siguen su camino.
+  const como = (p: string) => Object.assign(new ProductPriceChangesService(tk() as never, ctx(U[p]) as never, almacen as never), { reemplazados: [] });
   const testigo = () => new TestigoDeKeplerService(tk() as never);
 
   /** Un producto homogéneo en todas las bases: costo 2.50, markup 10 → 2.75, un tramo con markup 5 → 2.63. */

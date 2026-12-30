@@ -50,6 +50,8 @@ import {
   type RenglonDelPlan,
 } from '../cambios-precio';
 import { agruparNiveles, avanceDeVolumen, markupPorTeclear, precioQueQuedo, publicadoTexto } from '../precio-por-volumen';
+import { aMediasTexto, bloquesDelCambio, detalleDelPlan, masCaros, pasosDeCaptura } from '../ficha-unica-precios';
+import { ComprasFichaPreciosComponent } from '../components/compras-ficha-precios.component';
 
 type Nota = { accion: 'rechazar' | 'cancelar'; texto: string } | null;
 /** Cuántos cambios trae la lista de una vez (el tope del servidor). Si hay más, la pantalla lo dice: «Por aprobar» trae los más antiguos; lo demás, los más recientes. */
@@ -69,13 +71,15 @@ const TOPE_DE_LA_LISTA = 200;
  *    (igual, distinto con su valor, sin dato o falta) y, si va a medias, en qué sucursales falta, por nombre.
  *  · `[CPK.1.7.5]` Un precio por volumen se lee por nivel, no por casilla. Aprobado, trae la escala como se teclea en
  *    Kepler, con el porcentaje de cada renglón: si no se vuelve a teclear, Kepler deja el precio que estaba.
+ *  · `[CPK.1.8.5]` «Markup y precios» se decide con la misma tabla de quien propone, con los avisos arriba. Aprobado, trae
+ *    las capturas en orden y en qué sucursales se ha visto cada una. Lo que lleva más de un día a medias se marca en la lista.
  */
 @Component({
   selector: 'app-compras-cambios-precio',
   standalone: true,
   imports: [
     FormsModule, RouterLink, ButtonModule, InputTextModule, TableModule, TagModule, TextareaModule, ToastModule,
-    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SegmentedComponent, SidePeekComponent, CatalogoMenuComponent,
+    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SegmentedComponent, SidePeekComponent, CatalogoMenuComponent, ComprasFichaPreciosComponent,
   ],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -135,7 +139,7 @@ const TOPE_DE_LA_LISTA = 200;
                 <div class="cpc-celda"><span>{{ c.description || 'Sin descripción' }}</span><span class="cpc-sub">SKU {{ c.product_code }}</span></div>
               </td>
               <td role="cell" data-label="Qué cambia">
-                <div class="cpc-celda"><span>{{ queCambia(c.kind, c.branch) }}</span>@if (c.status === 'captured' && c.match && c.match !== 'match') { <span class="cpc-sub">{{ comparacion(c.match) }}</span> }</div>
+                <div class="cpc-celda"><span>{{ queCambia(c.kind, c.branch) }}</span>@if (aMedias(c.half_captured_since); as t) { <span class="cpc-medias"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ t }}</span> } @if (c.status === 'captured' && c.match && c.match !== 'match') { <span class="cpc-sub">{{ comparacion(c.match) }}</span> }</div>
               </td>
               <td role="cell" data-label="Motivo">{{ c.reason }}</td>
               <td role="cell" data-label="Propuso">
@@ -174,6 +178,7 @@ const TOPE_DE_LA_LISTA = 200;
               }
               @if (avance(); as a) { <span class="cpc-sub" id="cpc-avance">{{ a }}</span> }
               @if (otroPrecio(); as t) { <p class="cpc-aviso cpc-error" id="cpc-otro-precio"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ t }}</p> }
+              @for (t of masCaros(); track t) { <p class="cpc-aviso cpc-error"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ t }}</p> }
             </section>
 
             <dl class="cpc-datos">
@@ -218,10 +223,46 @@ const TOPE_DE_LA_LISTA = 200;
               </section>
             }
 
+            @if (pasos().length) {
+              <section aria-labelledby="cpc-pasos-t" id="cpc-pasos">
+                <h2 id="cpc-pasos-t" class="cpc-h2">Lo que se teclea en Kepler</h2>
+                <ol class="cpc-pasos">
+                  @for (p of pasos(); track p.clave) {
+                    <li>
+                      <h3 class="cpc-h3">{{ p.titulo }}@if (p.seQuitan) { <span class="cpc-sub"> · se {{ p.seQuitan === 1 ? 'quita 1 nivel' : 'quitan ' + p.seQuitan + ' niveles' }}: deja sólo éstos</span> }</h3>
+                      <ul class="cpc-teclas">
+                        @for (t of p.teclas; track t.clave) {
+                          <li>
+                            <dl>
+                              @if (t.desde != null) {
+                                <div><dt>Desde</dt><dd>{{ t.desde }}</dd></div>
+                                <div><dt>Hasta</dt><dd>{{ t.hasta }}</dd></div>
+                              } @else { <div class="cpc-doble"><dt>Unidad</dt><dd>{{ t.que }}</dd></div> }
+                              <div><dt>Porcentaje</dt><dd class="cpc-nuevo">{{ t.porcentaje }}</dd></div>
+                              <div><dt>Debe salir, {{ impuestos() }}</dt><dd>{{ t.precio }}</dd></div>
+                            </dl>
+                          </li>
+                        }
+                      </ul>
+                      @if (p.teclas.length && p.teclas[0].desde != null) { <p class="cpc-aviso">Teclea el porcentaje en cada renglón, aunque no cambie: si no, Kepler deja el precio anterior.</p> }
+                      @if (p.avance) { <p class="cpc-aviso" [class.cpc-listo]="p.completo"><i [class]="p.completo ? 'pi pi-check' : 'pi pi-clock'" aria-hidden="true"></i> {{ p.avance }}</p> }
+                      @if (p.espera) { <p class="cpc-aviso cpc-nuevo">Antes de seguir, espera a verlo en las {{ c.servers.length }}.</p> }
+                    </li>
+                  }
+                </ol>
+              </section>
+            }
+
             <section aria-labelledby="cpc-plan-t">
               <h2 id="cpc-plan-t" class="cpc-h2">{{ tituloDelPlan() }}</h2>
+              @if (c.sheet; as h) {
+                @if (avisos().length) {
+                  <ul class="cpc-avisos" id="cpc-avisos">@for (t of avisos(); track t) { <li><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ t }}</li> }</ul>
+                }
+                <app-compras-ficha-precios [impuestos]="impuestos()" [bloques]="bloques()" [sheet]="h" />
+              }
               <p class="cpc-sub">{{ esVolumen() ? 'Precios ' + impuestos() : 'Costos sin impuestos · precios ' + impuestos() }}</p>
-              @if (resumen().length) {
+              @if (resumen().length && !c.sheet) {
                 <ul class="cpc-resumen">
                   @for (l of resumen(); track l.rotulo) {
                     <li><span>{{ l.rotulo }}</span> <span class="cpc-num">{{ l.antes }} → <strong>{{ l.despues }}</strong></span>@if (l.cambio) { <span class="cpc-sub cpc-num">{{ l.cambio }}</span> }</li>
@@ -231,6 +272,12 @@ const TOPE_DE_LA_LISTA = 200;
               @if (notaTramos(); as n) {
                 <p class="cpc-sub" id="cpc-nota-tramos"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ n }}</p>
               }
+              @if (c.sheet) {
+                <button pButton type="button" class="p-button-text p-button-sm" id="cpc-detalle" [attr.aria-expanded]="conDetalle()" (click)="conDetalle.set(!conDetalle())">
+                  <i [class]="conDetalle() ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" aria-hidden="true"></i><span class="p-button-label">{{ conDetalle() ? 'Ocultar detalle' : 'Ver detalle de Kepler' }}</span>
+                </button>
+              }
+              @if (!c.sheet || conDetalle()) {
               <div class="dt-scope">
               <p-table [value]="lasQueCambian()" dataKey="clave" class="dt-stack surf-table surf-table--plain" size="small">
                 <ng-template #header>
@@ -253,14 +300,15 @@ const TOPE_DE_LA_LISTA = 200;
                 </ng-template>
               </p-table>
               </div>
-              @if (avisos().length) {
+              }
+              @if (avisos().length && !c.sheet) {
                 <ul class="cpc-lista" id="cpc-avisos">@for (t of avisos(); track t) { <li>{{ t }}</li> }</ul>
               }
               @if (publicados().length) {
                 <h3 class="cpc-h3">En el catálogo y los pedidos</h3>
                 <ul class="cpc-lista" id="cpc-publicado">@for (t of publicados(); track t) { <li>{{ t }}</li> }</ul>
               }
-              @if (historial().length) {
+              @if (historial().length && (!c.sheet || conDetalle())) {
                 <details class="cpc-historial">
                   <summary>Historial de precios de Kepler ({{ historial().length }})</summary>
                   <div class="dt-scope">
@@ -297,10 +345,14 @@ const TOPE_DE_LA_LISTA = 200;
               @if (!c.history_complete) { <p class="cpc-sub">La historia no trae cómo nació este cambio.</p> }
             </section>
 
+            @if (c.status === 'captured' && c.kind === 'supplier_cost' && puedeProponer()) {
+              <a pButton class="p-button-outlined p-button-sm cpc-a-precios" id="cpc-a-precios" routerLink="/compras/catalogo/cambios/nuevo" [queryParams]="{ sku: c.product_code, cambia: 'precio' }"><span class="p-button-label">Revisar precios</span></a>
+            }
+
             @if (nota(); as n) {
               <section class="cpc-nota-caja">
                 <label for="cpc-nota-txt">{{ n.accion === 'rechazar' ? 'Por qué se rechaza' : 'Por qué se cancela' }}</label>
-                @if (n.accion === 'cancelar' && esVolumen() && c.status === 'approved') {
+                @if (n.accion === 'cancelar' && (esVolumen() || c.sheet) && c.status === 'approved') {
                   <p class="cpc-aviso" id="cpc-no-regresa"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Lo que ya se guardó en Kepler no se regresa al cancelar.</p>
                 }
                 <textarea #notaTxt pTextarea id="cpc-nota-txt" rows="2" maxlength="500" [ngModel]="n.texto" (ngModelChange)="escribirNota($event)"></textarea>
@@ -368,6 +420,14 @@ const TOPE_DE_LA_LISTA = 200;
     .cpc-teclas dl { display: grid; grid-template-columns: 4rem 5rem 6rem 1fr; gap: var(--sp-2); margin: 0; }
     .cpc-teclas dt { color: var(--text-muted); font-size: var(--fs-sm); }
     .cpc-teclas dd { margin: 0; font-variant-numeric: tabular-nums; }
+    .cpc-medias { font-size: var(--fs-sm); }
+    .cpc-medias .pi, .cpc-avisos .pi { color: var(--warn-fg); }
+    .cpc-avisos { list-style: none; margin: var(--sp-2) 0; padding: 0; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
+    .cpc-pasos { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-4); }
+    .cpc-pasos > li::marker { font-weight: 600; }
+    .cpc-doble { grid-column: span 2; }
+    .cpc-listo { color: var(--ok-fg); }
+    .cpc-a-precios { align-self: flex-start; }
     .cpc-aviso { margin: 0; font-size: var(--fs-sm); }
     .cpc-lista { margin: var(--sp-1) 0 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
     .cpc-hist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
@@ -399,6 +459,8 @@ export class ComprasCambiosPrecioComponent implements OnInit {
   readonly unidadTexto = unidadTexto;
   readonly pesos = pesos;
   readonly markupPorTeclear = markupPorTeclear;
+  readonly aMedias = aMediasTexto;
+  readonly conDetalle = signal(false);
 
   readonly estado = signal<ProductPriceChangeStatus>('proposed');
   readonly q = signal('');
@@ -458,6 +520,7 @@ export class ComprasCambiosPrecioComponent implements OnInit {
   readonly plan = computed<RenglonDelPlan[]>(() => {
     const c = this.sel();
     if (c?.kind === 'volume') return agruparNiveles(c.servers);
+    if (c?.kind === 'price_sheet') return detalleDelPlan(c.servers, c.units, c.supplier_names);
     return c ? agruparPlan(c.servers, c.units, c.supplier_names) : [];
   });
   readonly lasQueCambian = computed(() => this.plan().filter((r) => !r.historial));
@@ -468,19 +531,24 @@ export class ComprasCambiosPrecioComponent implements OnInit {
   /** `[CPK.1.6]` Aprobado y a medias en Kepler: dónde ya está igual, dónde distinto y dónde falta. */
   readonly avance = computed(() => {
     const c = this.sel();
-    if (c?.status !== 'approved') return null;
+    if (c?.status !== 'approved' || c.kind === 'price_sheet') return null;
     return c.kind === 'volume' ? avanceDeVolumen(c.servers) : avanceEnKepler(c.servers);
   });
   /** Capturaron lo aprobado sin volver a teclear el porcentaje: Kepler dejó el precio anterior. */
   readonly otroPrecio = computed(() => { const c = this.sel(); return c?.kind === 'volume' ? precioQueQuedo(c.servers) : null; });
   readonly esVolumen = computed(() => this.sel()?.kind === 'volume');
   /** `[CPK.1.7.5]` La escala para capturarla, sólo cuando ya se puede capturar. */
-  readonly porTeclear = computed(() => { const c = this.sel(); return c?.status === 'approved' ? c.volume?.scales ?? [] : []; });
+  readonly porTeclear = computed(() => { const c = this.sel(); return c?.status === 'approved' && c.kind === 'volume' ? c.volume?.scales ?? [] : []; });
+  readonly bloques = computed(() => { const c = this.sel(); return c?.sheet ? bloquesDelCambio(c.sheet, c.volume, c.units) : []; });
+  /** `[CPK.1.8.5]` Las capturas en orden, cuando ya se puede capturar. */
+  readonly pasos = computed(() => { const c = this.sel(); return c?.status === 'approved' ? pasosDeCaptura(c.sheet, c.volume, c.capture, c.units) : []; });
+  /** También si se canceló a la mitad: Kepler se quedó así. */
+  readonly masCaros = computed(() => masCaros(this.sel()?.capture));
   readonly publicados = computed(() => (this.sel()?.volume?.published ?? []).map(publicadoTexto));
   /** Los avisos que vio quien propuso: quien aprueba decide con lo mismo. */
-  readonly avisos = computed(() => (this.esVolumen() ? avisosDelPlan(this.sel()?.servers ?? []) : []));
+  readonly avisos = computed(() => (this.esVolumen() || this.sel()?.sheet ? avisosDelPlan(this.sel()?.servers ?? []) : []));
   /** Los precios por volumen: conservan el markup de su tramo, y cuántos se mueven un centavo por redondeo. */
-  readonly notaTramos = computed(() => { const c = this.sel(); return c && c.kind !== 'volume' ? notaDeTramos(c.servers) : null; });
+  readonly notaTramos = computed(() => { const c = this.sel(); return c && c.kind !== 'volume' && c.kind !== 'price_sheet' ? notaDeTramos(c.servers) : null; });
   /** Arriba del plan, sólo lo que cambia de la ficha: antes, después y cuánto se mueve. */
   readonly resumen = computed<LineaDelResumen[]>(() => {
     const c = this.sel();
@@ -548,6 +616,7 @@ export class ComprasCambiosPrecioComponent implements OnInit {
 
   abrir(id: string): void {
     this.nota.set(null);
+    this.conDetalle.set(false);
     this.detalleError.set(null);
     this.cargandoDetalle.set(true);
     this.svc.detalle(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({

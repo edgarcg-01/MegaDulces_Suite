@@ -58,8 +58,9 @@ import {
   type CapturaDeCambio,
   type RenglonDelPlan,
 } from '../cambios-precio';
-import { agruparNiveles, escalasDeHoy, escalasPorProponer, publicadoTexto, type EscalaTecleada } from '../precio-por-volumen';
-import { ComprasVolumenEditorComponent } from '../components/compras-volumen-editor.component';
+import { publicadoTexto } from '../precio-por-volumen';
+import { detalleDelPlan, fichaPorProponer, redondeoApagado, tocada, unidadesDeHoy, type UnidadDeFicha } from '../ficha-unica-precios';
+import { ComprasFichaPreciosComponent } from '../components/compras-ficha-precios.component';
 
 /** El texto con que el servidor dice que falta el motivo: aquí el motivo tiene su propio campo. */
 const FALTA_EL_MOTIVO = 'falta el motivo';
@@ -95,14 +96,15 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
  *  · Al proponer, la pantalla se queda: el motivo y la lista siguen puestos para el siguiente producto de la misma lista.
  *  · La lista es del proveedor del producto donde se adjuntó. Si el siguiente es de otro proveedor, se quita y se dice:
  *    con la de otro, un costo quedaba aprobado sin segunda firma (D4) y sin su respaldo.
- *  · `[CPK.1.7.5]` «Precio por volumen» trae la escala de hoy puesta y dice qué queda a la vista en catálogo y pedidos.
- *    Kepler no guarda su motivo en el historial, así que ahí no se promete. Con `?cambia=volumen` abre en esa opción.
+ *  · `[CPK.1.8.5]` «Markup y precios» junta lo que eran tres opciones: se teclea un markup y la Suite sugiere el precio y
+ *    los niveles por volumen (§4.18). Se propone con la huella de la vista previa que se vio. Con `?cambia=precio` (o la
+ *    liga vieja, `volumen`) abre en esa opción.
  *  · Lo tecleado no se pierde: salir, recargar o buscar otro producto con campos escritos pide confirmación.
  */
 @Component({
   selector: 'app-compras-cambio-precio-nuevo',
   standalone: true,
-  imports: [FormsModule, RouterLink, ButtonModule, ConfirmDialogModule, InputTextModule, SelectModule, TableModule, ToastModule, LoadStateComponent, SegmentedComponent, CatalogoMenuComponent, ComprasVolumenEditorComponent],
+  imports: [FormsModule, RouterLink, ButtonModule, ConfirmDialogModule, InputTextModule, SelectModule, TableModule, ToastModule, LoadStateComponent, SegmentedComponent, CatalogoMenuComponent, ComprasFichaPreciosComponent],
   providers: [MessageService, ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:beforeunload)': 'alCerrarVentana($event)' },
@@ -152,11 +154,13 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
         <section class="cpn-hoy" aria-labelledby="cpn-hoy-t">
           <h2 id="cpn-hoy-t" class="cpn-h2">{{ st.description || 'Sin descripción' }} <span class="cpn-sub">SKU {{ st.product_code }}</span></h2>
           @if (ficha(); as f) {
+            @if (kind() !== 'price_sheet') {
             <ul class="cpn-unidades">
               @for (u of unidades(); track u.i) {
                 <li><strong>{{ u.nombre }}</strong>: costo {{ pesos(f.costs[u.i]) }} sin impuestos · markup {{ porcentaje(f.markups[u.i]) }} · precio {{ pesos(f.prices[u.i]) }} {{ impuestos() }}</li>
               }
             </ul>
+            }
             <p class="cpn-sub">Proveedor de la ficha: {{ proveedorTexto(f.supplier_code, st.supplier_names) }} · Leído de Kepler {{ haceCuanto(st.read_at.kdii) }}</p>
           }
           @for (a of avisosDelProducto(); track a.texto) {
@@ -172,37 +176,12 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
           <app-segmented [options]="tipos" [value]="kind()" (valueChange)="cambiarTipo($event)" ariaLabel="Qué cambia" />
 
           @switch (kind()) {
-            @case ('markup') {
-              <div class="cpn-campos">
-                @for (u of unidades(); track u.i) {
-                  <div class="cpn-campo">
-                    <label [for]="'cpn-m' + u.i">Markup · {{ u.nombre }} (%)</label>
-                    <input pInputText [id]="'cpn-m' + u.i" inputmode="decimal" autocomplete="off" [ngModel]="markups()[u.i]"
-                           (ngModelChange)="poner(markups, u.i, $event)" (blur)="tocar('m' + u.i)"
-                           [attr.aria-invalid]="malo('m' + u.i, markups()[u.i])" [attr.aria-describedby]="'cpn-m' + u.i + '-hoy'" />
-                    <small class="cpn-sub" [id]="'cpn-m' + u.i + '-hoy'">Hoy: {{ porcentaje(ficha()?.markups?.[u.i]) }}</small>
-                    @if (malo('m' + u.i, markups()[u.i])) { <small class="cpn-error">No es un porcentaje. Escribe solo el número, como 12.5</small> }
-                  </div>
-                }
+            @case ('price_sheet') {
+              <div class="cpn-redondeo">
+                <button pButton type="button" class="p-button-outlined p-button-sm" id="cpn-redondear" (click)="redondear()"><span class="p-button-label">Redondear precios</span></button>
+                @if (apagado()) { <span class="cpn-sub" id="cpn-apagado">El redondeo está apagado: los precios quedan como están.</span> }
               </div>
-            }
-            @case ('price') {
-              <div class="cpn-campos">
-                @for (u of unidades(); track u.i) {
-                  <div class="cpn-campo">
-                    <label [for]="'cpn-p' + u.i">Precio · {{ u.nombre }}, {{ impuestos() }}</label>
-                    <input pInputText [id]="'cpn-p' + u.i" inputmode="decimal" autocomplete="off" [ngModel]="precios()[u.i]"
-                           (ngModelChange)="poner(precios, u.i, $event)" (blur)="tocar('p' + u.i)"
-                           [attr.aria-invalid]="malo('p' + u.i, precios()[u.i])" [attr.aria-describedby]="'cpn-p' + u.i + '-hoy'" />
-                    <small class="cpn-sub" [id]="'cpn-p' + u.i + '-hoy'">Hoy: {{ pesos(ficha()?.prices?.[u.i]) }}</small>
-                    @if (malo('p' + u.i, precios()[u.i])) { <small class="cpn-error">No es un precio. Escribe solo el número, como 125.50</small> }
-                  </div>
-                }
-              </div>
-            }
-            @case ('volume') {
-              <app-compras-volumen-editor [escalas]="escalas()" [calculadas]="planVigente() ? (plan()?.volume?.scales ?? null) : null" [impuestos]="impuestos()"
-                                          (escalasChange)="escalas.set($event)" (deshacer)="dejarComoHoy($event)" />
+              <app-compras-ficha-precios [impuestos]="impuestos()" [(unidades)]="hojas" [deHoy]="deHoy()" [sheet]="hoja()" [calculando]="!!propuesta() && !planVigente() && !errorPlan()" />
             }
             @default {
               <div class="cpn-campos">
@@ -246,9 +225,9 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
         </section>
 
         <section class="cpn-paso" aria-labelledby="cpn-plan-t">
-          <h2 id="cpn-plan-t" class="cpn-h2">Lo que cambiaría en Kepler</h2>
+          <h2 id="cpn-plan-t" class="cpn-h2">{{ esHoja() ? 'Antes de proponer' : 'Lo que cambiaría en Kepler' }}</h2>
           @if (!propuesta()) {
-            <p class="cpn-sub">Captura el cambio para ver lo que se escribiría.</p>
+            <p class="cpn-sub">{{ esHoja() ? faltaDeLaHoja() ?? 'Teclea un markup o un precio, u oprime «Redondear precios».' : 'Captura el cambio para ver lo que se escribiría.' }}</p>
           } @else if (!planVigente()) {
             <p class="cpn-sub" role="status">Calculando…</p>
           } @else if (errorPlan(); as e) {
@@ -258,42 +237,48 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
               <p class="cpn-freno"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ m }}</p>
             }
             @if (frenaElVolumen()) {
-              <button pButton type="button" class="p-button-outlined p-button-sm" id="cpn-a-volumen" (click)="cambiarTipo('volume')"><span class="p-button-label">Corregir precio por volumen</span></button>
+              <button pButton type="button" class="p-button-outlined p-button-sm" id="cpn-a-volumen" (click)="cambiarTipo('price_sheet')"><span class="p-button-label">Corregir precios</span></button>
             }
             @for (m of avisos(); track m) {
-              <p class="cpn-sub"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ m }}</p>
+              <p [class]="esHoja() ? 'cpn-aviso' : 'cpn-sub'"><i [class]="esHoja() ? 'pi pi-exclamation-triangle' : 'pi pi-info-circle'" aria-hidden="true"></i> {{ m }}</p>
             }
             @if (notaTramos(); as n) {
               <p class="cpn-sub" id="cpn-nota-tramos"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ n }}</p>
             }
-            <p class="cpn-sub">{{ kind() === 'volume' ? 'Precios ' + impuestos() : 'Costos sin impuestos · precios ' + impuestos() }}</p>
-            <div class="dt-scope">
-              <p-table [value]="lasQueCambian()" dataKey="clave" class="dt-stack surf-table surf-table--plain" size="small">
-                <ng-template #header>
-                  <tr><th>{{ kind() === 'volume' ? 'Unidad' : 'Casilla' }}</th><th class="comm-num">Antes</th><th class="comm-num">Después</th><th>Sucursales</th></tr>
-                </ng-template>
-                <ng-template #body let-r>
-                  <tr>
-                    <td role="cell" [attr.data-label]="kind() === 'volume' ? 'Unidad' : 'Casilla'">{{ r.rotulo }}</td>
-                    <td role="cell" data-label="Antes" class="comm-num">{{ r.antes }}</td>
-                    <td role="cell" data-label="Después" class="comm-num cpn-nuevo">{{ r.despues }}</td>
-                    <td role="cell" data-label="Sucursales">{{ sucursales(r) }}</td>
-                  </tr>
-                </ng-template>
-                <ng-template #footer>
-                  <tr><td colspan="4" class="cpn-sub">{{ kind() === 'volume' ? '' : p.fields_total + ' casillas ' }}{{ kind() === 'volume' ? 'En' : 'en' }} {{ conCasillas() }} sucursales</td></tr>
-                </ng-template>
-                <ng-template #emptymessage>
-                  <tr><td colspan="4" class="cpn-sub">No cambia ninguna casilla.</td></tr>
-                </ng-template>
-              </p-table>
-            </div>
             @if (publicados().length) {
               <h3 class="cpn-h2 cpn-publicado">En el catálogo y los pedidos</h3>
               <ul class="cpn-unidades" id="cpn-publicado">
                 @for (t of publicados(); track t) { <li>{{ t }}</li> }
               </ul>
             }
+            @if (esHoja() && lasQueCambian().length) {
+              <button pButton type="button" class="p-button-text p-button-sm" id="cpn-detalle" [attr.aria-expanded]="conDetalle()" (click)="conDetalle.set(!conDetalle())">
+                <i [class]="conDetalle() ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" aria-hidden="true"></i><span class="p-button-label">{{ conDetalle() ? 'Ocultar detalle' : 'Ver detalle de Kepler' }}</span>
+              </button>
+            }
+            @if (!esHoja() || (conDetalle() && lasQueCambian().length)) {
+            <p class="cpn-sub">Costos sin impuestos · precios {{ impuestos() }}</p>
+            <div class="dt-scope">
+              <p-table [value]="lasQueCambian()" dataKey="clave" class="dt-stack surf-table surf-table--plain" size="small">
+                <ng-template #header>
+                  <tr><th>Casilla</th><th class="comm-num">Antes</th><th class="comm-num">Después</th><th>Sucursales</th></tr>
+                </ng-template>
+                <ng-template #body let-r>
+                  <tr>
+                    <td role="cell" data-label="Casilla">{{ r.rotulo }}</td>
+                    <td role="cell" data-label="Antes" class="comm-num">{{ r.antes }}</td>
+                    <td role="cell" data-label="Después" class="comm-num cpn-nuevo">{{ r.despues }}</td>
+                    <td role="cell" data-label="Sucursales">{{ sucursales(r) }}</td>
+                  </tr>
+                </ng-template>
+                <ng-template #footer>
+                  <tr><td colspan="4" class="cpn-sub">{{ p.fields_total }} casillas en {{ conCasillas() }} sucursales</td></tr>
+                </ng-template>
+                <ng-template #emptymessage>
+                  <tr><td colspan="4" class="cpn-sub">No cambia ninguna casilla.</td></tr>
+                </ng-template>
+              </p-table>
+            </div>
             @if (historial().length) {
               <details class="cpn-historial">
                 <summary>Historial de precios de Kepler ({{ historial().length }})</summary>
@@ -314,6 +299,7 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
                 </div>
               </details>
             }
+            }
           }
         </section>
 
@@ -323,7 +309,7 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
             <label for="cpn-motivo">Motivo</label>
             <input pInputText id="cpn-motivo" autocomplete="off" [maxlength]="motivoMaximo" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)"
                    aria-describedby="cpn-motivo-cuenta" />
-            <small class="cpn-sub" id="cpn-motivo-cuenta">{{ motivo().trim().length }} de {{ motivoMaximo }}{{ kind() === 'volume' ? '' : ' · se guarda en el historial de precios de Kepler' }}</small>
+            <small class="cpn-sub" id="cpn-motivo-cuenta">{{ motivo().trim().length }} de {{ motivoMaximo }} · se guarda en el historial de precios de Kepler</small>
           </div>
           <div class="cpn-campo">
             <span class="cpn-label">{{ documento() }}{{ kind() === 'branch_cost' ? '' : ' (opcional)' }}</span>
@@ -385,6 +371,9 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
     .cpn-historial { margin-top: var(--sp-3); }
     .cpn-historial summary { cursor: pointer; font-size: var(--fs-sm); color: var(--text-muted); }
     @media (pointer: coarse) { .cpn-historial summary { min-height: var(--tap-min); display: flex; align-items: center; } }
+    .cpn-aviso { font-size: var(--fs-sm); margin: var(--sp-1) 0; }
+    .cpn-aviso .pi { color: var(--warn-fg); }
+    .cpn-redondeo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: var(--sp-3) 0; }
     .cpn-archivo { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
     .cpn-subir { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
     .cpn-pie { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-3);
@@ -405,7 +394,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly hoyDelDescuento = hoyDelDescuento;
   readonly haceCuanto = haceCuanto;
   readonly proveedorTexto = proveedorTexto;
-  readonly tipos: SegOption[] = (['supplier_cost', 'markup', 'price', 'volume', 'branch_cost'] as ProductPriceChangeKind[]).map((k) => ({ label: TIPO_TEXTO[k], value: k }));
+  readonly tipos: SegOption[] = (['supplier_cost', 'branch_cost', 'price_sheet'] as ProductPriceChangeKind[]).map((k) => ({ label: TIPO_TEXTO[k], value: k }));
 
   readonly sku = signal('');
   readonly buscando = signal(false);
@@ -417,10 +406,10 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly proveedor = signal('');
   readonly costo = signal('');
   readonly descuentos = signal<[string, string, string]>(['', '', '']);
-  readonly markups = signal<[string, string, string]>(['', '', '']);
-  readonly precios = signal<[string, string, string]>(['', '', '']);
-  /** `[CPK.1.7.5]` Los niveles de cada unidad, con los de hoy ya puestos. */
-  readonly escalas = signal<EscalaTecleada[]>([]);
+  /** `[CPK.1.8.5]` Cada unidad con su precio normal y sus niveles: como está hoy, y con lo tecleado. */
+  readonly deHoy = signal<UnidadDeFicha[]>([]);
+  readonly hojas = signal<UnidadDeFicha[]>([]);
+  readonly conDetalle = signal(false);
   readonly sucursal = signal('');
   readonly motivo = signal('');
   readonly evidencia = signal<{ key: string; file_name: string } | null>(null);
@@ -508,16 +497,16 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   /** No se puede proponer nada para este producto: se dice arriba y no se pide capturar (lo que se sabe no se pide). */
   readonly bloqueado = computed(() => this.avisosDelProducto().length > 0);
 
-  private readonly porProponer = computed(() => escalasPorProponer(this.escalas()));
+  private readonly porProponer = computed(() => fichaPorProponer(this.hojas(), this.deHoy()));
+  readonly faltaDeLaHoja = computed(() => this.porProponer().falta);
+  readonly esHoja = computed(() => this.kind() === 'price_sheet');
   readonly captura = computed<CapturaDeCambio>(() => ({
     product_code: this.estado()?.product_code ?? '',
     kind: this.kind(),
     supplier_code: this.proveedor(),
     cost: this.costo(),
     discounts: this.descuentos(),
-    markups: this.markups(),
-    prices: this.precios(),
-    tiers: this.porProponer().tiers,
+    sheet: this.porProponer().sheet,
     branch: this.sucursal(),
     reason: '',
     evidence_key: this.evidencia()?.key ?? null,
@@ -531,7 +520,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly renglones = computed<RenglonDelPlan[]>(() => {
     const p = this.plan();
     const f = this.ficha();
-    if (p?.kind === 'volume') return agruparNiveles(p.servers);
+    if (p && f && p.kind === 'price_sheet') return detalleDelPlan(p.servers, f.units, this.estado()?.supplier_names ?? {}, this.motivo());
     return p && f ? agruparPlan(p.servers, f.units, this.estado()?.supplier_names ?? {}, this.motivo()) : [];
   });
   readonly lasQueCambian = computed(() => this.renglones().filter((r) => !r.historial));
@@ -541,18 +530,21 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly frenos = computed(() => (this.plan()?.why_not ?? []).filter((m) => m !== FALTA_EL_MOTIVO).map(mayuscula));
   readonly avisos = computed(() => avisosDelPlan(this.plan()?.servers ?? []));
   /** Los precios por volumen: conservan el markup de su tramo, y cuántos se mueven un centavo por redondeo. */
-  readonly notaTramos = computed(() => (this.plan()?.kind === 'volume' ? null : notaDeTramos(this.plan()?.servers ?? [])));
+  readonly notaTramos = computed(() => (this.plan()?.kind === 'price_sheet' ? null : notaDeTramos(this.plan()?.servers ?? [])));
+  /** Lo que calculó el servidor, sólo si es de lo que se ve en pantalla. */
+  readonly hoja = computed(() => (this.esHoja() && this.planVigente() ? this.plan()?.sheet ?? null : null));
+  readonly apagado = computed(() => this.esHoja() && this.planVigente() && redondeoApagado(this.hojas(), this.plan()));
   /** Qué precio por volumen queda a la vista en la Suite con el cambio. */
   readonly publicados = computed(() => (this.plan()?.volume?.published ?? []).map(publicadoTexto));
   /** El cambio lo frena un precio por volumen mal puesto: se corrige en su propia opción. */
-  readonly frenaElVolumen = computed(() => this.kind() !== 'volume' && this.frenos().some((m) => /precios? por volumen no sale/i.test(m)));
+  readonly frenaElVolumen = computed(() => !this.esHoja() && this.frenos().some((m) => /precios? por volumen no sale/i.test(m)));
 
   /** D4: un costo del proveedor con su lista adjunta queda aprobado al proponerlo (la misma regla que el servidor). */
   readonly sinSegundaFirma = computed(() => this.kind() === 'supplier_cost' && !!this.evidencia());
 
   /** Hay algo tecleado en los campos del cambio (de cualquier tipo: cambiar de tipo no los borra). */
   readonly hayCampos = computed(() =>
-    this.escalas().some((e) => e.tocada) || [this.costo(), ...this.descuentos(), ...this.markups(), ...this.precios()].some((v) => v.trim() !== ''));
+    this.hojas().some((u) => tocada(u, this.deHoy().find((x) => x.unidad === u.unidad))) || [this.costo(), ...this.descuentos()].some((v) => v.trim() !== ''));
 
   readonly sePuede = computed(() => {
     const p = this.plan();
@@ -560,10 +552,11 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
       && (this.kind() !== 'branch_cost' || !!this.evidencia());
   });
   readonly porQueNoBoton = computed(() => {
-    if (!this.propuesta()) return (this.kind() === 'volume' && this.porProponer().falta) || 'Falta capturar el cambio.';
+    if (!this.propuesta()) return (this.esHoja() && this.faltaDeLaHoja()) || 'Falta capturar el cambio.';
     if (!this.planVigente()) return 'Calculando lo que cambiaría…';
     if (this.frenos().length) return 'Este cambio no se puede proponer.';
-    if ((this.plan()?.fields_total ?? 0) === 0) return 'No cambia ninguna casilla.';
+    if (this.errorPlan()) return 'No se pudieron calcular los precios.';
+    if ((this.plan()?.fields_total ?? 0) === 0) return this.esHoja() ? 'Los precios ya están así.' : 'No cambia ninguna casilla.';
     if (!motivoValido(this.motivo())) return 'Falta el motivo (de 3 a 80 letras).';
     if (this.kind() === 'branch_cost' && !this.evidencia()) return 'Falta la lista o el acuerdo de la sucursal.';
     return null;
@@ -580,7 +573,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   }
 
   ngOnInit(): void {
-    if (this.route.snapshot.queryParamMap.get('cambia') === 'volumen') this.kind.set('volume');
+    if (['precio', 'volumen'].includes(this.route.snapshot.queryParamMap.get('cambia') ?? '')) this.kind.set('price_sheet');
     const sku = this.route.snapshot.queryParamMap.get('sku');
     if (sku) { this.sku.set(sku); this.buscar(); }
   }
@@ -626,7 +619,9 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
     this.svc.estado(codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (st) => {
         this.estado.set(st);
-        this.escalas.set(this.escalasDe(st));
+        const hoy = unidadesDeHoy(st.servers);
+        this.deHoy.set(hoy);
+        this.hojas.set(hoy);
         this.buscando.set(false);
         // Lo que el sistema ya sabe no se pregunta: el proveedor de la ficha viene puesto.
         this.elegirProveedor(st.servers[0]?.supplier_code ?? '');
@@ -666,16 +661,9 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
     this.kind.set(v as ProductPriceChangeKind);
   }
 
-  private escalasDe(st: ProductPriceStateDto): EscalaTecleada[] {
-    const f = st.servers[0];
-    return f ? escalasDeHoy(f.tiers, f.units) : [];
-  }
-
-  /** Regresa una unidad a los niveles que tiene hoy en Kepler. */
-  dejarComoHoy(unidad: string): void {
-    const st = this.estado();
-    const hoy = st ? this.escalasDe(st).find((e) => e.unidad === unidad) : null;
-    if (hoy) this.escalas.update((es) => es.map((e) => (e.unidad === unidad ? hoy : e)));
+  /** Sugiere en todas las unidades desde su markup de hoy; donde ya se tecleó un precio normal, manda lo tecleado. */
+  redondear(): void {
+    this.hojas.update((us) => us.map((u) => (u.normal ? u : { ...u, redondear: true })));
   }
 
   poner(s: WritableSignal<[string, string, string]>, i: number, v: string): void {
@@ -756,7 +744,9 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
     const p = this.propuesta();
     if (!p || !this.sePuede() || this.enviando()) return;
     this.enviando.set(true); // síncrono en el primer clic: el doble clic no repite (y el servidor devuelve el mismo)
-    this.svc.proponer({ ...p, reason: this.motivo().trim() }).subscribe({
+    // Se propone lo que se vio: la huella de la vista previa dice si Kepler o la regla cambiaron desde entonces.
+    const huella = p.kind === 'price_sheet' ? { fingerprint: this.plan()?.fingerprint ?? '' } : {};
+    this.svc.proponer({ ...p, ...huella, reason: this.motivo().trim() }).subscribe({
       next: (r) => {
         this.enviando.set(false);
         this.hecho.set(r);
@@ -769,6 +759,8 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
       },
       error: (e) => {
         this.enviando.set(false);
+        // Los precios cambiaron: se piden de nuevo y lo tecleado se queda.
+        if ((e as { error?: { code?: string } })?.error?.code === 'VISTA_PREVIA_VIEJA') { this.pedida.set(''); this.pedirPlan(); }
         this.toast.add({ severity: 'error', summary: 'No se propuso el cambio', detail: motivoDelCambio(e, 'proponer cambios de precio') });
       },
     });
@@ -777,9 +769,9 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   private reiniciarCampos(): void {
     this.costo.set('');
     this.descuentos.set(['', '', '']);
-    this.markups.set(['', '', '']);
-    this.precios.set(['', '', '']);
-    this.escalas.set([]);
+    this.deHoy.set([]);
+    this.hojas.set([]);
+    this.conDetalle.set(false);
     this.sucursal.set('');
     this.tocados.set(new Set());
     this.plan.set(null);

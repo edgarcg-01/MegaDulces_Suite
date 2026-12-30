@@ -1,52 +1,9 @@
-import type { ProductPriceFieldPlanDto, ProductPriceServerPlanDto, ProductPriceTierDto } from '@megadulces/contracts';
+import type { ProductPriceFieldPlanDto, ProductPriceServerPlanDto } from '@megadulces/contracts';
 import { warehouseName } from '@megadulces/contracts';
 import { rotuloDeCasilla, valorDeCasilla } from './cambios-precio';
-import {
-  agruparNiveles, avanceDeVolumen, escalasDeHoy, escalasPorProponer, hastaDe, markupPorTeclear, publicadoTexto, rangoTexto, valorDelCampo,
-  type EscalaTecleada,
-} from './precio-por-volumen';
+import { agruparNiveles, avanceDeVolumen, markupPorTeclear, publicadoTexto, rangoTexto } from './precio-por-volumen';
 
 /** `[CPK.1.7.5]` Lo esperado sale de la ficha (§4.17) y del vocabulario, no del código. Datos inventados (repo público). */
-
-const tramo = (unit: string, level: string, from: string, to: string, markup: string, price: string): ProductPriceTierDto => ({ unit, level, from, to, markup, price });
-const HOY = [tramo('PZA', '2', '6.00', '9999.00', '3.0000', '2.58'), tramo('PZA', '1', '3.00', '5.00', '5.0000', '2.63')];
-const escalas = () => escalasDeHoy(HOY, ['PZA', 'PAQ', 'PAQ']);
-const mover = (es: EscalaTecleada[], fn: (e: EscalaTecleada) => EscalaTecleada) => es.map((e, i) => (i === 0 ? fn({ ...e, tocada: true }) : e));
-
-describe('[CPK.1.7.5] lo que se teclea', () => {
-  it('la escala de hoy viene puesta, de menor a mayor; una unidad repetida sale una vez', () => {
-    const es = escalas();
-    expect(es.map((e) => [e.unidad, e.niveles.length, e.tocada])).toEqual([['PZA', 2, false], ['PAQ', 0, false]]);
-    expect(es[0].niveles.map((x) => [x.desde, x.valor, x.hoy?.rango, x.hoy?.precio])).toEqual([['3', '5', '3 a 5', '2.63'], ['6', '3', '6 en adelante', '2.58']]);
-    expect(escalasPorProponer(es)).toEqual({ tiers: null, falta: null }); // sin tocar no hay nada que proponer
-  });
-
-  it('«hasta» sale del siguiente nivel, aunque se tecleen en otro orden; el último es «en adelante»', () => {
-    const es = mover(escalas(), (e) => ({ ...e, niveles: [...e.niveles, { clave: 9, desde: '4', campo: 'precio', valor: '$2.60', hoy: null }] }));
-    expect(es[0].niveles.map((x) => hastaDe(es[0].niveles, x))).toEqual([3, null, 5]);
-    expect(escalasPorProponer(es).tiers).toEqual([{ unit: 'PZA', levels: [
-      { from: '3', to: '3', markup: '5' }, { from: '6', to: null, markup: '3' }, { from: '4', to: '5', price: '2.60' },
-    ] }]); // la unidad que no se tocó no viaja
-  });
-
-  it('⛔ un nivel a medias no pide plan y dice de qué unidad es', () => {
-    for (const malo of [{ desde: '' }, { desde: '3.5' }, { valor: '' }, { valor: 'cinco' }]) {
-      const es = mover(escalas(), (e) => ({ ...e, niveles: [{ ...e.niveles[0], ...malo }, e.niveles[1]] }));
-      expect(escalasPorProponer(es)).toEqual({ tiers: null, falta: 'Falta completar un nivel de pieza.' });
-    }
-  });
-
-  it('el campo que no se tecleó lo llena el servidor; sin respuesta, queda vacío y no con el precio viejo', () => {
-    const [x] = escalas()[0].niveles;
-    const calculadas = [{ unit: 'PZA', removed: 0, levels: [{ from: '3', to: '5', markup: '4.0000', price: '2.6' }] }];
-    expect(valorDelCampo('PZA', x, 'precio', null)).toBe('2.63'); // sin mover: el de hoy
-    const movido = { ...x, valor: '4' };
-    expect(valorDelCampo('PZA', movido, 'markup', calculadas)).toBe('4');
-    expect(valorDelCampo('PZA', movido, 'precio', calculadas)).toBe('2.60');
-    expect(valorDelCampo('PZA', movido, 'precio', null)).toBe('');
-    expect(valorDelCampo('PZA', { ...x, campo: 'precio', valor: '2.6' }, 'markup', calculadas)).toBe('4');
-  });
-});
 
 // ── Cómo se lee ─────────────────────────────────────────────────────────────────────────────────────
 type Cuatro = [string | null, string | null, string | null, string | null];

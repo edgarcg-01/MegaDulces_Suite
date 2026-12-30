@@ -68,7 +68,8 @@ suite('[CPK.1.3] el cambio de costo y precio (Postgres real, transacción revert
     signedUrl: async (key: string) => `https://firmado.invalid/${key}`,
   };
   const como = (p: string, o: { tenant?: string; comoApp?: boolean } = {}) =>
-    new ProductPriceChangesService(corredor(o.tenant ?? M, o.comoApp ?? true) as never, ctx(U[p], o.tenant) as never, almacen as never);
+    // `[CPK.1.8.5]` Este tipo ya no se propone; aquí se crea para probar que los que quedaron abiertos siguen su camino.
+    Object.assign(new ProductPriceChangesService(corredor(o.tenant ?? M, o.comoApp ?? true) as never, ctx(U[p], o.tenant) as never, almacen as never), { reemplazados: [] });
 
   /** Un producto homogéneo en todas las bases: costo 2.50, markup 10 → 2.75, un tramo con markup 5 → 2.63. */
   async function producto(sobre: Record<string, Record<string, unknown>> = {}): Promise<string> {

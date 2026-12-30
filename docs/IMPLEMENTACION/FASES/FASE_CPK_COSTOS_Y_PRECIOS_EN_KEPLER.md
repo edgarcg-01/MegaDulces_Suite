@@ -1103,6 +1103,21 @@ y de ahí lo copian la caja y la ingesta.
       vez por el más antiguo. No pide columna nueva.
     - A la tienda, de una unidad movida de paso se le avisa sólo si cambió su primer nivel, que es el que lleva la etiqueta.
 
+    **Y al construir `[CPK.1.8.5]`** (2026-12-30; la pantalla):
+
+    - «Qué cambia» queda en tres: costo del proveedor, costo de una sucursal, y markup y precios. Las ligas viejas a precio por volumen
+      abren la ficha. Desde aquí la API rechaza propuestas nuevas de los tres tipos sueltos; los cambios que ya existen se siguen
+      leyendo, aprobando y capturando.
+    - Mientras se escribe se ve lo tecleado; al salir del campo, lo que queda con el redondeo, y una línea dice qué se tecleó.
+      Vaciar un campo es pedir lo que sugiera la Suite.
+    - Una sugerencia que deja el precio y el markup de hoy dice «Como hoy», no «Sugerido».
+    - Dejar sin ningún nivel una unidad que hoy los tiene no se propone desde aquí: siempre queda uno.
+    - Si Kepler o la regla cambiaron mientras se capturaba, la pantalla vuelve a pedir los precios y conserva lo tecleado.
+    - Los encabezados dicen los impuestos de ese producto (con IVA, con IEPS, con impuestos o sin impuestos), no una base fija.
+    - Quien aprueba ve los avisos primero y la misma tabla en compacto, hoy junto a nuevo; las casillas de Kepler, a un clic.
+    - Quien captura ve los pasos en orden, con el porcentaje de cuatro decimales, y cuándo esperar antes del siguiente.
+    - ⚠️ El redondeo sigue apagado: mientras Edgar no encienda la regla, la ficha calcula sin redondear y lo dice.
+
     **Sin medir:**
 
     | # | Qué | Cómo se cierra |

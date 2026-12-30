@@ -12,9 +12,8 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { CambiosPrecioService } from '../cambios-precio.service';
 import { ComprasCambiosPrecioComponent } from './compras-cambios-precio.component';
-import { ComprasCambioPrecioNuevoComponent } from './compras-cambio-precio-nuevo.component';
 
-/** `[CPK.1.7.5]` Proponer y capturar un precio por volumen, montado. Datos inventados (repo público). */
+/** `[CPK.1.7.5]` Un precio por volumen que ya estaba propuesto: leerlo y capturarlo, montado. Los nuevos van en la ficha única. Datos inventados (repo público). */
 
 const ESTADO: ProductPriceStateDto = {
   product_code: 'P1', description: 'Producto de prueba', money: PRODUCT_PRICE_MONEY,
@@ -67,69 +66,6 @@ function preparar(detalle = DETALLE(), plan = PLAN, params: Record<string, strin
 const asentar = async <T>(fix: ComponentFixture<T>) => { fix.detectChanges(); await fix.whenStable(); fix.detectChanges(); };
 const el = (fix: ComponentFixture<unknown>, sel: string) => (fix.nativeElement as HTMLElement).querySelector<HTMLElement>(sel);
 const texto = (fix: ComponentFixture<unknown>, sel: string) => (el(fix, sel)?.textContent ?? '').replace(/\s+/g, ' ').trim();
-const teclear = (fix: ComponentFixture<unknown>, sel: string, v: string) => {
-  const i = el(fix, sel) as HTMLInputElement;
-  i.value = v; i.dispatchEvent(new Event('input')); fix.detectChanges();
-};
-
-describe('[CPK.1.7.5] la captura', () => {
-  afterEach(() => vi.useRealTimers());
-  async function montar(plan = PLAN, params: Record<string, string> = { sku: 'P1', cambia: 'volumen' }) {
-    const svc = preparar(DETALLE(), plan, params);
-    const fix = TestBed.createComponent(ComprasCambioPrecioNuevoComponent);
-    await asentar(fix); await asentar(fix);
-    vi.useFakeTimers();
-    return { fix, svc, plazo: () => { fix.detectChanges(); vi.advanceTimersByTime(500); fix.detectChanges(); } };
-  }
-
-  it('abre en «Precio por volumen» con la escala de hoy; sin tocar nada no pide plan ni deja proponer', async () => {
-    const { fix, svc, plazo } = await montar();
-    plazo();
-    expect((el(fix, '#cpv-d0') as HTMLInputElement).value).toBe('3');
-    expect((el(fix, '#cpv-m0') as HTMLInputElement).value).toBe('5');
-    expect(svc.vistaPrevia).not.toHaveBeenCalled();
-    expect(fix.componentInstance.hasUnsavedChanges()).toBe(false);
-    expect(texto(fix, '.cpn-pie')).toContain('Falta capturar el cambio.');
-  });
-
-  it('al teclear el markup pide el plan, llena el precio y dice qué queda en el catálogo; se propone con su motivo', async () => {
-    const { fix, svc, plazo } = await montar();
-    teclear(fix, '#cpv-m0', '4');
-    expect(fix.componentInstance.hasUnsavedChanges()).toBe(true);
-    plazo(); await vi.advanceTimersByTimeAsync(1); fix.detectChanges();
-    expect(svc.vistaPrevia.mock.calls[0][0]).toMatchObject({ kind: 'volume', tiers: [{ unit: 'PZA', levels: [{ from: '3', to: null, markup: '4' }] }] });
-    expect(fix.componentInstance.lasQueCambian().map((r) => [r.antes, r.despues])).toEqual([['3 en adelante · 5 % · $2.63', '3 en adelante · 4 % · $2.60']]);
-    expect((el(fix, '#cpv-p0') as HTMLInputElement).value).toBe('2.60');
-    expect(texto(fix, '#cpn-publicado')).toBe('Pieza: $2.60 por pieza desde 3 piezas (antes no aparecía)');
-    expect(texto(fix, '#cpn-motivo-cuenta')).toBe('0 de 80'); // ⛔ Kepler no guarda este motivo
-    expect(texto(fix, '.surf-page')).toContain('En todas las sucursales: pieza, 3 en adelante: el precio queda bajo el costo');
-    fix.componentInstance.motivo.set('Lista nueva');
-    fix.detectChanges();
-    fix.componentInstance.proponer();
-    expect(svc.proponer).toHaveBeenCalledWith(expect.objectContaining({ kind: 'volume', reason: 'Lista nueva' }));
-  });
-
-  it('un nivel nuevo sin llenar dice qué falta; «Dejar como hoy» lo regresa y ya no hay nada sin guardar', async () => {
-    const { fix, svc, plazo } = await montar();
-    const boton = (t: string) => [...(fix.nativeElement as HTMLElement).querySelectorAll('button')].find((b) => b.textContent?.trim() === t) as HTMLButtonElement;
-    boton('Agregar nivel').click(); plazo();
-    expect(texto(fix, '.cpn-pie')).toContain('Falta completar un nivel de pieza.');
-    expect(svc.vistaPrevia).not.toHaveBeenCalled();
-    boton('Dejar como hoy').click(); fix.detectChanges();
-    expect(fix.componentInstance.hasUnsavedChanges()).toBe(false);
-    expect(el(fix, '#cpv-d1')).toBeNull();
-  });
-
-  it('⛔ si a otro cambio lo frena un precio por volumen, ofrece corregirlo ahí mismo', async () => {
-    const { fix, plazo } = await montar({ ...PLAN, kind: 'markup', volume: null, why_not: ['un precio por volumen no sale de su costo y su markup'] }, { sku: 'P1' });
-    fix.componentInstance.cambiarTipo('markup');
-    fix.componentInstance.poner(fix.componentInstance.markups, 0, '12');
-    plazo();
-    el(fix, '#cpn-a-volumen')?.click(); fix.detectChanges();
-    expect(fix.componentInstance.kind()).toBe('volume');
-    expect(el(fix, '#cpn-a-volumen')).toBeNull();
-  });
-});
 
 describe('[CPK.1.7.5] el detalle', () => {
   async function abrir(d: ProductPriceChangeDetailDto) {

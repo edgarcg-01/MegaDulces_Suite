@@ -113,6 +113,8 @@ function configurar(svc: ReturnType<typeof servicio>, permisos: Permission[]) {
 const asentar = async <T>(fix: ComponentFixture<T>) => { fix.detectChanges(); await fix.whenStable(); fix.detectChanges(); };
 /** La pausa con que la captura pide el plan (450 ms), con el reloj falso: la prueba corre sin zone y `whenStable` no la espera. */
 const pasarLaPausa = <T>(fix: ComponentFixture<T>) => { fix.detectChanges(); vi.advanceTimersByTime(500); fix.detectChanges(); };
+/** Teclea el precio normal de la primera unidad de «Markup y precios». */
+const precioNormal = (c: ComprasCambioPrecioNuevoComponent, valor: string) => c.hojas.update((us) => us.map((u, i) => (i ? u : { ...u, normal: { campo: 'precio' as const, valor } })));
 const botones = (fix: ComponentFixture<unknown>) =>
   Array.from((fix.nativeElement as HTMLElement).querySelectorAll('button')).map((b) => (b.textContent ?? '').trim());
 
@@ -231,17 +233,17 @@ describe('[CPK.1.4] proponer cambio de costo o precio', () => {
     const c = fix.componentInstance;
 
     vi.useFakeTimers();
-    c.cambiarTipo('price');
-    c.poner(c.precios, 0, '1');
+    c.cambiarTipo('price_sheet');
+    precioNormal(c, '1');
     fix.detectChanges();
     vi.advanceTimersByTime(200); // a media pausa llega otra tecla: el primer pedido no sale
-    c.poner(c.precios, 0, '11');
+    precioNormal(c, '11');
     pasarLaPausa(fix);
 
     expect(svc.vistaPrevia).toHaveBeenCalledTimes(1);
     const pedido = svc.vistaPrevia.mock.calls[0][0];
     expect(pedido.reason).toBe('');
-    expect(pedido.prices).toEqual(['11', null, null]);
+    expect(pedido.sheet).toEqual([{ unit: 'PZA', price: '11' }]);
     expect(c.sePuede()).toBe(false);
     expect(c.porQueNoBoton()).toBe('Falta el motivo (de 3 a 80 letras).');
     // «falta el motivo» no se repite como freno: el motivo tiene su campo.
@@ -255,7 +257,7 @@ describe('[CPK.1.4] proponer cambio de costo o precio', () => {
     c.proponer();
     c.proponer();
     expect(svc.proponer).toHaveBeenCalledTimes(1);
-    expect(svc.proponer.mock.calls[0][0]).toMatchObject({ kind: 'price', reason: 'Lista nueva del proveedor', prices: ['11', null, null] });
+    expect(svc.proponer.mock.calls[0][0]).toMatchObject({ kind: 'price_sheet', reason: 'Lista nueva del proveedor', sheet: [{ unit: 'PZA', price: '11' }] });
     respuesta.complete();
   });
 
@@ -265,8 +267,8 @@ describe('[CPK.1.4] proponer cambio de costo o precio', () => {
     const fix = await montarCon(svc);
     const c = fix.componentInstance;
     vi.useFakeTimers();
-    c.cambiarTipo('price');
-    c.poner(c.precios, 0, '11');
+    c.cambiarTipo('price_sheet');
+    precioNormal(c, '11');
     c.motivo.set('Lista nueva del proveedor');
     pasarLaPausa(fix);
     expect(c.frenos()).toEqual(['Padre Hidalgo: el precio no sale con un markup de 4 decimales']);
@@ -328,10 +330,10 @@ describe('[CPK.1.4] proponer cambio de costo o precio', () => {
     expect(confirmar).not.toHaveBeenCalled();
     expect(svc.estado).toHaveBeenCalledTimes(2);
 
-    c.cambiarTipo('price');
-    c.poner(c.precios, 0, '11');
-    c.cambiarTipo('markup'); // cambiar de tipo no borra lo tecleado
-    expect(c.precios()[0]).toBe('11');
+    c.cambiarTipo('price_sheet');
+    precioNormal(c, '11');
+    c.cambiarTipo('supplier_cost'); // cambiar de tipo no borra lo tecleado
+    expect(c.hojas()[0].normal?.valor).toBe('11');
     c.sku.set('P3');
     c.buscar();
     expect(confirmar).toHaveBeenCalledTimes(1);

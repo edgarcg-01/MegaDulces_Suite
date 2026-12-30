@@ -8,8 +8,8 @@ import {
   type ProductPriceFieldResult,
   type ProductPriceKeplerTable,
   type ProductPriceServerPlanDto,
+  type ProductPriceSheetUnitInputDto,
   type ProductPriceThree,
-  type ProductPriceTierScaleInputDto,
   type ProposeProductPriceChangeDto,
 } from '@megadulces/contracts';
 import { motivoHttp } from '../almacen/shared/http-motivo';
@@ -372,10 +372,8 @@ export interface CapturaDeCambio {
   supplier_code: string;
   cost: string;
   discounts: [string, string, string];
-  markups: [string, string, string];
-  prices: [string, string, string];
-  /** `volume`: las unidades que se tocaron, con sus niveles ya completos. `null` = falta algo o no se tocó nada. */
-  tiers?: ProductPriceTierScaleInputDto[] | null;
+  /** `price_sheet`: las unidades que se tocaron, ya completas. `null` = falta algo o no se tocó nada. */
+  sheet?: ProductPriceSheetUnitInputDto[] | null;
   branch: string;
   reason: string;
   evidence_key: string | null;
@@ -404,14 +402,7 @@ export function armarPropuesta(c: CapturaDeCambio): ProposeProductPriceChangeDto
     }
     return base;
   }
-  if (c.kind === 'volume') return c.tiers?.length ? { ...base, tiers: c.tiers } : null;
-  const valores = (c.kind === 'markup' ? c.markups : c.prices).map((v) => (v.trim() === '' ? null : normalizarDecimal(v)));
-  // Un campo con texto que no es número frena; los vacíos no cambian esa unidad; tiene que haber al menos uno.
-  if ((c.kind === 'markup' ? c.markups : c.prices).some((v, i) => v.trim() !== '' && valores[i] == null)) return null;
-  if (valores.every((v) => v == null)) return null;
-  if (c.kind === 'markup') base.markups = valores as ProductPriceThree<string | null>;
-  else base.prices = valores as ProductPriceThree<string | null>;
-  return base;
+  return c.kind === 'price_sheet' && c.sheet?.length ? { ...base, sheet: c.sheet } : null;
 }
 
 export const MOTIVO_MAXIMO = 80;

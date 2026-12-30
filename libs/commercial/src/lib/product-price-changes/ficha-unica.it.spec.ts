@@ -280,4 +280,16 @@ suite('[CPK.1.8.3] la ficha única de markup, precio y volumen (Postgres real, t
     expect(await corredor(M, true).run((t) => new TestigoDeKeplerService({} as never).revisar(t, r.id, new Date()))).toBe('en_curso');
     expect((await cambio(r.id)).status).toBe('approved');
   });
+
+  it('10 · ⛔ markup, precio y volumen por separado ya no se proponen ni se calculan; el costo sí', async () => {
+    const k = await producto();
+    const viejos = [{ kind: 'markup' as const, markups: ['12', null, null] }, { kind: 'price' as const, prices: ['50', null, null] }, { kind: 'volume' as const, tiers: [{ unit: 'PZA', levels: [{ from: '3', markup: '4' }] }] }];
+    for (const v of viejos) {
+      const dto = { product_code: k, reason: MOTIVO, ...v } as never;
+      await falla(como('compras').proponer(dto), /TIPO_REEMPLAZADO 400 .*«Markup y precios»/);
+      await falla(como('compras').vistaPrevia(dto), /TIPO_REEMPLAZADO 400/);
+    }
+    expect(await trx('commercial.product_price_changes').where({ product_code: k })).toHaveLength(0);
+    expect((await proponer(k, { markup: '17' })).status).toBe('proposed'); // [control]
+  });
 });

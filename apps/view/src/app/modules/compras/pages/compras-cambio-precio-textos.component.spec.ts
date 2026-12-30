@@ -185,12 +185,11 @@ describe('[CPK.1.4] los textos en la captura', () => {
     expect((fix.nativeElement as HTMLElement).querySelector('#cpn-nota-tramos')).toBeNull(); // este plan no trae tramos
   });
 
-  it('el plan de un precio que mueve un tramo un centavo lo dice en una línea', async () => {
+  it('el plan de un costo que mueve un tramo un centavo lo dice en una línea', async () => {
     const fix = await montar(ESTADO(['0', '0', '0']), PLAN(CAMPOS_CON_TRAMO));
     const c = fix.componentInstance;
     vi.useFakeTimers();
-    c.cambiarTipo('price');
-    c.poner(c.precios, 0, '11');
+    c.costo.set('8.40');
     fix.detectChanges(); vi.advanceTimersByTime(500); fix.detectChanges();
     expect(texto(fix, '#cpn-nota-tramos')).toBe('Los precios por volumen conservan el markup de su tramo; uno se mueve un centavo por redondeo.');
   });
