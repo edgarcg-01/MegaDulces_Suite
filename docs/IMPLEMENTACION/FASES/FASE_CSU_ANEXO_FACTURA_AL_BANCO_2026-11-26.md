@@ -160,7 +160,7 @@ siguiente regla a probar. **NO MEDIDA** hoy.
 | D3 | Unidad de la pestaña | facturas · tickets | **Facturas** (lo pedido). Los tickets sin factura se ven sólo dentro de su corte |
 | D4 | Nombre del hallazgo | «Corte distinto» · «Venta sin forma de pago» | **«Venta sin forma de pago»** cuando el corte pasa lo cobrado según la caja; sigue contando en «Sin cuadrar» (CSU.21) |
 | D5 | ¿Desde cuántos días «sin depósito» es alerta? | sin alerta · N días | Que lo diga Tesorería. Visto en Morelia Abastos: depósitos aplicados hasta 7 días después del corte (`0000161`: del 3 al 9-nov). La distribución en la red, medida el 2026-12-15 (§16). ✅ **5 días hábiles, como Bancos**: propuesta de Francisco, firmada por Edgar el 2026-12-15 |
-| D6 | CSU.5 «cobro sin corte» | mostrar · no | Pendiente desde octubre; no bloquea este anexo. ⬜ **Propuesta de Claude (2026-12-30), falta el «sí» de Edgar: no se muestra por ahora** y CSU.5 queda ⏸️. Es un cobro aplicado a otro documento, no un faltante del corte, y no se ha vuelto a medir desde octubre. Se reabre si Finanzas lo pide, empezando por medirlo |
+| D6 | CSU.5 «cobro sin corte» | mostrar · no | Pendiente desde octubre; no bloquea este anexo. ✅ **Edgar, 2026-12-30: no se muestra por ahora** y CSU.5 queda ⏸️. Es un cobro aplicado a otro documento, no un faltante del corte, y no se ha vuelto a medir desde octubre. Se reabre si Finanzas lo pide, empezando por medirlo |
 
 ## 5. Qué NO incluye
 
@@ -1266,8 +1266,8 @@ las sucursales revueltas, la 2 da 39 %; con el nombre del cliente de otro depós
 - **De los 81 depósitos del libro sin par en la Suite**, 52 son de días que su cuenta todavía no sube y 12 del último día subido, a
   media jornada. Faltan de verdad 17: 13 de la cuenta de inversión de BanBajío, 3 de Banamex de un mismo día y un ajuste de centavos.
 - ⚠️ **La ficha decía que R1 traía la cuenta de inversión de BanBajío, y no la trae:** la Suite no tiene ninguno de sus movimientos. Son
-  rendimientos de todos los días, no venta. Decide Edgar: se sube su estado de cuenta o sale de la compuerta.
-  ⬜ **Propuesta de Claude (2026-12-30), falta el «sí» de Edgar: sale de la compuerta**, con nombre, y no como depósito que falta: no hay
+  rendimientos de todos los días, no venta. La opción era subir su estado de cuenta o sacarla de la compuerta.
+  ✅ **Edgar, 2026-12-30: sale de la compuerta**, con nombre, y no como depósito que falta: no hay
   nada que identificar en ella. Su estado de cuenta se sube aparte, para Bancos, sin detener lo del libro.
 - **Para que la condición 1 pueda pasar, Tesorería sube cada día del paralelo todas las cuentas completas.** Con una cuenta un día
   atrás, la condición falla aunque la Suite esté bien.
@@ -1581,7 +1581,7 @@ Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada fic
   lector propio, vigencia a la fecha del depósito), comprobados en el código antes de escribirlos.
 - **2026-12-30 (respuestas de Edgar)** — Firmada la ficha de R1.2 con D16 a D19. D20 a D22, sí como base de la ficha de R4a; D23, primero la
   medición. Ratificadas D1 y D2, y el reparto de las listas que se apartaba de D10. El 31-dic se decide con la medición, y si algo no pasa
-  aplica D15. Quedan con propuesta y sin firma: D6 y la cuenta de inversión de BanBajío.
+  aplica D15. El mismo día firmó las dos que quedaban con propuesta: D6 (el «cobro sin corte» no se muestra por ahora) y la cuenta de inversión de BanBajío (sale de la compuerta).
 - **2026-12-30 (la referencia de BBVA, el pendiente del 16-dic)** — **Cobros de clientes (CAU) no la lee todavía:** leerla registraría cobros
   solos en Kepler, así que se decide en la ficha de R4a, igual que `CR####` (D18). **«Efectivo de tienda» (CB.132) sí la necesita, y ya:**
   desde el 29-dic las ocho tiendas anotan `SSMMDDV`. Comprobado con el código de `main` y un renglón armado: en ventanilla de BBVA el número
