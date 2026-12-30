@@ -1,5 +1,7 @@
 import type { CanalEfectivoDto, LlaveEfectivoDto } from '@megadulces/contracts';
 
+import { referenciaDelDepositante } from '../estado-de-cuenta/referencia-del-depositante';
+
 /**
  * `[CB.132.1]` — **La llave del efectivo de tienda: leerla de un renglón del banco.** Puro, sin base.
  *
@@ -96,6 +98,31 @@ export function leerLlave(textos: readonly (string | null | undefined)[], fechaD
     }
   }
   return halladas.size === 1 ? [...halladas.values()][0] : null;
+}
+
+/**
+ * `[CB.132.5]` Los siete dígitos que BBVA pegó a su folio en la ventanilla, y la clave de cliente que también podrían ser.
+ * El campo mide ocho, así que la llave de siete lleva UN cero: `0021314` + `00812032` es la llave `0812032`.
+ */
+export function llavePegadaAlFolio(concepto: string | null | undefined): { siete: string; clave: string } | null {
+  const r = referenciaDelDepositante(concepto);
+  const siete = r && /^0(\d{7})$/.exec(r.campo)?.[1];
+  return r && siete ? { siete, clave: r.texto } : null;
+}
+
+/**
+ * `[CB.132.5]` **La llave de un renglón de la descarga, venga sola o pegada al folio.** La usan «Efectivo de tienda» y
+ * «Depósitos por identificar»: una sola lectura, para que no digan cosas distintas del mismo depósito (ley 9).
+ *
+ * `esClaveDeCliente`: `00701102` es la tienda 07 el 10 de enero y también el cliente 701102. Con dos lecturas no se elige.
+ */
+export function llaveDelRenglon(
+  r: { concepto: string; referencia?: string | null; fecha: string },
+  sucursales: ReadonlySet<string>,
+  esClaveDeCliente: (clave: string) => boolean,
+): LlaveEfectivoDto | null {
+  const p = llavePegadaAlFolio(r.concepto);
+  return leerLlave([r.concepto, r.referencia, p && !esClaveDeCliente(p.clave) ? p.siete : null], r.fecha, sucursales);
 }
 
 /** ¿El renglón es un depósito en efectivo? Por su concepto; el sobrante y la devolución no son la venta de una tienda. */

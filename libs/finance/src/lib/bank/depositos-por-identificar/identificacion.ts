@@ -3,7 +3,7 @@ import type { CanalDeDeposito, ColaDeDeposito, DestinoDelDeposito, FuenteDeIdent
 import { leerCodigosDeCliente, rfcQueIdentifica, type ClienteDeSucursal } from '../cobros-clientes/propuesta-cobro';
 import { depositoDeTarjeta, llaveDeTerminal } from '../comisiones-kepler/comisiones-kepler.armador';
 import { diaDeDeposito, diaDeVentaPorCalendario, esHabilBancario, type CalendarioBancario } from '../depositos-terminal/detector';
-import { leerLlave } from '../efectivo-tienda/efectivo-tienda.llave';
+import { llaveDelRenglon } from '../efectivo-tienda/efectivo-tienda.llave';
 import { clasificarRenglon } from '../estado-de-cuenta/clasificador';
 import { senalDelBanco } from '../estado-de-cuenta/origen-del-renglon';
 import { referenciaDelDepositante } from '../estado-de-cuenta/referencia-del-depositante';
@@ -210,11 +210,7 @@ function clientesConEsaClave(texto: string, ctx: ContextoDeLectura): { sucursal:
 }
 
 function porLaLlave(h: HechosDelDeposito, ctx: ContextoDeLectura): Hallado | null {
-  const r = referenciaDelDepositante(h.concepto);
-  // D7 (2026-12-26): la llave de tienda pasó a SIETE dígitos `SSMMDDV`, así que el campo relleno a ocho lleva UN cero.
-  const siete = r && /^0(\d{7})$/.exec(r.campo)?.[1];
-  // `00701102` es la tienda 07 el 10 de enero y también el cliente 701102: con dos lecturas no se elige ninguna.
-  const l = leerLlave([h.concepto, h.referencia, r && siete && !clientesConEsaClave(r.texto, ctx).length ? siete : null], h.fecha, ctx.sucursales);
+  const l = llaveDelRenglon(h, ctx.sucursales, (clave) => clientesConEsaClave(clave, ctx).length > 0);
   return l ? { destino: deTienda(l.sucursal, l.dia_venta, h.importe), fuente: 'referencia', evidencia: l.texto } : null;
 }
 

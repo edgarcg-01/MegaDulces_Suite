@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 
-import { esDepositoDeEfectivo, leerLlave } from './efectivo-tienda.llave';
+import { leerClientes } from '../depositos-por-identificar/depositos-por-identificar.query';
+import { esDepositoDeEfectivo, llaveDelRenglon, llavePegadaAlFolio } from './efectivo-tienda.llave';
 
 /**
  * `[CB.132.1]` — **Lo que la pestaña «Efectivo de tienda» lee de la base.** Sólo lee, y sólo de una tabla o vista principal
@@ -51,6 +52,8 @@ export interface HechosEfectivoTienda {
   /** Las sucursales que existen: las que tienen arqueo de POS en los últimos 90 días (del dato, no de una lista escrita). */
   sucursales: Set<string>;
   renglones: RenglonEfectivo[];
+  /** `[CB.132.5]` De las llaves pegadas al folio, las que también son la clave de un cliente: ésas no se eligen. */
+  clavesDeCliente?: ReadonlySet<string>;
   /** `sucursal|dia` → el efectivo del arqueo de ese día (suma de `c15`). Sólo los días de las llaves. */
   arqueo: Map<string, number>;
   /** Los cobros de la tienda que pueden ser testigo de un renglón con llave. */
@@ -84,9 +87,16 @@ export async function leerHechosEfectivoTienda(db: Db, tenantId: string, rango: 
      WHERE btrim(c1) = btrim(sucursal) AND c5::date BETWEEN ?::date AND ?::date`, [masDias(desde, -90), hasta])).rows as { s: string }[])
     .map((r) => t(r.s)).filter(Boolean));
 
-  const vacio = { desde, hasta, descargaHasta, sucursales, renglones, arqueo: new Map<string, number>(), cobros: [] as CobroDeTienda[] };
+  // 2b) Las llaves pegadas al folio de BBVA que también podrían ser un cliente. Sin ninguna, no se consulta nada.
+  const dudosas = new Set(renglones.flatMap((r) => {
+    const p = llavePegadaAlFolio(r.concepto);
+    return p && llaveDelRenglon(r, sucursales, () => false) ? [p.clave] : [];
+  }));
+  const clavesDeCliente = new Set((await leerClientes(db, [...dudosas])).map((c) => c.codigo.toUpperCase()));
+
+  const vacio = { desde, hasta, descargaHasta, sucursales, renglones, clavesDeCliente, arqueo: new Map<string, number>(), cobros: [] as CobroDeTienda[] };
   const conLlave = renglones
-    .map((r) => ({ r, llave: leerLlave([r.concepto, r.referencia], r.fecha, sucursales) }))
+    .map((r) => ({ r, llave: llaveDelRenglon(r, sucursales, (clave) => clavesDeCliente.has(clave)) }))
     .filter((x): x is { r: RenglonEfectivo; llave: NonNullable<typeof x.llave> } => x.llave !== null);
   if (!conLlave.length) return vacio;
 
