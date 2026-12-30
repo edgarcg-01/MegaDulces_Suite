@@ -29,28 +29,34 @@ export interface Limpieza {
 }
 
 const n = (v: string | null | undefined): number => Number(v ?? NaN);
-const CAMPO: Record<string, (t: TramoKepler) => string | null | undefined> = {
+export const CAMPO_DE_NIVEL: Record<string, (t: TramoKepler) => string | null | undefined> = {
   c4: (t) => t.desde, c5: (t) => t.hasta, c6: (t) => t.markup, c7: (t) => t.precio,
 };
 /** El mismo valor. En «hasta», cualquier «en adelante» de Kepler (9999, 999999…) es el mismo. */
-const igual = (c: CasillaDelTestigo, a: string | null, b: string | null): boolean =>
-  mismoValor(c, a, b) || (c.field === 'c5' && esEnAdelante(a) && esEnAdelante(b));
+export const igualEnNivel = (c: CasillaDelTestigo, a: string | null, b: string | null): boolean =>
+  mismoValor(c, a, b) || (c.kepler_table === 'kdpv_prod_util' && c.field === 'c5' && esEnAdelante(a) && esEnAdelante(b));
 
-type EstadoDeUnidad = EstadoDeSucursal | 'ya_estaba';
+export type EstadoDeUnidad = EstadoDeSucursal | 'ya_estaba';
 
-function estadoDeUnidad(casillas: CasillaDelTestigo[], tramos: TramoKepler[], valor: (c: CasillaDelTestigo) => string | null, sobraDeVerdad: boolean): EstadoDeUnidad {
+/** La limpieza del espejo empezó, y esa sucursal se revisó, después del último cambio visto: lo que sobra es de verdad. */
+export function limpiezaPosterior(l: Limpieza, servidor: string, ultimo: Date | null): boolean {
+  const despues = (t: Date | string | null | undefined) => t != null && !!ultimo && new Date(t) > ultimo;
+  return despues(l.empezoAl) && despues(l.revisadaAl[servidor]);
+}
+
+export function estadoDeUnidad(casillas: CasillaDelTestigo[], tramos: TramoKepler[], valor: (c: CasillaDelTestigo) => string | null, sobraDeVerdad: boolean): EstadoDeUnidad {
   const nivel = (c: CasillaDelTestigo) => n(c.row_key.split('|')[1]);
   const quedan = casillas.filter((c) => c.planned_value !== ''), habia = casillas.filter((c) => c.old_value != null);
   const vivos = new Set(tramos.map((t) => n(t.nivel)));
   const mismos = (cs: CasillaDelTestigo[]) => { const x = new Set(cs.map(nivel)); return x.size === vivos.size && [...x].every((v) => vivos.has(v)); };
   const teclea = (c: CasillaDelTestigo) => c.field !== 'c7';
-  const comoPlan = quedan.filter(teclea).every((c) => igual(c, valor(c), c.planned_value));
+  const comoPlan = quedan.filter(teclea).every((c) => igualEnNivel(c, valor(c), c.planned_value));
   // El precio solo no dice que la tocaron: Kepler lo recalcula en los niveles viejos cuando cambia el costo.
-  if (mismos(habia) && habia.filter(teclea).every((c) => igual(c, valor(c), c.old_value))) {
+  if (mismos(habia) && habia.filter(teclea).every((c) => igualEnNivel(c, valor(c), c.old_value))) {
     if (!comoPlan || !mismos(quedan)) return 'sin_tocar';
     // Lo tecleado de antes y lo aprobado son iguales: ya era lo aprobado, o lo único que cambia es el precio.
-    if (quedan.every((c) => igual(c, c.old_value, c.planned_value))) return 'ya_estaba';
-    return quedan.every((c) => igual(c, valor(c), c.planned_value)) ? 'capturada' : 'sin_tocar';
+    if (quedan.every((c) => igualEnNivel(c, c.old_value, c.planned_value))) return 'ya_estaba';
+    return quedan.every((c) => igualEnNivel(c, valor(c), c.planned_value)) ? 'capturada' : 'sin_tocar';
   }
   if (quedan.some((c) => !vivos.has(nivel(c)))) return 'a_medias';
   if (!comoPlan) return 'otra';
@@ -75,7 +81,7 @@ export function compararEscalasConKepler(a: {
   const vivo = (c: CasillaDelTestigo): Vivo => {
     if (!estadoDe.has(c.server)) return NO_SE_VE;
     const t = tramoDe(c);
-    return { visto: true, valor: t ? CAMPO[c.field]?.(t) ?? null : null };
+    return { visto: true, valor: t ? CAMPO_DE_NIVEL[c.field]?.(t) ?? null : null };
   };
 
   const clasificar = (sobraDeVerdad: (s: string) => boolean) => {
@@ -101,13 +107,12 @@ export function compararEscalasConKepler(a: {
     const v = vivo(c), estado = antes.sucursales[c.server];
     const mirar = antes.enCurso && estado !== 'sin_tocar';
     const sobra = c.planned_value === '' && v.valor != null;
-    const result = !mirar ? 'pending' : !v.visto || sobra ? 'not_seen' : igual(c, v.valor, c.planned_value) ? 'equal' : 'different';
+    const result = !mirar ? 'pending' : !v.visto || sobra ? 'not_seen' : igualEnNivel(c, v.valor, c.planned_value) ? 'equal' : 'different';
     const observed_value = mirar && v.valor != null && v.valor.trim() !== '' ? v.valor.trim() : null;
     return { id: c.id, observed_value, result, cambia: result !== c.result || !mismoValor(c, observed_value, c.observed_value) };
   });
 
   const ultimo = ultimoCambioVisto(a.casillas, observaciones, a.ahora);
-  const despues = (t: Date | string | null | undefined) => t != null && !!ultimo && new Date(t) > ultimo;
-  const { sucursales, enCurso } = clasificar((s) => despues(a.limpieza.empezoAl) && despues(a.limpieza.revisadaAl[s]));
+  const { sucursales, enCurso } = clasificar((s) => limpiezaPosterior(a.limpieza, s, ultimo));
   return cerrar({ kind: 'volume', casillas: a.casillas, ingestaAl: a.ingestaAl, ahora: a.ahora, espera, observaciones, sucursales, enCurso });
 }

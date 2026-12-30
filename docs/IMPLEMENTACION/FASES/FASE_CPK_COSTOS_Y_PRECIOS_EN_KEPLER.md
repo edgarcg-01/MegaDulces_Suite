@@ -904,7 +904,7 @@ y de ahí lo copian la caja y la ingesta.
     | M5 | Qué valor teclea la gente en Kepler para «en adelante» | La misma foto de M2 |
 
 18. **R1 · Markup, precio y volumen en una sola ficha, con los precios sugeridos** (`[CPK.1.8]`, diseño del 2026-12-30,
-    **sin el «sí» de Edgar todavía**; criticado en sólo lectura, §12.3). Francisco lo pidió al practicar R1 en la copia: el
+    **con el «sí» de Edgar del mismo día (D22–D27)**; criticado en sólo lectura, §12.3). Francisco lo pidió al practicar R1 en la copia: el
     markup y el descuento por volumen se cambian uno tras otro, porque se rozan los límites, y hoy son dos propuestas.
 
     **Ficha**
@@ -1062,23 +1062,52 @@ y de ahí lo copian la caja y la ingesta.
 
     | Item | Qué | Prueba que la cierra |
     |---|---|---|
-    | `[CPK.1.8.1]` C0 | Migración: el tipo `price_sheet`, el modo de redondeo que sólo sube y su tope. Nace vacío | Batería de base con su negativa |
+    | `[CPK.1.8.1]` C0 | Migración: el tipo `price_sheet`, el modo de redondeo que sólo sube (`50_arriba`) y su tope, que es obligatorio. Nace vacío. Arregla además un defecto: el historial de `commercial.pricing_settings` pide una llave `id` que la tabla no tenía, y cambiar cualquiera de sus reglas fallaba | 37 de 37 en Postgres local; 7 reglas rotas a propósito, 7 rojos. Las de `[CPK.1.1]` y `[CPK.1.7.1]`, iguales |
     | `[CPK.1.8.2]` C1 | La sugerencia (pasos 1 a 6) y el plan único | Escenarios 59 a 67, 73 y 74; contra los 104 productos, sin cambio tecleado no propone nada |
-    | `[CPK.1.8.3]` C2 | API: vista previa, propuesta y detalle; deja de aceptar los tres tipos viejos | Escenarios 68, 69 y 75 contra Postgres real con el rol de la app |
+    | `[CPK.1.8.3]` C2 | API: vista previa, propuesta y detalle. Los tres tipos viejos se cierran con la pantalla (`[CPK.1.8.5]`), no antes: la de hoy los usa | Escenarios 68, 69 y 75 contra Postgres real con el rol de la app |
     | `[CPK.1.8.4]` C2 | El testigo de las dos partes y el aviso a sucursales | Escenarios 70 a 72, 76 y 77 |
     | `[CPK.1.8.5]` C3 | La ficha única, la vista de quien aprueba y la lista para capturar | Mirada en escritorio, Fold y celular, claro y oscuro |
     | `[CPK.1.8.6]` C4 | El simulacro con esta ficha, en lugar de las tres opciones. El de R1 que falta con personas espera a esta versión | Aprobado por quien propone, quien aprueba y quien captura |
     | `[CPK.1.8.7]` | El motor de margen con la misma regla (D25) | La pantalla del motor y la ficha sugieren lo mismo para el mismo producto |
     | `[CPK.1.8.8]` | La ficha lista después de un costo nuevo (D27) | Un costo visto en Kepler pone el producto en la lista una vez; al redondearlo, sale |
 
-    Las pruebas de hoy que proponen «Markup», «Precio» o «Precio por volumen» cambian con `[CPK.1.8.3]`: se pide permiso entonces, con
-    la lista. Nada sale a prod durante la veda del inventario de la 02 (29-dic al 5-ene).
+    Las pruebas de hoy que proponen «Markup», «Precio» o «Precio por volumen» cambian con `[CPK.1.8.5]`, cuando se cierren esos tipos
+    (Francisco dio permiso el 2026-12-30). Nada sale a prod durante la veda del inventario de la 02 (29-dic al 5-ene).
+
+    **Lo que quedó fijo al construir `[CPK.1.8.2]`** (2026-12-30; funciones puras, todavía sin API ni pantalla):
+
+    - Las distancias salen de la escala que tienen más sucursales, y queda una sola para todas; si alguna era distinta, se avisa.
+    - Con el markup de hoy también se guarda la ficha si su costo no es el de la lista: el precio iba a cambiar de todos modos.
+    - Una ficha que repite la unidad con dos markups se corrige aquí tecleando el que debe quedar. «Redondear» no elige por la persona.
+    - Un nivel que hoy tiene el rango al revés, un hueco o un tope al final frena hasta corregir sus cantidades en la misma ficha.
+    - Contra los 105 productos del 24-dic: sin cambio tecleado, ninguna casilla; al redondear, 97 pasan y 8 frenan con su motivo. De
+      432 precios sugeridos, 403 terminan en .00 o .50, 22 se quedan exactos por el tope y 7 por empate.
+
+    **Y al construir `[CPK.1.8.3]`** (2026-12-30; API, todavía sin pantalla):
+
+    - Al vencer se dice qué cambió: la regla de redondeo o Kepler. Repetir la misma propuesta devuelve la que ya estaba, aunque su
+      huella ya sea vieja.
+    - En un nivel puesto a mano se guarda también el precio que la Suite sugería, para que quien aprueba vea los dos.
+    - El testigo no compara ni cierra estas fichas hasta `[CPK.1.8.4]`. **Por eso no se ofrece en pantalla antes de esa parte.**
+    - Si la regla guardada tiene un modo que la ficha no usa, lo dice y no calcula.
+
+    **Y al construir `[CPK.1.8.4]`** (2026-12-30; servidor, todavía sin pantalla):
+
+    - Se espera sólo la captura que cambia algo que se teclea. Si los niveles conservan cantidad y markup, guardar la ficha ya les
+      pone su precio: no se pide volver a capturarlos.
+    - Una sucursal donde sólo cambia un precio que Kepler recalcula no detiene el cierre; al cerrar se compara.
+    - El detalle dice, por captura y por sucursal: visto, falta, incompleto, otro valor o sin dato. Sale de lo que el testigo guardó,
+      así que sigue ahí si se cancela a la mitad. También marca dónde un nivel quedó más caro que el precio normal.
+    - La bandeja recibe desde cuándo hay algo capturado sin cerrar. La marca de «más de un día» la pinta `[CPK.1.8.5]`.
+    - Una corrida que se topa (500 cambios) sigue donde quedó. Esa marca vive en la memoria del proceso: al reiniciarse, empieza otra
+      vez por el más antiguo. No pide columna nueva.
+    - A la tienda, de una unidad movida de paso se le avisa sólo si cambió su primer nivel, que es el que lleva la etiqueta.
 
     **Sin medir:**
 
     | # | Qué | Cómo se cierra |
     |---|---|---|
-    | M6 | Cuánto margen agrega .00/.50 con el tope de 2 %, y cuánto contra .99 | Una consulta de sólo lectura en prod. Supone que se vende lo mismo y a precio de ficha |
+    | M6 | Cuánto margen agrega .00/.50 con el tope de 2 %, y cuánto contra .99 | **Medido** el 2026-12-30 en prod, sólo lectura; la cifra no va en este repo, que es público. Con el mismo tope, .99 da más porque sube más los precios, no porque se pruebe que vende mejor. Es un máximo: supone la misma venta y toda a precio de pieza |
     | M7 | Si el cliente compra menos cuando sube el precio | No se deduce de la consulta. Se compara la venta antes y después en lo que se cambie |
     | M8 | Cuántas veces al mes un costo nuevo borra el redondeo | Otra consulta de sólo lectura, sobre la bitácora de precios |
     | M9 | Si guardar la ficha en Kepler con la pantalla de volumen abierta pisa algo | Con quien captura, en la copia |
@@ -1112,12 +1141,12 @@ Primero las propone Francisco; Edgar valida, negocia o impone después. **Propue
 | **D19** | ¿Quién aprueba un cambio de volumen? | Aceptada el 2026-12-29, como se recomienda | **Recomendación:** siempre segunda firma de uno de los cuatro, aunque traiga documento. Es markup, y D4 dice que el markup lo aprueba alguien más | **Validada** el 2026-12-29, sin nota |
 | **D20** | ¿Un nivel bajo el costo, o más caro que la ficha, frena o avisa? | Aceptada el 2026-12-29, como se recomienda | **Recomendación:** avisa, y quien aprueba lo ve arriba. Hoy existen los dos casos y puede haber razón comercial | **Validada** el 2026-12-29, sin nota |
 | **D21** | ¿Se avisa a las sucursales cuando cambia un precio por volumen? | Aceptada el 2026-12-29, como se recomienda | Kepler no deja rastro de estos cambios, así que hoy no se avisa. **Recomendación:** sí, en el mismo aviso de cambios de precio, cuando la Suite lo ve en Kepler | **Validada** el 2026-12-29, sin nota |
-| **D22** | ¿Markup, precio y volumen en una sola ficha? (§4.18) | Pedido y aceptado el 2026-12-30 | Una propuesta, una firma y un folio. Reemplaza tres opciones de la pantalla. El costo del proveedor sigue aparte. **Es el «sí» para construir `[CPK.1.8]`** | Pendiente |
-| **D23** | Al cambiar el markup, ¿qué pasa con los niveles por volumen? | Aceptada el 2026-12-30, como se recomienda | **Recomendación:** cada nivel conserva su distancia, en puntos, contra el markup normal, siempre y no sólo cuando se enciman. Se puede corregir a mano | Pendiente |
-| **D24** | ¿Los precios se redondean? | Pedido el 2026-12-30; el tope, aceptado como se recomienda | Siempre hacia arriba, a .00 o .50, en pieza y en caja, con impuestos. **Recomendación:** si sube más de 2 %, se deja el precio exacto. Es una política de precios: la firma Dirección, y vive como dato con dueño | Pendiente |
-| **D25** | ¿El motor de margen cambia de .99 a .00/.50? | Aceptada el 2026-12-30, como se recomienda | Si no cambia, la Suite sugiere dos precios para el mismo producto. Cierra la prueba comparativa de .99, que no tiene precios aplicados. Toca una fase de Edgar | Pendiente |
-| **D26** | Si dos niveles quedan con el mismo precio por el redondeo, ¿qué se hace? | Aceptada el 2026-12-30, como se recomienda | **Recomendación:** el de más cantidad se queda con su precio exacto. Si aun así no baja, avisa y decide la persona | Pendiente |
-| **D27** | Cuando cambia el costo se pierde el redondeo, ¿qué se hace? | Aceptada el 2026-12-30, como se recomienda | **Recomendación:** el producto aparece en una lista, «Precios por redondear», y la ficha abre con lo sugerido para que una persona la proponga. Va al final (`[CPK.1.8.8]`) | Pendiente |
+| **D22** | ¿Markup, precio y volumen en una sola ficha? (§4.18) | Pedido y aceptado el 2026-12-30 | Una propuesta, una firma y un folio. Reemplaza tres opciones de la pantalla. El costo del proveedor sigue aparte. **Es el «sí» para construir `[CPK.1.8]`** | **Validada** el 2026-12-30, sin nota |
+| **D23** | Al cambiar el markup, ¿qué pasa con los niveles por volumen? | Aceptada el 2026-12-30, como se recomienda | **Recomendación:** cada nivel conserva su distancia, en puntos, contra el markup normal, siempre y no sólo cuando se enciman. Se puede corregir a mano | **Validada** el 2026-12-30, sin nota |
+| **D24** | ¿Los precios se redondean? | Pedido el 2026-12-30; el tope, aceptado como se recomienda | Siempre hacia arriba, a .00 o .50, en pieza y en caja, con impuestos. **Recomendación:** si sube más de 2 %, se deja el precio exacto. Es una política de precios: la firma Dirección, y vive como dato con dueño | **Validada** el 2026-12-30, sin nota |
+| **D25** | ¿El motor de margen cambia de .99 a .00/.50? | Aceptada el 2026-12-30, como se recomienda | Si no cambia, la Suite sugiere dos precios para el mismo producto. Cierra la prueba comparativa de .99, que no tiene precios aplicados. Toca una fase de Edgar | **Validada** el 2026-12-30, sin nota |
+| **D26** | Si dos niveles quedan con el mismo precio por el redondeo, ¿qué se hace? | Aceptada el 2026-12-30, como se recomienda | **Recomendación:** el de más cantidad se queda con su precio exacto. Si aun así no baja, avisa y decide la persona | **Validada** el 2026-12-30, sin nota |
+| **D27** | Cuando cambia el costo se pierde el redondeo, ¿qué se hace? | Aceptada el 2026-12-30, como se recomienda | **Recomendación:** el producto aparece en una lista, «Precios por redondear», y la ficha abre con lo sugerido para que una persona la proponga. Va al final (`[CPK.1.8.8]`) | **Validada** el 2026-12-30, sin nota |
 
 ### 5.1 Confirmaciones de Francisco (2026-12-20, segunda vuelta)
 
@@ -1328,6 +1357,8 @@ por escrito.
 | 2026-12-29 | R1 · Volumen (`[CPK.1.7.6]`): la tienda se entera de un precio por volumen cuando la Suite lo ve en Kepler. Sin migración: se deriva del cambio cerrado. El día es el del cierre, porque «desde cuándo se veía» puede caer en un día cuyo aviso ya salió. El historial de precios de un producto no los trae todavía | Claude |
 | 2026-12-29 | R1 · Volumen C4 (`[CPK.1.7.7]`): el simulacro queda con trece casos; los tres nuevos son de volumen. El robot encontró dos defectos, ya corregidos: el editor perdía un campo al teclear muy seguido, y un precio que en Kepler no se recalculó cerraba el cambio sin decirlo. La regla de cierre que validó Edgar sigue igual: ahora además avisa | Claude |
 | 2026-12-30 | Francisco practicó los trece casos en la copia; no cuenta como el simulacro con quien captura. Pidió juntar markup, precio y volumen en una ficha, con precios sugeridos a .00 o .50. Aceptó D22 a D27, y que el simulacro con quien captura espere a esta versión. Diseño en §4.18, sin código | Claude |
+| 2026-12-30 | Edgar valida en la tarjeta D22–D27, sin notas y tal como se propusieron. D22 es el «sí» para construir la ficha única. Firmó antes de conocer la medición de M6, que ya se hizo: conviene confirmarle D25 con la cifra a la vista. El «sí» a R2 sigue pendiente | Edgar, Francisco con Claude |
+| 2026-12-30 | R1 · Ficha única C0 (`[CPK.1.8.1]`): migración y prueba de base. No enciende el redondeo ni escribe en Kepler | Claude |
 
 ---
 

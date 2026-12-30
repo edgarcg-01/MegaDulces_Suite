@@ -6,6 +6,7 @@ import type { DocumentoArqueoInput, DocumentosArqueoInput } from '@megadulces/co
 import { CashCutService } from './cash-cut.service';
 import { CajaArqueoService } from './caja-arqueo.service';
 import { leerPosicion } from './caja-posicion.query';
+import { enJornadaLibro } from './caja-jornadas.query';
 import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
@@ -144,6 +145,81 @@ describe.skipIf(!BASE_REAL.medir)('[CGP-L.0] el servicio REAL del corte contra P
   }
   const desglose = (id: string) => tk.run((trx) => trx('finance.cash_ledger_cut_denominations')
     .where({ cut_id: id, momento: 'cierre' }).select('denom_key', 'piezas'));
+
+  /**
+   * ⭐ `[CGP-D.1.7]` **¿El servicio VE lo que esta suite siembra?** El instrumento que faltaba.
+   *
+   * Las once pruebas que fallan en este archivo comparten UN síntoma: el corte devuelve `contado`
+   * correcto pero `ingresos: 0` con un movimiento sembrado, o sea que `movimientosSueltos()` llega
+   * vacío. El 2026-12-30 se descartaron diez causas midiendo, y ninguna era:
+   *
+   *   · la base se arma completa (`68 migraciones aplicadas, ninguna saltada`);
+   *   · `finance.cash_ledger` tiene UNA política de RLS, para todos los comandos;
+   *   · la aritmética de jornada entra en los 9 años del rango 1100–2019, en SQL y en Node;
+   *   · el motor sólo descarta `estado = 'cancelado'`, y el default es `'registrado'`;
+   *   · ningún trigger ata ni mueve la fila (el único `AFTER INSERT` sale si no es `'caos'`);
+   *   · y la consulta de `sueltosDe()`, aislada contra la misma siembra, la encuentra.
+   *
+   * Lo que faltaba era el valor REAL de la corrida, y no se saca leyendo. Esto siembra con el mismo
+   * helper que las demás y aplica los filtros de `sueltosDe()` **uno a uno, acumulativos**: el que
+   * baje el conteo a cero es el que mata la fila, y queda escrito en el log del CI junto con el año
+   * que sorteó `anioLibre()`, el rol y el tenant que ve la política.
+   *
+   * ⛔ **No es sólo un diagnóstico, y por eso puede dar rojo**: afirma lo que el corte necesita para
+   * existir —un movimiento recién escrito llega a `movimientosSueltos()`—. Su prueba negativa va
+   * dentro: el segundo movimiento es de la jornada SIGUIENTE y NO debe entrar. Si `+jornada` contara
+   * 2, el filtro no estaría filtrando y las once pruebas pasarían por la razón equivocada.
+   */
+  it('`[CGP-D.1.7]` el servicio VE el movimiento que esta suite siembra, filtro por filtro', async () => {
+    const f = dia('03-20');
+    const siguiente = dia('03-21');
+    const S = suc('AISLA');
+    await movimiento(f, S, 'ingreso', 1234);
+    // La NEGATIVA, viva: mismo libro y misma sucursal, pero el efectivo se movió al día siguiente.
+    await movimiento(f, S, 'ingreso', 777, siguiente);
+
+    const esc = await tk.run(async (trx) => {
+      const quien = await trx.raw(`SELECT current_user AS rol,
+        coalesce(current_setting('app.tenant_id', true), '(sin SET LOCAL)') AS tenant_de_sesion,
+        coalesce(public.current_tenant_id()::text, '(nulo)') AS tenant_de_la_politica`);
+      const q0 = quien.rows[0] as { rol: string; tenant_de_sesion: string; tenant_de_la_politica: string };
+      const fila = await trx('finance.cash_ledger')
+        .where({ tenant_id: T, sucursal: S })
+        .select('folio', 'sucursal', 'estado', 'corte_id', 'deleted_at')
+        .select(trx.raw(`to_char(created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI:SS') AS creado_mx`))
+        .orderBy('folio').first();
+      const cuenta = async (arma: (q: Knex.QueryBuilder) => void): Promise<number> => {
+        const q = trx('finance.cash_ledger');
+        arma(q);
+        const r = await q.count({ n: '*' }).first();
+        return Number((r as { n: string | number }).n);
+      };
+      const base = (q: Knex.QueryBuilder) => q.where({ tenant_id: T, sucursal: S });
+      return {
+        rol: q0.rol, tenant_de_sesion: q0.tenant_de_sesion, tenant_de_la_politica: q0.tenant_de_la_politica,
+        fila: fila ?? null,
+        ve_con_rls: await cuenta(() => undefined),
+        por_tenant: await cuenta((q) => { q.where({ tenant_id: T }); }),
+        mas_sucursal: await cuenta((q) => { base(q); }),
+        mas_jornada: await cuenta((q) => { enJornadaLibro(base(q), f); }),
+        mas_sin_corte: await cuenta((q) => { enJornadaLibro(base(q), f).whereNull('corte_id'); }),
+        mas_vivo: await cuenta((q) => { enJornadaLibro(base(q), f).whereNull('corte_id').whereNull('deleted_at'); }),
+      };
+    });
+
+    console.log(
+      `[CGP-D.1.7] año ${ANIO} · corrida ${CORRIDA} · sucursal ${S} · jornada ${f} (la negativa, ${siguiente})\n` +
+      `   rol=${esc.rol} · tenant de la sesión=${esc.tenant_de_sesion} · tenant de la política=${esc.tenant_de_la_politica}\n` +
+      `   la fila sembrada: ${JSON.stringify(esc.fila)}\n` +
+      `   ve con RLS=${esc.ve_con_rls} → por tenant=${esc.por_tenant} → +sucursal=${esc.mas_sucursal}` +
+      ` → +jornada=${esc.mas_jornada} → +sin corte=${esc.mas_sin_corte} → +vivo=${esc.mas_vivo}`,
+    );
+
+    expect(esc.fila, 'el INSERT del helper no dejó ninguna fila visible para el rol de la app').not.toBeNull();
+    expect(esc.mas_sucursal, 'las dos filas existen, pero no con la sucursal que se sembró').toBe(2);
+    expect(esc.mas_jornada, `la jornada ${f} no abarca el created_at sembrado (o no filtra: debería dejar fuera el de ${siguiente})`).toBe(1);
+    expect(esc.mas_vivo, 'el movimiento recién escrito NO llega a movimientosSueltos(): es la causa de las once').toBe(1);
+  });
 
   it('abrir → contar → cerrar SIN teclear (lo que manda la pantalla al recargar) → autorizar', async () => {
     const f = dia('03-01');
