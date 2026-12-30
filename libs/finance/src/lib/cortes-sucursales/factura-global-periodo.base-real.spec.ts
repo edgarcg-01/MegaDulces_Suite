@@ -1,7 +1,8 @@
 import * as path from 'node:path';
 import knexLib, { type Knex } from 'knex';
 
-import { candadoDelDia } from './factura-global.bitacora';
+import { candadoDelDia, leerVigencias, periodicidadDelDia } from './factura-global.bitacora';
+import { periodicidadEn } from './factura-global';
 import type { ConclusionFacturaGlobal, GlobalEnKepler, PeticionFacturaGlobal } from './factura-global.escritor';
 import { FacturaGlobalPedidosService } from './factura-global.pedidos.service';
 import type { TicketPorFacturar } from './factura-global-docnew.armador';
@@ -297,5 +298,20 @@ describe.skipIf(!BASE_REAL.medir)('[CSU.GL.6.2] el pedido por periodo contra un 
         tenant_id: TENANT, sucursal: '04', periodicity: 'diaria', reason: 'regresa a diaria', created_by_name: 'prueba', ...malo,
       }))).rejects.toMatchObject({ code: '23514' });
     }
+  }, 30_000);
+
+  it('[CSU.GL.6.3] la pestaña lee las vigencias de su tenant, y decide cada día igual que la base', async () => {
+    await semanal(OTRO);
+    await tk.run(TENANT, (trx) => trx(PERIODICIDAD).insert({
+      tenant_id: TENANT, sucursal: '04', periodicity: 'diaria', valid_from: '2027-02-01', reason: 'regresa a diaria', created_by_name: 'prueba',
+    }));
+    const v = await tk.run(TENANT, (trx) => leerVigencias(trx, ['01', '04']));
+    expect(v).toEqual([
+      { sucursal: '04', valid_from: '2027-01-04', periodicity: 'semanal' }, { sucursal: '04', valid_from: '2027-02-01', periodicity: 'diaria' },
+    ]);
+    for (const dia of ['2027-01-03', '2027-01-04', '2027-01-10', '2027-01-31', '2027-02-01', '2027-02-07']) {
+      expect([dia, periodicidadEn(v, '04', dia)]).toEqual([dia, await tk.run(TENANT, (trx) => periodicidadDelDia(trx, TENANT, '04', dia))]);
+    }
+    await expect(tk.run(TENANT, (trx) => leerVigencias(trx, []))).resolves.toEqual([]);
   }, 30_000);
 });

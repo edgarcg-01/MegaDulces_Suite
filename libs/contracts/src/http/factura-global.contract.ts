@@ -19,8 +19,9 @@ export interface ConteoFacturaGlobalDto { tickets: number; importe: number }
  *    factura no suma lo que llevan sus tickets de este día), `falta_corte` (quedan tickets de una caja sin cerrar) o
  *    `cuadra`. Si tiene varias, dice la primera; los conteos van siempre en el renglón.
  *  · Sin global: `falta_corte` (una caja no ha cerrado), `por_timbrar` o `sin_venta` (todo su contado ya tiene factura).
+ *  · `[CSU.GL.6.3]` `semana_abierta`: la semana de una sucursal semanal todavía no cierra, y sin global no se timbra hasta que cierre.
  */
-export type EstadoDiaFacturaGlobal = 'cuadra' | 'de_mas' | 'de_menos' | 'difiere' | 'por_timbrar' | 'falta_corte' | 'sin_venta';
+export type EstadoDiaFacturaGlobal = 'cuadra' | 'de_mas' | 'de_menos' | 'difiere' | 'por_timbrar' | 'falta_corte' | 'sin_venta' | 'semana_abierta';
 
 /**
  * Por qué un ticket de contado NO entra en la global: otra factura viva lo cubre (`facturado`; `devuelto` si esa factura
@@ -50,8 +51,13 @@ export interface GlobalKeplerDto {
 
 export interface DiaFacturaGlobalDto {
   sucursal: string;
-  /** El día de la venta (el del ticket). */
+  /** El día de la venta (el del ticket). `[CSU.GL.6.3]` En una semana, su último día, o ayer si todavía no cierra. */
   fecha: string;
+  /**
+   * `[CSU.GL.6.3]` Sólo si la sucursal timbra por semana: la semana del renglón, de lunes a domingo cortada al fin de mes. Todo lo
+   * demás del renglón es de sus días hasta `fecha`.
+   */
+  semana?: { desde: string; hasta: string };
   estado: EstadoDiaFacturaGlobal;
   /** Los turnos de caja con venta de contado ese día y cuántos tienen su corte cerrado en Kepler. */
   cortes: { cerrados: number; total: number };
@@ -90,6 +96,8 @@ export interface TicketFacturaGlobalDto {
   folio: string;
   /** Como lo escribe Kepler: `UD1003-0004512`. */
   documento: string;
+  /** `[CSU.GL.6.3]` Sólo en una semana: el día de su venta. */
+  fecha?: string;
   total: number;
   /** `null` = debe entrar. */
   fuera: MotivoFueraFacturaGlobal | null;
@@ -108,17 +116,31 @@ export interface TicketFacturaGlobalDto {
 export interface CajaFacturaGlobalDto {
   caja: number;
   apertura: string;
+  /** `[CSU.GL.6.3]` Sólo en una semana: el día del turno. */
+  fecha?: string;
   cerrada: boolean;
   deben: ConteoFacturaGlobalDto;
   esperan: ConteoFacturaGlobalDto;
 }
 
+/** `[CSU.GL.6.3]` Lo que aporta un día a su semana. Un día sin venta de contado sale en cero. */
+export interface DiaDeLaSemanaFacturaGlobalDto {
+  fecha: string;
+  cortes: { cerrados: number; total: number };
+  vendidos: ConteoFacturaGlobalDto;
+  deben: ConteoFacturaGlobalDto;
+  esperan: ConteoFacturaGlobalDto;
+  fuera: ConteoFacturaGlobalDto;
+}
+
 export interface DiaFacturaGlobalDetalleDto {
   nombre: string;
-  /** `null` = ese día no hubo venta de contado. */
+  /** `null` = ese día no hubo venta de contado. `[CSU.GL.6.3]` En una sucursal semanal, la semana del día pedido. */
   dia: DiaFacturaGlobalDto | null;
   cajas: CajaFacturaGlobalDto[];
   tickets: TicketFacturaGlobalDto[];
+  /** `[CSU.GL.6.3]` Sólo en una semana: sus días hasta ayer. */
+  dias?: DiaDeLaSemanaFacturaGlobalDto[];
 }
 
 // ── [CSU.GL.4] Pedirle la global a Kepler ───────────────────────────────────────────────────────────────────────
@@ -169,6 +191,8 @@ export interface PedidosFacturaGlobalDto {
   sucursales: SucursalTimbraGlobalDto[];
   /** El día de venta más viejo que hoy se puede timbrar desde aquí. */
   desde: string;
+  /** `[CSU.GL.6.3]` La semana más vieja que hoy se puede timbrar desde aquí: la que cerró este día o después. */
+  desde_semana?: string;
   /** El último pedido de cada sucursal y día del periodo. */
   pedidos: PedidoFacturaGlobalDto[];
 }

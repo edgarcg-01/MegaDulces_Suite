@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 
 import type { Periodicidad, PeriodoGlobal } from './factura-global-docnew.armador';
 
+import type { VigenciaPeriodicidad } from './factura-global';
 import type { ConfiguracionGlobal, CamposPedidoGlobal, EstadoPedidoGlobal, FilaPedidoGlobal, TicketsDelPedido } from './factura-global.pedido';
 import { configuracionGlobal, OCUPAN_EL_DIA, TIPO_INTERRUPTOR_GLOBAL } from './factura-global.pedido';
 
@@ -85,6 +86,20 @@ export async function periodicidadDelDia(trx: Trx, tenantId: string, sucursal: s
   const r = await trx(TABLA_PERIODICIDAD).where({ tenant_id: tenantId, sucursal })
     .andWhereRaw(`valid_from <= date_trunc('week', ?::date::timestamp)::date`, [dia]).orderBy('valid_from', 'desc').first('periodicity');
   return r?.periodicity === 'semanal' ? 'semanal' : 'diaria';
+}
+
+/**
+ * `[CSU.GL.6.3]` Los renglones de periodicidad de esas sucursales, para decidir día por día con `periodicidadEn` sin volver a la
+ * base. Una sola consulta, del tenant de la sesión (RLS). Sin revisar si la tabla existe: R6c sale después de la migración de R6b
+ * (`csugl62`), y el despliegue no corre con una migración pendiente.
+ */
+export async function leerVigencias(trx: Trx, sucursales: readonly string[]): Promise<VigenciaPeriodicidad[]> {
+  if (!sucursales.length) return [];
+  return (await trx.raw(
+    `SELECT sucursal, to_char(valid_from, 'YYYY-MM-DD') AS valid_from, periodicity FROM ${TABLA_PERIODICIDAD}
+      WHERE tenant_id = public.current_tenant_id() AND sucursal = ANY(?::text[]) ORDER BY sucursal, valid_from`,
+    [[...sucursales]],
+  )).rows as VigenciaPeriodicidad[];
 }
 
 /** `sinTickets`: la lista de la pantalla se lee cada pocos segundos y un día grande guarda cientos. */
