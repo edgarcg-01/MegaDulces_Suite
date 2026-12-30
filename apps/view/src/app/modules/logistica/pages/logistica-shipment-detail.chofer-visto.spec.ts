@@ -141,7 +141,7 @@ describe('[EMB.SIN-TRIPULACION] Guías › Completar compara contra el chofer qu
     req.flush(...conflicto('Esta guía ya está completa.'));
     responder();
     expect(comp.guideDialog).toBe(false);
-    expect(toast).toHaveBeenLastCalledWith({ severity: 'error', summary: 'Error', detail: 'Esta guía ya está completa.' });
+    expect(toast).toHaveBeenLastCalledWith({ severity: 'error', summary: 'No se pudo completar la guía', detail: 'Esta guía ya está completa.' });
   });
 
   it('CONTROL: un 409 con el mismo chofer (el pago ya está en un vale) deja el diálogo y lo elegido, con el aviso de la API', () => {
@@ -154,6 +154,6 @@ describe('[EMB.SIN-TRIPULACION] Guías › Completar compara contra el chofer qu
     responder();
     expect(comp.guideDialog).toBe(true);
     expect(comp.guideForm.value.driver_id).toBe('d3');
-    expect(toast).toHaveBeenLastCalledWith({ severity: 'error', summary: 'Error', detail: vale });
+    expect(toast).toHaveBeenLastCalledWith({ severity: 'error', summary: 'No se pudo completar la guía', detail: vale });
   });
 });

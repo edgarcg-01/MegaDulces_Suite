@@ -1172,7 +1172,7 @@ export class LogisticaShipmentDetailComponent {
         const quedo = fresca?.driver_id ?? null;
         if (!fresca || !this.incompleta(fresca)) this.guideDialog = false;
         if (!fresca || !this.incompleta(fresca) || quedo === (completar.driver_id ?? null)) {
-          this.toast.add({ severity: 'error', summary: 'Error', detail: detalle });
+          this.toast.add({ severity: 'error', summary: 'No se pudo completar la guía', detail: detalle });
           return;
         }
         this.guiaACompletar.set(fresca);
@@ -1184,7 +1184,7 @@ export class LogisticaShipmentDetailComponent {
             : 'Otra persona quitó al chofer de esta guía. Elígelo y vuelve a guardar.',
         });
       },
-      error: () => this.toast.add({ severity: 'error', summary: 'Error', detail: detalle }),
+      error: () => this.toast.add({ severity: 'error', summary: 'No se pudo completar la guía', detail: detalle }),
     });
   }
 
