@@ -35,10 +35,31 @@ const ORDENES_PERSONAS: ReadonlyArray<{ value: OrdenPersonas; label: string }> =
   { value: 'carga', label: 'Orden: mayor carga' },
 ];
 
-/** `[EMB.52]` El orden elegido; a igualdad, por nombre. */
+/**
+ * `[CML.UN-TOTAL]` Lo que le toca a la persona en la catorcena, en UN solo total: lo que se pide hoy más lo que
+ * espera que se cierre el viaje, la maniobra sin registrar y lo retenido (David, 2026-12-30: los cuatro renglones
+ * confundían). Sólo se muestra: la solicitud (PDF y Excel) y el vale siguen pidiendo `total`, lo cerrado.
+ */
+export function aPagarDe(s: Pick<SolicitudDePersona, 'total' | 'por_cerrar' | 'maniobra_por_registrar' | 'retenido'>): number {
+  const c = (n: number | undefined): number => Math.round((n ?? 0) * 100);
+  return (c(s.total) + c(s.por_cerrar) + c(s.maniobra_por_registrar) + c(s.retenido)) / 100;
+}
+
+/**
+ * `[CML.UN-TOTAL]` Un solo aviso, sin cifra, cuando parte del total todavía no se pide. Dice el paso que falta para
+ * no afirmar lo que no es: un viaje retenido ya se cerró (no cuadró y espera liberarse) y la maniobra espera quién cargó.
+ */
+export function avisoDelTotal(s: Pick<SolicitudDePersona, 'por_cerrar' | 'maniobra_por_registrar' | 'retenido'>): string | null {
+  if ((s.por_cerrar ?? 0) > 0) return 'Tiene viajes por cerrar: se le pagan al cerrarlos.';
+  if ((s.maniobra_por_registrar ?? 0) > 0) return 'Falta registrar quién cargó: se le paga al registrarlo.';
+  if ((s.retenido ?? 0) > 0) return 'Tiene viajes que no cuadraron: se le pagan al liberarlos.';
+  return null;
+}
+
+/** `[EMB.52]` El orden elegido; a igualdad, por nombre. `[CML.UN-TOTAL]` «Mayor total» es el total de la columna. */
 export function ordenarPersonas(xs: SolicitudDePersona[], orden: OrdenPersonas): SolicitudDePersona[] {
   const cmp: Record<OrdenPersonas, (a: SolicitudDePersona, b: SolicitudDePersona) => number> = {
-    total: (a, b) => b.total - a.total,
+    total: (a, b) => aPagarDe(b) - aPagarDe(a),
     nombre: () => 0,
     operaciones: (a, b) => b.operaciones - a.operaciones,
     comision: (a, b) => b.por_concepto.comision - a.por_concepto.comision,
@@ -162,7 +183,7 @@ function motivoDelPago(e: ErrorHttpLike | null | undefined): string {
                 <th scope="col" class="comm-num">Viático</th>
                 <th scope="col" class="comm-num">Carga</th>
                 <th scope="col" class="comm-num">Descarga</th>
-                <th scope="col" class="comm-num">Total a pedir</th>
+                <th scope="col" class="comm-num">A pagar</th>
                 <th scope="col">Pago</th>
               </tr>
             </ng-template>
@@ -174,11 +195,10 @@ function motivoDelPago(e: ErrorHttpLike | null | undefined): string {
                 <td data-label="Viático" class="comm-num">{{ s.por_concepto.viatico | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                 <td data-label="Carga" class="comm-num">{{ s.por_concepto.carga | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                 <td data-label="Descarga" class="comm-num">{{ (s.por_concepto.descarga ?? 0) | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
-                <td data-label="Total a pedir" class="comm-num pp-fuerte">
-                  {{ s.total | currency:'MXN':'symbol-narrow':'1.2-2' }}
-                  @if (s.por_cerrar) { <span class="pp-sub">+{{ s.por_cerrar | currency:'MXN':'symbol-narrow':'1.2-2' }} por cerrar</span> }
-                  @if (s.maniobra_por_registrar) { <span class="pp-sub">+{{ s.maniobra_por_registrar | currency:'MXN':'symbol-narrow':'1.2-2' }} maniobra por registrar</span> }
-                  @if (s.retenido) { <span class="pp-sub">+{{ s.retenido | currency:'MXN':'symbol-narrow':'1.2-2' }} retenido</span> }
+                <!-- [CML.UN-TOTAL] Un solo total por persona y un solo aviso. Lo pendiente sigue arriba, en sus cifras, y al abrirla. -->
+                <td data-label="A pagar" class="comm-num pp-fuerte">
+                  {{ aPagar(s) | currency:'MXN':'symbol-narrow':'1.2-2' }}
+                  @if (aviso(s); as a) { <span class="pp-sub">{{ a }}</span> }
                 </td>
                 <td data-label="Pago">
                   @if (pagoDe(s.persona_id); as p) {
@@ -191,8 +211,9 @@ function motivoDelPago(e: ErrorHttpLike | null | undefined): string {
             </ng-template>
             <ng-template #footer>
               <tr>
-                <td>Total</td><td></td><td></td><td></td><td></td>
-                <td class="comm-num pp-fuerte">{{ total() | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
+                <!-- [CML.UN-TOTAL] Una celda por columna: el total cae bajo «A pagar» y suma lo mismo que la columna. -->
+                <td>Total</td><td></td><td></td><td></td><td></td><td></td>
+                <td class="comm-num pp-fuerte">{{ totalAPagar() | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                 <td></td>
               </tr>
             </ng-template>
@@ -426,6 +447,11 @@ export class LogisticaPagosPersonasComponent {
     return op ? (this.sel()?.detalle ?? []).filter((x) => x.sucursal === op.sucursal && x.guia === op.guia) : [];
   });
   readonly total = computed(() => Math.round(this.solicitudes().reduce((a, s) => a + s.total, 0) * 100) / 100);
+  /** `[CML.UN-TOTAL]` La suma de la columna «A pagar» (lo que se pide hoy y lo que falta). `total` no cambia: es lo que se pide. */
+  readonly totalAPagar = computed(() => this.solicitudes().reduce((a, s) => a + Math.round(aPagarDe(s) * 100), 0) / 100);
+  /** `[CML.UN-TOTAL]` Para la plantilla. */
+  readonly aPagar = aPagarDe;
+  readonly aviso = avisoDelTotal;
   /** `[CML.K]` Lo de viajes sin cerrar: se dice, no se pide. */
   readonly porCerrar = computed(() => Math.round(this.solicitudes().reduce((a, s) => a + (s.por_cerrar ?? 0), 0) * 100) / 100);
   /** `[CML.3]` Lo de viajes cerrados que no cuadraron: se ve, no se pide. */

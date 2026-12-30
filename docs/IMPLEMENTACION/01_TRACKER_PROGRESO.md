@@ -4433,6 +4433,13 @@ El embarque `U-D-41` llegaba por tres puertas (detalle de artículos DM, dinero 
   concepto 054 y, en el vale, maniobra amarrada a la guía (sin migración). Viaje sin cerrar: la mitad del chofer,
   por cerrar. «Por persona» tiene su columna. ⛔ Antes de soltar: la tarifa de descarga en prod tiene otro valor y
   hay que corregirla (Edgar). Falta: ver la pantalla, flete (tabulador por destino), León y Guanajuato «por guía».
+- [ ] **[CML.UN-TOTAL]** 🧪 **«Por persona»: un solo total a pagar por persona** (2026-12-30, pedido de David). La
+  columna «Total a pedir», con sus renglones «+$… por cerrar», «maniobra por registrar» y «retenido», pasa a ser «A
+  pagar»: un solo total (lo que se pide hoy, más lo por cerrar, la maniobra por registrar y lo retenido) y un solo
+  aviso sin cifra («Tiene viajes por cerrar: se le pagan al cerrarlos.»). La fila de Total suma esa columna y cae
+  bajo ella. No cambia lo que se pide (encabezado, cifras de arriba, panel, PDF, Excel y vale) ni el servidor: es
+  sólo la pantalla. Ley 16: 3 renglones de 2 pruebas pasan a esperar el total único, con permiso de David. Falta:
+  verla con Logística y Finanzas, en su equipo.
 - [ ] **[EMB.55]** 🧪 **Trackers ligados por identidad, no por parecido** (2026-10-26). Hino y
   Freightliner ligados a su IMEI (mig `20261026131431`, verificado GPS contra guías); la placa se
   compara normalizada y con dos candidatas no se adivina; `rellenarHuecos` reconstruye los días sin
