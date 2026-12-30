@@ -1091,7 +1091,7 @@ FICHA: CSU.51 — El depósito se identifica una sola vez, en la Suite
 2. Quién:      en computadora: la gestora de ingresos (tiendas), telemarketing (sus clientes), Crédito y
                Cobranza (los demás clientes) y Tesorería (lo que queda). En celular: el encargado o auxiliar
                de cada tienda, que sube la foto de su ficha (4 o 5 al día por tienda).
-3. Cuándo:     a diario. El libro se deja el 2027-01-01. No es un evento, pero cae en temporada alta.
+3. Cuándo:     a diario. El libro se deja el 2027-01-08 si pasa la compuerta (era el 2027-01-01; Edgar lo dejó una semana más, D15). No es un evento, pero cae en temporada alta.
 4. Tamaño:     GRANDE. A.5: más de tres papeles → sí; maneja dinero → sí; cambia un dato que otra pieza lee
                (Bancos, Cortes) → sí; escribe en Kepler (R4) → sí; evento → no.
 5. Datos:      el renglón del banco, de las descargas que ya sube Tesorería (finance.bank_movements); cortes y
@@ -1128,8 +1128,9 @@ R3 y R5 ya tienen dibujo, hecho con un día real: [lienzo privado](https://claud
 | Viernes 18-dic | Respuesta de Tesorería: para qué más usa el libro. La firma de Edgar llegó el 16 |
 | Martes 22-dic | R1 en uso |
 | 23 al 30-dic | **En paralelo**: se identifica en la Suite y el libro se sigue llenando (5 días hábiles) |
-| Jueves 31-dic | Se revisa la compuerta y Edgar decide. **Edgar, 2026-12-30:** Francisco trae la medición de las cuatro condiciones; si una no pasa o no se midió, aplica D15 (el libro sigue una semana más) y se dice qué faltó. No se adelanta R1.2 para que pase |
-| 1-ene | Ya no se llena el libro |
+| Jueves 31-dic | **Decidido por Edgar el 2026-12-30: el libro sigue una semana más (D15).** Francisco mide de todos modos las cuatro condiciones, para decir qué faltó. No se adelanta R1.2 para que pase |
+| Jueves 7-ene | Se revisa otra vez la compuerta, con la medición de las cuatro condiciones, y Edgar decide |
+| 8-ene | Si pasaron las cuatro, ya no se llena el libro |
 
 **La compuerta para dejarlo**, medida en esos cinco días: (1) todos los depósitos del libro están en la Suite; (2) lo que la
 Suite resolvió sola coincide con el libro en 99 % o más; (3) al cierre de cada día no quedan más pendientes en la Suite que en
@@ -1147,7 +1148,7 @@ R4 va en enero: escribe en Kepler y necesita ensayo. Prometerlo para el 1 sería
 | **D12** | ¿En qué tienda empieza a escribir en Kepler? | **Canindo**: ahí ya está encendido el registro de cobros de clientes | Francisco |
 | **D13** | ¿Confirmar en la Suite escribe en Kepler? | **Sí, desde R4 y por tienda.** Cambia la D16 de BFU, donde el área confirma aquí y captura allá; así, cuatro formas de ligar a mano tenían cero usos el 23-nov | Francisco |
 | **D14** | En la tienda piloto, ¿quién teclea el cobro del efectivo? | **Nadie: la ficha lo reemplaza.** Si la tienda lo teclea, la Suite no escribe. En tarjeta se decidió distinto (la tienda sigue y se cancela el duplicado); aquí sería pedirle dos veces lo mismo | Claude, con el visto de Francisco |
-| **D15** | ¿Y si la compuerta no pasa el 31-dic? | **El libro sigue una semana más** y se dice qué faltó | Claude, con el visto de Francisco |
+| **D15** | ¿Y si la compuerta no pasa el 31-dic? | **El libro sigue una semana más** y se dice qué faltó. **Aplicada por Edgar el 2026-12-30:** se revisa otra vez el 7-ene | Claude, con el visto de Francisco |
 
 ### Pruebas
 
@@ -1166,7 +1167,7 @@ R4 va en enero: escribe en Kepler y necesita ensayo. Prometerlo para el 1 sería
 
 | Medida | Hoy | Meta |
 |---|---|---|
-| Renglones que se vuelven a teclear en el libro | 5,658 al mes | 0 desde el 1-ene |
+| Renglones que se vuelven a teclear en el libro | 5,658 al mes | 0 desde el 8-ene, si pasa la compuerta |
 | Depósitos que identifica una persona, por día hábil | 89 de 126 | 89 con R1, sin volver a teclear · 12 con todas las fichas |
 | Días desde la venta, medianas de §16 | Llega al banco en 2; se captura en Kepler en 5 | Se captura el día que se identifica, donde R4 esté encendido |
 | Días de sucursal completos a tiempo | 97 de 240 | La fija Edgar con el primer mes medido |
@@ -1622,6 +1623,8 @@ Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada fic
 - **2026-12-30 (respuestas de Edgar)** — Firmada la ficha de R1.2 con D16 a D19. D20 a D22, sí como base de la ficha de R4a; D23, primero la
   medición. Ratificadas D1 y D2, y el reparto de las listas que se apartaba de D10. El 31-dic se decide con la medición, y si algo no pasa
   aplica D15. El mismo día firmó las dos que quedaban con propuesta: D6 (el «cobro sin corte» no se muestra por ahora) y la cuenta de inversión de BanBajío (sale de la compuerta).
+- **2026-12-30 (el libro, una semana más)** — Edgar aplica D15 sin esperar al 31-dic: el libro sigue y se revisa otra vez el 7-ene. Francisco mide de
+  todos modos las cuatro condiciones el 31-dic, para decir qué falta.
 - **2026-12-30 (la referencia de BBVA, el pendiente del 16-dic)** — **Cobros de clientes (CAU) no la lee todavía:** leerla registraría cobros
   solos en Kepler, así que se decide en la ficha de R4a, igual que `CR####` (D18). **«Efectivo de tienda» (CB.132) sí la necesita, y ya:**
   desde el 29-dic las ocho tiendas anotan `SSMMDDV`. Comprobado con el código de `main` y un renglón armado: en ventanilla de BBVA el número
