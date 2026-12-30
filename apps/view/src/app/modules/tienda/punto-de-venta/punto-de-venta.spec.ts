@@ -256,7 +256,7 @@ describe('[PDV.PV] la pantalla entera, con su enrutador', () => {
       { provide: AuthService, useValue: { user } },
       { provide: PermissionsService, useValue: { has: puede, hasExplicit: puede, hasAny: (l: string[]) => l.some(puede), isAdmin: () => false } },
       { provide: HttpClient, useValue: { get: (u: string, o?: { params?: HttpParams }) => { const ruta = u.split('/commercial/pos/')[1] ?? u; pedidas.push({ ruta, p: o?.params ?? new HttpParams() }); return contesta(ruta, o?.params ?? new HttpParams()); } } },
-      provideRouter([{ path: 'tienda/punto-de-venta', component: PuntoDeVentaComponent, providers: [PuntoDeVentaEstado], children: [
+      provideRouter([{ path: 'tienda/punto-de-venta', component: PuntoDeVentaComponent, children: [
         { path: '', component: PvResumenComponent }, { path: 'tickets', component: PvTicketsComponent }, { path: 'turnos', component: PvTurnosComponent }, { path: 'ventas', component: PvVentasComponent },
       ] }]),
     ] });

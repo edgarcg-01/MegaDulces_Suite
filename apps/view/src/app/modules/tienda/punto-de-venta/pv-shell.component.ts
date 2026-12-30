@@ -27,6 +27,8 @@ import { PV_TABS } from './pv-tabs';
 @Component({
   selector: 'app-punto-de-venta',
   standalone: true,
+  // Las secciones lo heredan por el router-outlet; salir de la pantalla lo suelta.
+  providers: [PuntoDeVentaEstado],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterOutlet, ButtonModule, SelectModule, TagModule, FreshnessPillComponent, PageTabsComponent, SegmentedComponent, PvDetalleComponent],
   template: `

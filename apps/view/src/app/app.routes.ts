@@ -13,7 +13,6 @@ import { televentaGuard } from './modules/televenta/televenta.guard';
 import { repartoGuard } from './modules/reparto/reparto.guard';
 import { storeEntryRedirect } from './modules/tienda/tienda.guards';
 import { AnalisisStateService } from './modules/tienda/analisis/analisis-state.service';
-import { PuntoDeVentaEstado } from './modules/tienda/punto-de-venta/pv-estado.service';
 import { KeplerNoEscritoApi } from './modules/almacen/shared/kepler-no-escrito.api';
 import { rutasDelPanel } from './core/panel/panel-routes';
 import { SplitShellComponent } from './core/panel/split-shell.component';
@@ -2902,12 +2901,11 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.STORE_POS_VOID_VER, Permission.STORE_POS_VOID_CAPTURAR)]
       },
       {
-        // `[PDV.PV]` DM: lo que pasa en las cajas de la Suite. El estado va en `providers` de ESTA ruta: las secciones
-        // comparten periodo y sucursal, y salir los suelta.
+        // `[PDV.PV]` DM: lo que pasa en las cajas de la Suite. Lo que comparten sus secciones lo provee la pantalla, no esta ruta:
+        // importarlo aquí lo metería, con todo lo que usa, en lo primero que carga la app.
         path: 'punto-de-venta',
         loadComponent: () => import('./modules/tienda/punto-de-venta/pv-shell.component').then(m => m.PuntoDeVentaComponent),
         canActivate: [permissionGuard(Permission.STORE_POS_PANEL_VER)],
-        providers: [PuntoDeVentaEstado],
         children: [
           { path: '', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-resumen.component').then(m => m.PvResumenComponent) },
           { path: 'tickets', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-tickets.component').then(m => m.PvTicketsComponent) },

@@ -37,7 +37,7 @@ export class Carga<T> {
 
 /**
  * `[PDV.PV]` DM — Lo que comparten las secciones de «Punto de venta»: periodo, sucursal, los filtros de la lista de tickets
- * (se llega a ella desde las otras) y el detalle abierto. Se provee en la ruta padre: entrar arranca limpio.
+ * (se llega a ella desde las otras) y el detalle abierto. Lo provee la pantalla, no la ruta: entrar arranca limpio.
  */
 @Injectable()
 export class PuntoDeVentaEstado {
