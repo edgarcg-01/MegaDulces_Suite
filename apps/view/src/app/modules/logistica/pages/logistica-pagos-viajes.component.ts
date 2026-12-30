@@ -343,14 +343,10 @@ const mensaje = (e: unknown, def: string): string => {
               } @else {
                 <div class="pv-form">
                   <label for="pv-chofer">Chofer</label>
-                  @if (o.driver_id ?? o.chofer_kepler_id; as fijo) {
-                    <p class="pv-fijo" id="pv-chofer">{{ nombre(fijo) }} <span class="pv-sub">(viene de Kepler)</span></p>
-                  } @else {
-                    <p-select inputId="pv-chofer" [options]="opciones()" optionLabel="full_name" optionValue="id" [filter]="true"
-                              [ngModel]="chofer()" (ngModelChange)="chofer.set($event)"
-                              placeholder="Elige al chofer" appendTo="body" />
-                    @if (o.chofer_kepler) { <span class="pv-sub">Kepler dice «{{ o.chofer_kepler }}», pero no está en el padrón activo.</span> }
-                  }
+                  <!-- [EMB.SIN-TRIPULACION] El chofer se elige del padrón; el de la guía viene elegido y se puede cambiar. -->
+                  <p-select inputId="pv-chofer" [options]="opciones()" optionLabel="full_name" optionValue="id" [filter]="true"
+                            [ngModel]="chofer()" (ngModelChange)="elegirChofer($event)"
+                            placeholder="Elige al chofer" appendTo="body" />
                   <label for="pv-ay1">Ayudante 1 <span class="pv-sub pv-inline">(opcional)</span></label>
                   <p-select inputId="pv-ay1" [options]="opciones()" optionLabel="full_name" optionValue="id" [filter]="true" [showClear]="true"
                             [ngModel]="ayudante1()" (ngModelChange)="ayudante1.set($event)" placeholder="Nadie" appendTo="body" />
@@ -587,7 +583,6 @@ const mensaje = (e: unknown, def: string): string => {
     .pv-check { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 32px; }
     .pv-form { display: flex; flex-direction: column; gap: var(--sp-1); }
     .pv-form > label { font-size: var(--fs-sm); font-weight: var(--fw-medium); margin-top: var(--sp-2); }
-    .pv-fijo { margin: 0; font-weight: var(--fw-medium); }
     .pv-alta { align-self: flex-start; }
     .pv-horas { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); margin-top: var(--sp-2); }
     .pv-horas label { display: block; font-size: var(--fs-sm); font-weight: var(--fw-medium); margin-bottom: var(--sp-1); }
@@ -984,14 +979,29 @@ export class LogisticaPagosViajesComponent {
     return !!o.driver_id && !!o.departure_time && !!o.arrival_time;
   }
 
+  /**
+   * `[EMB.SIN-TRIPULACION]` El chofer se elige del padrón (el de Kepler no se toma solo). Los ayudantes
+   * sugeridos son los del viaje anterior del chofer de la guía: si se elige a otro chofer, se quitan.
+   */
+  elegirChofer(id: string | null): void {
+    if (this.sugeridaVigente() && id !== this.op()?.driver_id) {
+      this.sugerida.set(null);
+      this.ayudante1.set(null);
+      this.ayudante2.set(null);
+    }
+    this.chofer.set(id);
+  }
+
   /** Lo que falta en el formulario, en llano. El servidor vuelve a validar (tarifas incluidas). */
   erroresTripulacion(o: OperacionDelReporte): string[] {
     const e: string[] = [];
-    if (!o.driver_id && !o.chofer_kepler_id && !this.chofer()) e.push('Elige al chofer.');
+    // Como en el servidor: queda el chofer elegido y, si no se eligió, el de la guía. El de Kepler, no.
+    const chofer = this.chofer() ?? o.driver_id;
+    if (!chofer) e.push('Elige al chofer.');
     // [CML.HV] Sin ninguna hora se guarda sólo la tripulación; con una sola, falta la otra.
     if (this.salida() && !this.llegada()) e.push('Captura la hora de llegada (o borra la salida para guardar sólo la tripulación).');
     if (!this.salida() && this.llegada()) e.push('Captura la hora de salida.');
-    const quien = [o.driver_id ?? o.chofer_kepler_id ?? this.chofer(), this.ayudante1(), this.ayudante2()].filter(Boolean);
+    const quien = [chofer, this.ayudante1(), this.ayudante2()].filter(Boolean);
     if (new Set(quien).size !== quien.length) e.push('Una persona no puede ir dos veces en el mismo viaje.');
     return e;
   }
@@ -1005,18 +1015,17 @@ export class LogisticaPagosViajesComponent {
       const o = await this.asegurarHoja(inicial);
       if (this.guiaCompleta(o)) { this.avisoPeek.set('Otra persona ya había capturado al chofer y su horario.'); return; }
       if (!o.guide_id) throw new Error('La operación no tiene guía de entrega activa: revísala en Embarques.');
-      // [CML.K] Si la hoja nació sin chofer (Kepler lo trae en el viaje pero no en las paradas), se manda
-      // el de Kepler que la pantalla ya muestra como fijo: si no, el coordinador se queda sin forma de elegirlo.
-      const choferElegido = this.chofer() ?? o.chofer_kepler_id;
-      if (!o.driver_id && !choferElegido) {
-        throw new Error(`Kepler trae a ${o.chofer_kepler ?? 'un chofer'} pero no está en el padrón activo: elige al chofer.`);
-      }
+      // [EMB.SIN-TRIPULACION] El chofer lo elige Logística (la guía nace sin él y el de Kepler no se toma
+      // solo): se manda cuando no es el que la guía ya tiene, y el servidor lo cambia mientras falte el horario.
+      const choferElegido = this.chofer() ?? o.driver_id;
+      if (!choferElegido) throw new Error('Elige al chofer.');
+      const cambioDeChofer = choferElegido === o.driver_id ? {} : { driver_id: choferElegido };
       if (this.soloTripulacion()) {
         // [CML.HV] Al salir: sólo quién va. El horario, la comisión y el viático llegan al regresar.
         const tripulacion: TripulacionGuiaBody = {
           helper1_id: this.ayudante1(),
           helper2_id: this.ayudante2(),
-          ...(o.driver_id ? {} : { driver_id: choferElegido }),
+          ...cambioDeChofer,
         };
         await firstValueFrom(this.api.saveGuideCrew(o.guide_id, tripulacion));
         await this.releer();
@@ -1029,8 +1038,7 @@ export class LogisticaPagosViajesComponent {
         departure_time: hhmm(this.salida()),
         arrival_time: hhmm(this.llegada()),
         overnight: this.durmio(),
-        // El chofer sólo se manda si Kepler no lo trajo: la guía no deja cambiarlo.
-        ...(o.driver_id ? {} : { driver_id: choferElegido }),
+        ...cambioDeChofer,
       };
       const g = await firstValueFrom(this.api.completeGuide(o.guide_id, body));
       const comision = Number(g.driver_commission ?? 0) + Number(g.helper1_commission ?? 0) + Number(g.helper2_commission ?? 0);
@@ -1038,8 +1046,7 @@ export class LogisticaPagosViajesComponent {
       await this.releer();
       // [CML.J] Con el horario de la hoja ya guardado, sin GPS se busca si otra guía es el mismo viaje.
       this.cargarDesglose(o);
-      const distinto = o.driver_id && this.chofer() && this.chofer() !== o.driver_id ? ` El chofer quedó el de Kepler (${this.nombre(o.driver_id)}).` : '';
-      this.avisoPeek.set(`Listo: viaje cerrado. Comisión ${this.dinero(comision)} y viático ${this.dinero(Number(g.per_diem_total ?? 0))}.${distinto}${kmNoGuardados}`);
+      this.avisoPeek.set(`Listo: viaje cerrado. Comisión ${this.dinero(comision)} y viático ${this.dinero(Number(g.per_diem_total ?? 0))}.${kmNoGuardados}`);
     } catch (e) {
       this.errorPeek.set(mensaje(e, 'No se pudo guardar al chofer y los ayudantes.'));
     } finally {
