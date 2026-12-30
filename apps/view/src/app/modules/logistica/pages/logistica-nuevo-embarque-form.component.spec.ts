@@ -13,7 +13,7 @@ import { NuevoEmbarqueHoja } from '../logistica.service';
  * decide algo:
  *   · lo de Kepler va lleno y bloqueado; lo del EMBARQUE que Kepler no tiene (tipo de entrega,
  *     peso, km, flete, notas) en blanco para teclear;
- *   · lo de la GUÍA que Kepler no tiene (ayudantes, horario, el chofer si falta) va BLOQUEADO con
+ *   · lo de la GUÍA (chofer aunque Kepler lo traiga, ayudantes, horario) va BLOQUEADO con
  *     «Se captura en Guías»: se llena una sola vez, en la pestaña Guías del embarque;
  *   · el cuerpo que se manda lleva sólo lo del embarque, y al crear se va al embarque.
  */
@@ -92,9 +92,9 @@ describe('LogisticaNuevoEmbarqueFormComponent', () => {
     expect(b['Hora de salida']).toBe(SE_CAPTURA_EN_GUIAS);
     expect(b['Hora de llegada']).toBe(SE_CAPTURA_EN_GUIAS);
     expect(b['Comisión y viáticos']).toBe(SE_CALCULA_EN_GUIAS);
-    // Con chofer en Kepler, el chofer es el de Kepler (bloqueado), no la leyenda.
-    expect(b['Chofer']).toBeTruthy();
-    expect(b['Chofer']).not.toBe(SE_CAPTURA_EN_GUIAS);
+    // [EMB.SIN-TRIPULACION] (ley 16, permiso del desarrollador del 29-dic): aunque Kepler traiga chofer, el
+    // embarque nace sin tripulación; el chofer también dice la leyenda.
+    expect(b['Chofer']).toBe(SE_CAPTURA_EN_GUIAS);
     for (const id of ['hj-chofer', 'hj-ay1', 'hj-ay2', 'hj-sal', 'hj-lleg', 'hj-pern', 'hj-pd']) {
       expect(el.querySelector('#' + id)).toBeNull();
     }
