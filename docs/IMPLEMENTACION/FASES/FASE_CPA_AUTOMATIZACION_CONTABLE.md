@@ -652,7 +652,8 @@ en el banco** (76.8 %, placebo 0.1 %) y el 23.2 % restante se arma con IVA 0 **y
 Va **al final** a propósito: para cuando llegue, los cuatro anteriores ya probaron el camino.
 
 > **Ficha de la mitad «venta diaria» — escrita el 2026-12-29.** Visto de Francisco a D1–D8 el mismo día.
-> ⛔ **Firma de Edgar: pendiente; sin su «sí» no se escribe código.** El repo es público: los importes, el
+> ✅ **FIRMADA por Edgar el 2026-12-30: «sí» a D1–D8** (D3 con el ajuste de las dos globales). ⛔ **Sin código hasta que pase
+> R0**, y D4, D5 y D8 esperan el visto de Contabilidad. El repo es público: los importes, el
 > ejemplo renglón por renglón, los días por revisar y el mapa de cuentas están en el documento privado de la
 > ficha, que tiene Francisco. La **cobranza** queda fuera y lleva ficha propia.
 
@@ -695,11 +696,13 @@ Va **al final** a propósito: para cuando llegue, los cuatro anteriores ya proba
 | D7 | ¿Entran las rutas 23 y 25? | Sí, en R2 |
 | D8 | ¿La global semanal (`[CSU.GL.6]`, piloto Yurécuaro)? | En la fecha de la global; entre semana, sólo mostrador y «semana abierta» |
 
-D4, D5 y D8 se confirman con Contabilidad antes de construir.
+D4, D5 y D8 se confirman con Contabilidad antes de construir. ⚠️ D5 choca con el piloto (Edgar, 2026-12-30): la 08 trae
+póliza, al parecer provisional, casi todos los días desde el 16-dic, y así R1 casi nunca ofrecería copiar. En R0 se
+acuerda con Contabilidad qué se hace con la provisional.
 
 | Rebanada | Entrega | Pasa cuando |
 |---|---|---|
-| R0 | Prueba de 5 minutos de pegado y mapa de cuentas (`[CPA.4]`) firmado por Contabilidad | se sabe dónde pega y el mapa está firmado |
+| R0 | Prueba de 5 minutos de pegado, mapa de cuentas (`[CPA.4]`) firmado por Contabilidad y acuerdo sobre las provisionales | se sabe dónde pega, el mapa está firmado y D4, D5 y D8 tienen el visto de Contabilidad |
 | R1 | Un punto: ver el día, sus facturas y avisos, y copiar | 5 días seguidos usada sin corregir renglones |
 | R2 | Los 11 puntos y las 2 rutas | un mes completo contra lo capturado |
 | R3 | La misma póliza en archivo importable | `[CPA.3]` sale bien, primero sin afectar saldos |
