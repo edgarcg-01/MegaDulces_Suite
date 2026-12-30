@@ -9,7 +9,8 @@
  *  5. ⛔ si en Kepler cambia sólo una cantidad entre proponer y aprobar, la propuesta se vence;
  *  6. ⭐ lo que decimos que se publica hoy es lo que dice `analytics.product_volume_tiers`, y lo de después también;
  *  7. quien aprueba ve los mismos avisos y lo mismo publicado que quien propuso;
- *  8. ⛔ el testigo no cierra ni vence un precio por volumen: eso es `[CPK.1.7.4]`.
+ *  8. `[CPK.1.7.4]` capturado igual: visto en Kepler, y el producto queda libre;
+ *  9. `[CPK.1.7.4]` ⛔ con un nivel viejo de sobra no cierra ni vence hasta que el espejo se limpió de verdad.
  *
  * ⛔ Sólo base LOCAL (`TP_IT_DB`), verificada por `system_identifier`. Sin la variable se salta y lo DICE.
  */
@@ -19,6 +20,7 @@ import knexFactory, { type Knex } from 'knex';
 import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 import { ProductPriceChangesService } from './product-price-changes.service';
 import { TestigoDeKeplerService } from './testigo-de-kepler.service';
+import { ESPERA_MS } from './testigo-de-kepler';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -167,7 +169,7 @@ suite('[CPK.1.7.3] el precio por volumen (Postgres real, transacción revertida)
     expect(r.status).toBe('proposed');
     await falla(como('compras').aprobar(r.id), /QUIEN_PROPONE_NO_DECIDE/);
     await falla(enLaBase(`UPDATE commercial.product_price_changes SET status = 'approved', decided_by = created_by, decided_at = now() WHERE id = ?`, [r.id]), /ppc_no_autoaprobacion_ck|23514/);
-    expect(await como('jefa').aprobar(r.id)).toMatchObject({ status: 'approved', outcome: 'done', message: 'Aprobado: captúralo en el Concentrador.' });
+    expect(await como('jefa').aprobar(r.id)).toMatchObject({ status: 'approved', outcome: 'done', message: 'Aprobado: captúralo en el Concentrador y la Suite lo cierra sola cuando lo vea en Kepler.' });
   });
 
   it('4 · ⛔ la misma captura en otro orden no duplica; otra escala es un choque', async () => {
@@ -218,12 +220,65 @@ suite('[CPK.1.7.3] el precio por volumen (Postgres real, transacción revertida)
     await falla(como('jefa', { tenant: OTRO }).detalle(r.id), /no existe|404/);
   });
 
-  it('8 · ⛔ el testigo no lo cierra ni lo vence, aunque Kepler ya se haya movido', async () => {
+  /** El testigo con el rol de la app, como corre en el servidor. */
+  const revisar = (id: string, ahora: Date) => corredor(M, true).run((t) => new TestigoDeKeplerService({} as never).revisar(t, id, ahora));
+  /** Kepler guarda: escribe los niveles aprobados desde 0. Los que ya no van siguen en el espejo si `limpia` es falso. */
+  async function guardar(id: string, k: string, limpia: boolean): Promise<void> {
+    const cs = await trx('commercial.product_price_change_fields').where({ change_id: id });
+    for (const s of servidores) for (const nivel of [0, 1]) {
+      const v = Object.fromEntries(cs.filter((c: any) => c.server === s && c.row_key === `PZA|${nivel}`).map((c: any) => [c.field, c.planned_value]));
+      const llave = { sucursal: s, c1: k, c2: 'PZA', c3: nivel };
+      if (v['c4'] === '') { if (limpia) await trx('kepler_ods.kdpv_prod_util').where(llave).del(); continue; }
+      if (!(await trx('kepler_ods.kdpv_prod_util').where(llave).update(v))) await trx('kepler_ods.kdpv_prod_util').insert({ ...llave, ...v });
+    }
+  }
+  const poner = async (tabla: string, llave: object, valores: object) => {
+    if (!(await trx(tabla).where(llave).update(valores))) await trx(tabla).insert({ ...llave, ...valores });
+  };
+  const alDia = async (en: Date, limpieza: { status: string; suc?: string[] }) => {
+    await poner('kepler_ods._sync_status', { table_name: 'kdpv_prod_util' }, { last_push_at: en });
+    await poner('analytics.cron_runs', { tenant_id: M, job_key: 'cdc_reconcile_chicas' }, { status: limpieza.status, last_start: en, last_finish: en });
+    for (const s of limpieza.suc ?? servidores) await poner('analytics.ods_branch_checks', { tenant_id: M, lane: 'ods_live_mirror', sucursal: s }, { last_check_at: en, last_error: null });
+  };
+  const estadoDe = async (id: string) => (await trx('commercial.product_price_changes').where({ id }).first()).status;
+
+  it('8 · [CPK.1.7.4] capturado igual: visto en Kepler, y el producto queda libre', async () => {
     const k = await producto();
     const r = await como('compras').proponer(volumen(k, NUEVA));
     await como('jefa').aprobar(r.id);
-    await trx('kepler_ods.kdpv_prod_util').where({ c1: k, c3: 0 }).update({ c6: 9, c7: 2.73 });
-    expect(await new TestigoDeKeplerService({} as never).revisar(trx, r.id)).toBe('sin_captura');
-    expect((await trx('commercial.product_price_changes').where({ id: r.id }).first()).status).toBe('approved');
+    expect(await revisar(r.id, new Date())).toBe('sin_captura');
+    await guardar(r.id, k, true);
+    expect(await revisar(r.id, new Date())).toBe('visto');
+    expect(await trx('commercial.product_price_changes').where({ id: r.id }).first()).toMatchObject({ status: 'captured', match: 'match' });
+    expect((await como('compras').proponer(volumen(k, [{ from: '4', to: null, markup: '3' }]))).status).toBe('proposed');
+  });
+
+  it('9 · [CPK.1.7.4] ⛔ un nivel viejo de sobra no cierra ni vence hasta que el espejo se limpió de verdad', async () => {
+    const t0 = new Date(), mas = (min: number) => new Date(t0.getTime() + min * 60_000), tarde = new Date(t0.getTime() + ESPERA_MS + 60_000);
+    const nuevo = async () => {
+      const k = await producto();
+      const r = await como('compras').proponer(volumen(k, [{ from: '3', to: null, markup: '4' }]));
+      await como('jefa').aprobar(r.id);
+      await guardar(r.id, k, false);
+      expect(await revisar(r.id, t0)).toBe('en_curso');
+      return { k, id: r.id };
+    };
+    const a = await nuevo();
+    const sobra = await trx('commercial.product_price_change_fields').where({ change_id: a.id, row_key: 'PZA|1', field: 'c4' });
+    expect(sobra.every((c: any) => c.result === 'not_seen' && Number(c.observed_value) === 6)).toBe(true);
+    await alDia(mas(60), { status: 'error' });
+    expect(await revisar(a.id, tarde)).toBe('en_curso'); // la limpieza no terminó bien
+    await trx('kepler_ods.kdpv_prod_util').where({ c1: a.k, c3: 1 }).del(); // el espejo se limpia: era del espejo
+    expect(await revisar(a.id, tarde)).toBe('visto');
+
+    const b = await nuevo();
+    await alDia(mas(60), { status: 'ok' });
+    await trx('analytics.ods_branch_checks').where({ tenant_id: M, lane: 'ods_live_mirror' }).update({ last_error: 'no conecta' });
+    // El carril rápido sí las revisó, pero no trae esta tabla: no prueba nada.
+    for (const s of servidores) await poner('analytics.ods_branch_checks', { tenant_id: M, lane: 'ods_live_hot', sucursal: s }, { last_check_at: mas(60), last_error: null });
+    expect(await revisar(b.id, tarde)).toBe('en_curso'); // ⛔ «ok», pero sin revisar las sucursales
+    await alDia(mas(60), { status: 'ok' });
+    expect(await revisar(b.id, tarde)).toBe('vencido'); // CONTROL: limpio y revisado, la sobra sí es de Kepler
+    expect(await estadoDe(b.id)).toBe('expired');
   });
 });

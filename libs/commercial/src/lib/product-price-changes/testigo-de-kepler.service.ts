@@ -6,6 +6,7 @@ import type { ProductPriceChangeKind } from '@megadulces/contracts';
 import { armarEstados, folioDe, type FilaFicha, type FilaLista, type FilaTramo } from './estado-de-precio';
 import { FICHAS_DEL_PRODUCTO_SQL, HISTORIAL_DEL_PRODUCTO_SQL, LISTA_DEL_PRODUCTO_SQL, TRAMOS_DEL_PRODUCTO_SQL } from './estado-de-precio.sql';
 import { compararConKepler, type CasillaDelTestigo, type RenglonDeHistorial } from './testigo-de-kepler';
+import { compararEscalasConKepler, type Limpieza } from './testigo-de-volumen';
 
 const CAMBIO = 'commercial.product_price_changes';
 const CASILLA = 'commercial.product_price_change_fields';
@@ -99,6 +100,16 @@ export class TestigoDeKeplerService {
     return r;
   }
 
+  /** `[CPK.1.7.4]` La última limpieza del espejo que terminó bien y la última revisión sin error de cada sucursal. */
+  // `kdpv_prod_util` llega por el carril espejo (`ops/k3s/23-ods-live-mirror`), no por el rápido.
+  private async limpieza(trx: Knex.Transaction): Promise<Limpieza> {
+    const corrida = await trx('analytics.cron_runs').whereRaw(`tenant_id = current_setting('app.tenant_id')::uuid`)
+      .where({ job_key: 'cdc_reconcile_chicas', status: 'ok' }).first('last_start');
+    const ramas = (await trx('analytics.ods_branch_checks').whereRaw(`tenant_id = current_setting('app.tenant_id')::uuid`)
+      .where({ lane: 'ods_live_mirror' }).select('sucursal', 'last_check_at', 'last_error')) as { sucursal: string; last_check_at: Date | null; last_error: string | null }[];
+    return { empezoAl: corrida?.last_start ?? null, revisadaAl: Object.fromEntries(ramas.map((r) => [r.sucursal, r.last_error ? null : r.last_check_at])) };
+  }
+
   /** Un cambio, dentro de la transacción de quien llama. Pública para la prueba. */
   async revisar(trx: Knex.Transaction, id: string, ahora: Date = new Date()): Promise<DesenlaceDeLaRevision> {
     const c = (await trx(CAMBIO).where({ id }).forUpdate().skipLocked()
@@ -119,8 +130,9 @@ export class TestigoDeKeplerService {
     const sync = (await trx.from('kepler_ods._sync_status').whereIn('table_name', tablas).select('table_name', 'last_push_at')) as
       { table_name: string; last_push_at: Date | string | null }[];
     const ingestaAl = tablas.map((t) => sync.find((s) => s.table_name === t)?.last_push_at ?? null);
+    const limpieza = c.kind === 'volume' ? await this.limpieza(trx) : null;
     const comparar = (historial: RenglonDeHistorial[]) =>
-      compararConKepler({ kind: c.kind, casillas, estados, historial, ingestaAl, ahora });
+      limpieza ? compararEscalasConKepler({ casillas, estados, ingestaAl, limpieza, ahora }) : compararConKepler({ kind: c.kind, casillas, estados, historial, ingestaAl, ahora });
 
     let v = comparar([]);
     if (v.desenlace.tipo === 'nada' && !v.observaciones.some((o) => o.cambia)) return 'sin_captura';
