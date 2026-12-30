@@ -1,6 +1,6 @@
 import type { Resolucion } from '@megadulces/platform-core';
 
-import { diferenciasConElVale, type RecibidoDelVale, type RenglonDelVale, type ResultadoOrden } from './kepler-orden-entrada';
+import { diferenciasConElVale, renglonesConCantidad, type RecibidoDelVale, type RenglonDelVale, type ResultadoOrden } from './kepler-orden-entrada';
 
 /**
  * `[PQ.112.6]` — **Las reglas de la bandeja de la orden de entrada, puras** (E4b, anexo R §9b, ficha de E4).
@@ -76,9 +76,11 @@ export function caducidadMasProxima(fechas: ReadonlyArray<string | null | undefi
 
 /**
  * DR31: lo recibido por producto, puesto en los renglones del vale; o las diferencias en llano. Un producto que el vale
- * trae en dos renglones no se reparte (no se sabe cómo lo haría Kepler): es diferencia y se captura a mano.
+ * trae en dos renglones no se reparte (no se sabe cómo lo haría Kepler): es diferencia y se captura a mano. Los renglones
+ * en cero del vale no cuentan: Kepler tampoco los pasa a la orden.
  */
-export function cuadrarConElVale(vale: readonly RenglonDelVale[], recibido: readonly RecibidoDelProducto[]): { ok: true; valor: RecibidoDelVale[] } | { ok: false; diferencias: string[] } {
+export function cuadrarConElVale(delVale: readonly RenglonDelVale[], recibido: readonly RecibidoDelProducto[]): { ok: true; valor: RecibidoDelVale[] } | { ok: false; diferencias: string[] } {
+  const vale = renglonesConCantidad(delVale);
   const diferencias: string[] = [];
   const renglonDe = new Map<string, number>();
   for (const r of vale) {
@@ -129,9 +131,11 @@ export interface ValeDeLaOc { serie: number; folio: string; estado: string }
 
 /**
  * ¿Contra qué vale se escribe? Uno abierto (`N`): ése. Ninguno: se espera a que Recepción lo capture. Más de uno abierto:
- * la Suite no elige, a mano. Sólo cerrados: ya se convirtió (el escritor lo reconoce por `ordenDelVale` si es éste).
+ * la Suite no elige, a mano. Sólo cerrados: ya se convirtió (el escritor lo reconoce por `ordenDelVale` si es éste). Un vale
+ * cancelado (`C`) no cuenta: en la 01 son 123 de los 776 vales de 120 días, y si es el único se espera a que capturen otro.
  */
-export function valeParaEscribir(vales: readonly ValeDeLaOc[]): { estado: 'vale'; vale: ValeDeLaOc } | { estado: 'esperar' | 'a_mano'; motivo: string } {
+export function valeParaEscribir(todos: readonly ValeDeLaOc[]): { estado: 'vale'; vale: ValeDeLaOc } | { estado: 'esperar' | 'a_mano'; motivo: string } {
+  const vales = todos.filter((v) => v.estado !== 'C');
   if (!vales.length) return { estado: 'esperar', motivo: 'Recepción todavía no captura el vale de esta OC en Kepler: se escribe cuando esté' };
   const abiertos = vales.filter((v) => v.estado === 'N');
   if (abiertos.length === 1) return { estado: 'vale', vale: abiertos[0] };

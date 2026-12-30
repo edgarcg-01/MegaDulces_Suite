@@ -66,12 +66,33 @@ describe('cuadrarConElVale (DR31)', () => {
   });
 });
 
+describe('cuadrarConElVale con renglones en cero (41 de 493 vales de la 01, octubre a diciembre de 2026)', () => {
+  const CERO = { cantidad: 0, unidad: 'PZA', almacen: '1' };
+  it('dos renglones vacíos y el mismo producto en cero y con cantidad: cuadra', () => {
+    const vale = [...VALE, { ...CERO, renglon: 3, sku: '' }, { ...CERO, renglon: 4, sku: '' }, { ...CERO, renglon: 5, sku: '75086' }];
+    expect(cuadrarConElVale(vale, [{ sku: '83006', cantidad: 12.5 }, { sku: '75086', cantidad: 1470 }]))
+      .toEqual({ ok: true, valor: [{ renglon: 1, cantidad: 1470 }, { renglon: 2, cantidad: 12.5 }] });
+  });
+
+  it('llegó algo de un producto que el vale dejó en cero: es diferencia', () => {
+    const r = cuadrarConElVale([...VALE, { ...CERO, renglon: 3, sku: '59082' }], [{ sku: '83006', cantidad: 12.5 }, { sku: '75086', cantidad: 1470 }, { sku: '59082', cantidad: 4 }]);
+    expect(r).toEqual({ ok: false, diferencias: ['59082: se recibieron 4 y el vale no lo trae'] });
+  });
+});
+
 describe('valeParaEscribir', () => {
   it('uno abierto: ése; ninguno: esperar; dos abiertos: a mano', () => {
     expect(valeParaEscribir([{ serie: 1, folio: '0001208', estado: 'F' }, { serie: 1, folio: '0001210', estado: 'N' }]))
       .toEqual({ estado: 'vale', vale: { serie: 1, folio: '0001210', estado: 'N' } });
     expect(valeParaEscribir([]).estado).toBe('esperar');
     expect(valeParaEscribir([{ serie: 1, folio: '1', estado: 'N' }, { serie: 1, folio: '2', estado: 'N' }]).estado).toBe('a_mano');
+  });
+
+  it('un vale cancelado no cuenta: solo, se espera otro; junto a uno vivo, va el vivo', () => {
+    const cancelado = { serie: 1, folio: '0001300', estado: 'C' };
+    expect(valeParaEscribir([cancelado]).estado).toBe('esperar');
+    expect(valeParaEscribir([cancelado, { serie: 1, folio: '0001301', estado: 'N' }])).toMatchObject({ vale: { folio: '0001301' } });
+    expect(valeParaEscribir([cancelado, { serie: 1, folio: '0001301', estado: 'F' }])).toMatchObject({ vale: { folio: '0001301' } });
   });
 
   it('un solo vale ya cerrado se entrega al escritor (reconoce su orden); varios cerrados, a mano', () => {

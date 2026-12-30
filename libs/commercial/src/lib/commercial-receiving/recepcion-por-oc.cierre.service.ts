@@ -10,7 +10,7 @@ import {
   type RenglonDelCierre,
 } from '@megadulces/contracts';
 import { AREA_RECEPCION } from './recepcion-por-oc.area';
-import type { RenglonDelVale } from './kepler-orden-entrada';
+import { renglonesConCantidad, type RenglonDelVale } from './kepler-orden-entrada';
 import { llaveDelCierre } from './recepcion-por-oc.service';
 import { OrdenEntradaKeplerService } from './orden-entrada-kepler.service';
 import {
@@ -142,7 +142,8 @@ export class RecepcionPorOcCierreService {
         `SELECT c7::int AS renglon, btrim(c8) AS sku, c9::float8 AS cantidad, btrim(c11) AS unidad, btrim(c29::text) AS almacen
            FROM kepler_ods.kdm2 WHERE sucursal = ? AND c1 = ? AND c2 = 'X' AND c3 = 'A' AND c4 = 37 AND c5 = ? AND c6 = ? ORDER BY c7`,
         [sucursal, sucursal, vale.serie, vale.folio]);
-      delVale = (rows as RenglonDelVale[]).map((r) => ({ ...r, renglon: Number(r.renglon), cantidad: Number(r.cantidad) }));
+      // Un renglón en cero no trae nada que recibir: ni se compara ni se le enseña a quien cierra.
+      delVale = renglonesConCantidad((rows as RenglonDelVale[]).map((r) => ({ ...r, renglon: Number(r.renglon), cantidad: Number(r.cantidad) })));
     }
     const diferencias: string[] = [];
     if (elegido.estado === 'a_mano') diferencias.push(elegido.motivo);
