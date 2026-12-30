@@ -172,10 +172,10 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
         </p>
       }
       }
-      <!-- [MCP.80] «Llevar pedidos» y «Carga» viven aquí (antes, otra pantalla y otra pestaña). Es de hoy. Al buscar o ver otro
-           día sólo se esconde, para no perder lo que ya marcó. -->
+      <!-- [MCP.80] «Llevar pedidos» y «Carga» viven aquí (antes, otra pantalla y otra pestaña). Al buscar sólo se esconde,
+           para no perder lo que ya marcó. [MCP.91] En otro día muestra lo cobrado de ese día, para hacerle su guía. -->
       @if (puedeLlevar) {
-        <app-presale-load [enPedidos]="true" [hidden]="enBusqueda() || dia() !== hoy() || verRezagados()" (cambio)="cargar(true)" />
+        <app-presale-load [enPedidos]="true" [dia]="dia() === hoy() ? null : dia()" [hidden]="enBusqueda() || verRezagados()" (cambio)="cargar(true)" />
       }
 
       @if (enBusqueda()) {
@@ -1203,6 +1203,8 @@ export class VendorMisPedidosComponent implements OnInit {
     this.recuentoEstado.set('cargando');
     this.recuentoError.set(null);
     this.actualizar();
+    // [MCP.91] Lo que se cobró mientras tanto ya se puede llevar. Si se está guardando una guía, su respuesta trae la lista nueva.
+    if (!this.llevar()?.ocupado()) this.llevar()?.actualizar();
   }
 
   /** `[MCP.20]` «Otro día»: abre el calendario del celular; si el navegador no sabe, muestra el campo. */
