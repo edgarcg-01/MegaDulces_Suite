@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Type, signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { DefaultUrlSerializer, Router, UrlTree, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Subject, of, throwError, type Observable } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,13 +42,13 @@ const ticket = (id: string, o: Partial<TicketDelPanel> = {}): TicketDelPanel => 
 });
 
 type Contesta = (ruta: string, p: HttpParams) => Observable<unknown>;
-let contesta: Contesta, pedidas: { ruta: string; p: HttpParams }[], navego: string[], fx: ComponentFixture<unknown>, est: PuntoDeVentaEstado;
+let contesta: Contesta, pedidas: { ruta: string; p: HttpParams }[], navego: string[], enUrl: string, fx: ComponentFixture<unknown>, est: PuntoDeVentaEstado;
 const texto = () => (fx.nativeElement.textContent ?? '').replace(/\s+/g, ' ');
 const boton = (t: string) => [...fx.nativeElement.querySelectorAll('button')].find((b: HTMLButtonElement) => (b.textContent ?? '').replace(/\s+/g, ' ').includes(t)) as HTMLButtonElement;
 async function pinta(n = 4) { for (let i = 0; i < n; i++) { fx.detectChanges(); await new Promise((r) => setTimeout(r)); } }
 async function abrir<T>(c: Type<T>, antes?: () => void): Promise<T> {
   TestBed.configureTestingModule({ imports: [c], providers: [
-    PuntoDeVentaEstado, { provide: Router, useValue: { navigateByUrl: async (u: string) => { navego.push(u); return true; } } },
+    PuntoDeVentaEstado, { provide: Router, useValue: { get url() { return enUrl; }, parseUrl: (u: string) => new DefaultUrlSerializer().parse(u), navigateByUrl: async (u: UrlTree) => { navego.push(u.toString()); return true; } } },
     { provide: HttpClient, useValue: { get: (u: string, o?: { params?: HttpParams }) => { const ruta = u.split('/commercial/pos/')[1] ?? u; pedidas.push({ ruta, p: o?.params ?? new HttpParams() }); return contesta(ruta, o?.params ?? new HttpParams()); } } },
   ] });
   est = TestBed.inject(PuntoDeVentaEstado); antes?.();
@@ -58,7 +58,7 @@ async function abrir<T>(c: Type<T>, antes?: () => void): Promise<T> {
 const caido = () => throwError(() => new HttpErrorResponse({ status: 500 }));
 // jsdom no lo trae y la barra de secciones lo llama.
 Element.prototype.scrollIntoView ??= () => undefined;
-beforeEach(() => { pedidas = []; navego = []; });
+beforeEach(() => { pedidas = []; navego = []; enUrl = '/tienda/punto-de-venta'; });
 afterEach(() => { fx?.destroy(); TestBed.resetTestingModule(); });
 
 describe('[PDV.PV] los textos', () => {
@@ -105,6 +105,9 @@ describe('[PDV.PV] Resumen', () => {
     c.abrirCifra('cortes'); expect(est.soloDiferencia()).toBe(true);
     c.abrirCifra('turnos'); expect(est.soloDiferencia()).toBe(false);
     expect(navego.map((u) => u.split('/').pop())).toEqual(['ventas', 'tickets', 'turnos', 'turnos']);
+    // Con la pantalla partida, abrir una cifra no cierra lo que está al lado.
+    enUrl = '/tienda/punto-de-venta(panel:tienda/arqueo)'; c.abrirCifra('ventas');
+    expect(navego.at(-1)).toBe('/tienda/punto-de-venta/ventas(panel:tienda/arqueo)');
   });
 
   it('corte ciego: el turno propio no enseña cuánto debe haber, ni en la caja ni en la suma', async () => {

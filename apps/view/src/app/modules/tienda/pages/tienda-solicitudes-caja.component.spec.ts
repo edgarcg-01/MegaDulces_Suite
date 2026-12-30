@@ -33,7 +33,7 @@ async function abrir() {
       provideRouter([]), { provide: AuthService, useValue: { user: () => ({ username: 'ivette' }) } },
       { provide: TelefonoAutorizaService, useValue: { soportado: () => true, leer: async (u: string) => (conLlave && u === 'IVETTE' ? { username: u, nombre: 'Ivette', key_code: n.key_code, privada: n.privada, desfase_ms: 0 } : null) } },
       { provide: HttpClient, useValue: {
-        get: () => (caida ? throwError(() => new HttpErrorResponse({ status: 0 })) : of({ ...bandeja, generated_at: '' })),
+        get: () => (caida ? throwError(() => new HttpErrorResponse({ status: 0 })) : of({ ...bandeja, generated_at: '', data_as_of: '' })),
         post: (url: string, b: ContestarADistancia) => { mandadas.push({ url, b }); return of(responde); },
       } },
     ],

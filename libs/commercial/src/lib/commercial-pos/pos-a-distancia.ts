@@ -215,13 +215,13 @@ export async function solicitudesPara(trx: Knex.Transaction, a: QuienDistancia &
   const { rows: de } = await trx.raw(
     `SELECT z.branch_code FROM analytics.v_branch_zone z JOIN identity.users u ON u.tenant_id = z.tenant_id AND u.id = ?
       WHERE z.tenant_id = ? AND (u.position_code = 'direccion' OR (u.position_code = 'jefe_zona' AND u.zona_id = z.zona_id)) ORDER BY z.branch_code`, [a.userId, a.tenantId]);
-  const me_llegan_de: string[] = [];
+  const me_llegan_de: string[] = [], leido = new Date().toISOString();
   for (const { branch_code: suc } of de) if (await prendidaEn(trx, a.tenantId, suc)) me_llegan_de.push(suc);
   return {
     me_llegan_de,
     pendientes: mias.filter((m) => m.p.estado === 'pendiente').map((m) => m.p),
     cerradas_hoy: mias.filter((m) => m.p.estado !== 'pendiente').map((m) => m.p).reverse(),
-    generated_at: new Date().toISOString(),
+    generated_at: leido, data_as_of: leido,
   };
 }
 

@@ -44,7 +44,7 @@ export function enElLibro(s: { acto: string; monto: number; warehouse_code: stri
 }
 
 export async function reporteADistancia(trx: Knex | Knex.Transaction, tenantId: string, f: FiltroExcepciones): Promise<Omit<ReporteADistancia, 'generated_at'>> {
-  const vacio = { desde: f.desde, hasta: f.hasta, solicitudes: [], completas: true, sin_solicitud: [], telefonos: [] };
+  const vacio = { desde: f.desde, hasta: f.hasta, solicitudes: [], completas: true, sin_solicitud: [], telefonos: [], data_as_of: null };
   if (f.warehouse_codes && !f.warehouse_codes.length) return vacio;
   const suc = (t: string) => (f.warehouse_codes ? ` AND ${t}.warehouse_code = ANY(?::text[])` : '');
   const params: Knex.RawBinding[] = [tenantId, f.desde, f.hasta, ...(f.warehouse_codes ? [f.warehouse_codes] : [])];
@@ -95,5 +95,7 @@ export async function reporteADistancia(trx: Knex | Knex.Transaction, tenantId: 
   const telefonos: TelefonoRegistrado[] = tel.map((t: Record<string, unknown>) => ({
     username: String(t['username']), nombre: (t['nombre'] as string | null) ?? null, telefono: String(t['label']), registrado_at: iso(t['created_at']), reemplazo: t['reemplazo'] === true,
   }));
-  return { desde: f.desde, hasta: f.hasta, solicitudes, completas: rows.length <= TOPE_REPORTE_A_DISTANCIA, sin_solicitud, telefonos };
+  const { rows: [{ u }] } = await trx.raw(
+    `SELECT max(e.received_at) AS u FROM commercial.pos_events e WHERE e.tenant_id = ?${suc('e')}`, [tenantId, ...(f.warehouse_codes ? [f.warehouse_codes] : [])]);
+  return { desde: f.desde, hasta: f.hasta, solicitudes, completas: rows.length <= TOPE_REPORTE_A_DISTANCIA, sin_solicitud, telefonos, data_as_of: u ? iso(u) : null };
 }

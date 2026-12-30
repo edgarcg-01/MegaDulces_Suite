@@ -120,6 +120,8 @@ export interface SolicitudesDeCaja {
   /** De qué sucursales me llegan, por mi puesto, entre las que ya lo tienen prendido. Vacío: a mí no me llega ninguna. */
   me_llegan_de: string[];
   generated_at: string;
+  /** De cuándo es la lista: se lee directo de la central, sin copia. */
+  data_as_of: string;
 }
 
 /** Autorizar a distancia en una sucursal: prendido o apagado, quién lo cambió y a quién le llegarían hoy las solicitudes. */
@@ -182,4 +184,6 @@ export interface ReporteADistancia {
   sin_solicitud: ActoSinSolicitud[];
   telefonos: TelefonoRegistrado[];
   generated_at: string;
+  /** Lo último que subieron las cajas de esas sucursales: contra eso se coteja. `null`: ninguna ha subido nada. */
+  data_as_of: string | null;
 }

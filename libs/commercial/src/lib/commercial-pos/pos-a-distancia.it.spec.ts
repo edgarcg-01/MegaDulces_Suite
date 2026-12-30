@@ -262,6 +262,8 @@ suite('[PDV.DIS] autorizar a distancia, como app_runtime (transacción revertida
     expect(r.telefonos.map((t) => t.username)).toContain(JEFA.username);
     // Fuera de su sucursal o de su día no ve nada.
     expect((await reporteADistancia(trx, M, { ...f, warehouse_codes: [OTRA] })).solicitudes).toEqual([]);
+    expect(Date.parse(r.data_as_of ?? '')).toBeGreaterThan(0);
+    expect((await reporteADistancia(trx, M, { ...f, warehouse_codes: ['NOEXISTE'] })).data_as_of).toBeNull();
     expect((await reporteADistancia(trx, M, { ...f, warehouse_codes: [] })).telefonos).toEqual([]);
     expect((await reporteADistancia(trx, M, { ...f, desde: '2026-01-01', hasta: '2026-01-02' })).sin_solicitud).toEqual([]);
 

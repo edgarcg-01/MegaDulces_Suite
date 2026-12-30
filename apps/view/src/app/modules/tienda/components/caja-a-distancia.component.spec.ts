@@ -12,7 +12,7 @@ const fila = (id: string, o: Partial<AutorizacionADistancia> = {}): Autorizacion
   id, warehouse_code: '08', pedida_at: '2027-01-05T18:00:00.000Z', acto: 'cancelar', cajera: 'ANA', cajera_nombre: 'Ana Ruiz', caja: 'Caja 1', monto: 184.5, motivo: 'Se fue', folio: 'C1-1',
   renglones: ['2 CJA PALETA · $150.00'], renglones_de_mas: 0, de_espera: true, estado: 'autorizada', contesto: { username: 'IVETTE', nombre: 'Ivette' }, tardo_s: 75, en_el_libro: { que: 'igual', importe: 184.5 }, ...o,
 });
-const reporte = (o: Partial<ReporteADistancia> = {}): ReporteADistancia => ({ desde: 'a', hasta: 'b', solicitudes: [], completas: true, sin_solicitud: [], telefonos: [], generated_at: '', ...o });
+const reporte = (o: Partial<ReporteADistancia> = {}): ReporteADistancia => ({ desde: 'a', hasta: 'b', solicitudes: [], completas: true, sin_solicitud: [], telefonos: [], generated_at: '', data_as_of: null, ...o });
 let get: () => unknown, mandado: unknown[];
 const conHttp = () => ({ provide: HttpClient, useValue: { get: () => get(), post: (_u: string, b: InterruptorADistancia) => { mandado.push(b); return of({ ...INT[1], ...b }); } } });
 const texto = (fx: ComponentFixture<unknown>) => (fx.nativeElement.textContent ?? '').replace(/\s+/g, ' ');

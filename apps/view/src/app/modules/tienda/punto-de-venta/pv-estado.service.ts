@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import type { Subscription } from 'rxjs';
 import type { FiltroEstadoTicket, PanelBase } from '@megadulces/contracts/pos/panel-caja';
 import { environment } from '../../../../environments/environment';
+import { irConservandoPanel } from '../../../core/panel/ir-conservando-panel';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { PV_RUTA } from './pv-tabs';
 import { fechaMx } from './pv-textos';
@@ -67,7 +68,8 @@ export class PuntoDeVentaEstado {
   actualizar(): void { this.refresco.update((n) => n + 1); }
   llego = (r: PanelBase): void => this.base.set(r);
 
-  verTickets(f: Partial<FiltroLista>): void { this.filtro.set({ ...SIN_FILTRO, ...f }); void this.router.navigateByUrl(PV_RUTA + '/tickets'); }
-  verTurnos(soloDiferencia: boolean): void { this.soloDiferencia.set(soloDiferencia); void this.router.navigateByUrl(PV_RUTA + '/turnos'); }
-  verVentas(): void { void this.router.navigateByUrl(PV_RUTA + '/ventas'); }
+  verTickets(f: Partial<FiltroLista>): void { this.filtro.set({ ...SIN_FILTRO, ...f }); this.ir('/tickets'); }
+  verTurnos(soloDiferencia: boolean): void { this.soloDiferencia.set(soloDiferencia); this.ir('/turnos'); }
+  verVentas(): void { this.ir('/ventas'); }
+  private ir(seccion: string): void { void irConservandoPanel(this.router, PV_RUTA + seccion); }
 }
