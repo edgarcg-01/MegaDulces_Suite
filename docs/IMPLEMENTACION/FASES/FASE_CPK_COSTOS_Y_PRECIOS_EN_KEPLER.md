@@ -814,6 +814,8 @@ y de ahí lo copian la caja y la ingesta.
     - markup sin número, precio en 0, o precio que ningún markup da exacto;
     - ficha distinta entre sucursales, unidades corridas, producto de promoción, precio de la ficha que no sale de su
       costo y su markup, o unidad sin costo en la lista. Son los frenos de hoy;
+    - costo distinto en la lista del proveedor entre sucursales: con el mismo markup, el precio no quedaría igual en todas (D3).
+      Agregado al construir `[CPK.1.7.2]`; no estaba en la ficha que validó Edgar;
     - una unidad que la ficha ya no tiene: Kepler tampoco la abre.
 
     **Avisa a quien propone y a quien aprueba, sin frenar** (D20):
@@ -873,14 +875,15 @@ y de ahí lo copian la caja y la ingesta.
     6. **Le toca:** sí, es el mismo acto y la misma gente.
 
     En la bandeja, el detalle de lo aprobado muestra la escala **como se teclea en Kepler**: unidad, cantidad inicial,
-    cantidad final y porcentaje, con sus 4 decimales.
+    cantidad final y porcentaje, con sus 4 decimales. **Dice que el porcentaje se vuelve a teclear en cada renglón, aunque no
+    cambie:** Kepler sólo recalcula el precio al teclear el porcentaje; si se cambian sólo las cantidades, deja el precio que estaba.
 
     **Rebanadas**
 
     | Item | Qué | Prueba que la cierra |
     |---|---|---|
-    | `[CPK.1.7.1]` C0 | Migración: el tipo `volume`; el valor vacío, que ya cabe, significa «se quita». M1 | Batería de base con su negativa |
-    | `[CPK.1.7.2]` C1 | El armador de escalas: rangos, numeración, precio desde el total de la lista, y la huella con cantidades | Escenarios 43 a 58, cada freno con su control |
+    | `[CPK.1.7.1]` C0 | Migración: el tipo `volume`; el valor vacío, que ya cabe, significa «se quita», y sólo cabe en un nivel de volumen (`ppcf_quita_ck`). M1 | Batería de base con su negativa: 21 de 21 en Postgres local; sin el candado de «se quita», 3 rojos |
+    | `[CPK.1.7.2]` C1 | El armador de escalas: rangos, numeración, precio desde el total de la lista, y la huella con cantidades | Escenarios 43 a 51, 54 y 58 y los avisos de D20, en verde; 13 reglas rotas a propósito, 13 rojos. Contra 105 productos reales leídos el 2026-12-24: 1,379 escalas ya iguales no proponen cambio; los precios que no salen de la fórmula están en pocos productos y son los de D11 |
     | `[CPK.1.7.3]` C2 | API: proponer, vista previa con lo que se publica antes y después, y detalle; siempre con segunda firma | Contra Postgres real con el rol de la app |
     | `[CPK.1.7.4]` | El testigo por escala, con la señal del reconciliador | Con los niveles viejos y nuevos juntos no cierra; asentado, cierra |
     | `[CPK.1.7.5]` C3 | La opción nueva y el detalle para capturar | Mirada en escritorio, Fold y celular, claro y oscuro |
@@ -1112,6 +1115,8 @@ por escrito.
 | 2026-12-24 | R2 diseñada (§4.16) y criticada en sólo lectura antes de pedir la firma (§12.1). Nacen D12–D16; Francisco las propone el mismo día tal como se recomendaron y esperan a Edgar. El 24 un producto quedó un rato con la caja y el paquete al mismo precio en las nueve, capturado a mano en Kepler: se corrigió el mismo día y de ahí sale un freno. Es también el producto cuyos tramos Kepler no había recalculado (§4.12); ya salen de la fórmula. Leído en prod a las 14:01: cero cambios propuestos en la Suite | Francisco con Claude |
 | 2026-12-29 | Francisco prueba R1 y pide lo que falta: cambiar los precios por volumen. Leído en prod ese día: cero cambios guardados; la prueba no llegó a proponerse o se hizo en otro lado. Se lee la forma de Kepler que edita los niveles: borra y renumera desde 0, y no deja bitácora. Ficha en §4.17, criticada en sólo lectura (§12.2). Nacen D17–D21; Francisco acepta D18–D21 el mismo día tal como se recomendaron y todas esperan a Edgar. Sin código | Francisco con Claude |
 | 2026-12-29 | Edgar valida en la tarjeta D12–D21, sin notas y tal como se propusieron. D17 es el «sí» para construir el precio por volumen (`[CPK.1.7]`). El «sí» a R2 y el acceso de D8 siguen pendientes | Edgar, Francisco con Claude |
+| 2026-12-29 | R1 · Volumen C0 (`[CPK.1.7.1]`): migración y prueba de base, 21 de 21 en Postgres local, y la prueba de `[CPK.1.1]` igual, 36 de 36. M1 y M5 tienen su consulta; falta correrla en prod. El espejo no guarda cuándo cambió cada nivel, así que «cuántos al día» sale de comparar dos fotos | Claude |
+| 2026-12-29 | R1 · Volumen C1 (`[CPK.1.7.2]`): el cálculo de la escala y la huella con cantidades. Un freno más que en la ficha: costo distinto en la lista entre sucursales. No escribe en Kepler ni se ve todavía en la pantalla | Claude |
 
 ---
 
