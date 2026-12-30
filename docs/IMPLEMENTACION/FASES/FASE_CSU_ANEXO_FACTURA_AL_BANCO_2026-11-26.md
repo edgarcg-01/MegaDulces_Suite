@@ -1415,6 +1415,27 @@ en el orden de la ficha y con esto claro:
 4. **Después de la migración**, Edgar asigna a Francisco las tres definiciones en la Suite (antes no existen) y Francisco las contesta
    con la fecha desde la que rigen. Hasta entonces nada cambia en la bandeja.
 
+**C0 medido el 2026-12-30** (lectura de producción autorizada por Francisco, sólo lectura). Encontró crédito fuera de zona, así que, como
+pide la condición 1, se paró antes de C1:
+
+- **Cobros `U-A-7` de 2026 de clientes con clave de crédito: 3 de 3,510 fuera de su zona**, de dos clientes de La Piedad cobrados en
+  Morelia Abastos. Los `CR####`, todos en su zona.
+- **Facturas de cartera de 2026 de esos clientes: 1,955 de 7,694 fuera de su zona.** 1,948 son de **CEDIS**, de clientes de las tres
+  zonas; las otras 7, de otras sucursales. CAU ya midió que en CEDIS no se aplica ningún depósito (cero cobros en 120 días, 2026-12-18), y
+  por eso CEDIS no se enciende en CAU.
+- **Depósitos de noviembre y diciembre con clave de crédito en el texto del banco: 180.** 166 tienen su cobro en Kepler (el mismo cliente
+  y el mismo importe, de 3 días antes a 30 después): **los 166 en la sucursal de su zona**, ninguno con candidatos en dos sucursales. 14
+  no tienen cobro. Sólo uno trae la sucursal escrita: casi todos dependen de la regla de zona.
+- **Días entre el depósito y su cobro**, de los 166: 130 el mismo día, 5 de 1 a 3, 24 de 4 a 7, 5 de 8 a 14 y 2 de 15 a 30; ninguno
+  antes del depósito.
+- **Control:** los `U-A-7` de diciembre por sucursal dieron lo mismo que en la lectura de anticipos del mismo día.
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D24** | ¿CEDIS es destino de la regla de zona? | **No**, igual que en CAU: ahí no se aplica ningún depósito. Una clave de crédito nunca manda un depósito a CEDIS |
+| **D25** | ¿Los cobros fuera de zona frenan la regla? | **No.** Son 3 de 3,510. El paso «Kepler ya tiene el cobro» va antes que la zona: si Crédito ya capturó el cobro en otra sucursal, el depósito sale con esa cuenta; si no, la persona lo corrige en «identificados» |
+| **D26** | ¿Qué ventana para «Kepler ya tiene el cobro»? | **De 3 días antes a 14 después**: cubre 164 de 166. Los 2 de más de 14 días quedan para una persona, como hoy |
+
 **La crítica de Codex (2026-12-29, sólo lectura)** cambió la primera versión de esta ficha en cinco puntos, comprobados en el código
 antes de escribirlos: la unicidad de la cuenta y del cobro (la función de CAU devuelve el primero; en los depósitos a mano, CAU no
 aparta los cobros ya usados); la ventana fija de los dos lados; el testigo representado aparte de la conciliación; el lector propio
@@ -1610,3 +1631,7 @@ Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada fic
   los tres en CEDIS, sin timbrar y sin aplicar; ninguno en las sucursales de crédito. La propuesta para D23 es no abrir R4b por ahora; se
   decide con Edgar y con quien lleva lo fiscal. Lección: la pregunta «¿cómo lo capturan hoy?» se contesta antes de diseñar; aquí la
   respuesta fue que casi nadie lo hace.
+- **2026-12-30 (C0 de R1.2)** — Con lectura de producción autorizada por Francisco: la regla de zona acierta en los 166 depósitos con clave
+  de crédito que tienen su cobro en Kepler, y sólo 3 de 3,510 cobros del año están fuera de su zona; la cartera de CEDIS sí lo está, pero ahí
+  no se aplica ningún depósito. Se paró antes de C1, como pidió Edgar, y se le proponen D24 a D26. Lección: la cartera y el dinero no viven
+  en el mismo lugar; CEDIS tiene la cuarta parte de las facturas de crédito y ninguno de sus cobros.
