@@ -85,7 +85,9 @@ describe('LogisticaPagosPersonasComponent', () => {
     expect(el.textContent).toContain('2 personas piden $220.00 en total esta catorcena. Faltan $129.00 de viajes sin cerrar.');
     expect(el.textContent).toContain('CHOFER PRUEBA');
     expect(el.textContent).toContain('$200.00');
-    expect(el.textContent).toContain('+$129.00 por cerrar');
+    // [CML.UN-TOTAL] (ley 16, con permiso del desarrollador): un solo total, $200 que se piden + $129 por cerrar, y un aviso.
+    expect(el.textContent).toContain('$329.00');
+    expect(el.textContent).toContain('Tiene viajes por cerrar: se le pagan al cerrarlos.');
   });
 
   it('declara las operaciones que todavía no tienen quién fue: lo suyo no se puede pedir', () => {
