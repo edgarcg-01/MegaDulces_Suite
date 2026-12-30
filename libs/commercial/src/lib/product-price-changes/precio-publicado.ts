@@ -84,11 +84,20 @@ export function publicado(estados: EstadoDePrecioEnServidor[], catalogo: FilaDel
   return salida;
 }
 
-/** Los estados como quedarían con el plan ya capturado: sólo se mueven los niveles de volumen. */
+/** Dónde guarda la ficha el costo, el markup y el precio de cada unidad. */
+const EN_LA_FICHA: Record<string, ['costos' | 'markups' | 'precios', 0 | 1 | 2]> = {
+  c77: ['costos', 0], c78: ['costos', 1], c79: ['costos', 2], c87: ['markups', 0], c88: ['markups', 1], c89: ['markups', 2],
+  c90: ['precios', 0], c91: ['precios', 1], c92: ['precios', 2],
+};
+
+/** Los estados como quedarían con el plan ya capturado: los niveles y, en la ficha única, también la ficha. */
 export function conElPlan(estados: EstadoDePrecioEnServidor[], planes: PlanDePrecioEnServidor[]): EstadoDePrecioEnServidor[] {
   return estados.map((e) => {
     const tramos = new Map<string, TramoKepler>(e.tramos.map((t) => [`${t.unidad}|${t.nivel}`, { ...t }]));
+    const ficha = { ...e.ficha, costos: [...e.ficha.costos], markups: [...e.ficha.markups], precios: [...e.ficha.precios] } as typeof e.ficha;
     for (const c of planes.find((p) => p.servidor === e.servidor)?.casillas ?? []) {
+      const enFicha = c.tabla === 'kdii' ? EN_LA_FICHA[c.campo] : undefined;
+      if (enFicha) ficha[enFicha[0]][enFicha[1]] = c.nuevo;
       if (c.tabla !== 'kdpv_prod_util') continue;
       if (c.nuevo === '') { tramos.delete(c.renglon); continue; }
       const [unidad, nivel] = c.renglon.split('|');
@@ -99,15 +108,22 @@ export function conElPlan(estados: EstadoDePrecioEnServidor[], planes: PlanDePre
       else if (c.campo === 'c7') t.precio = c.nuevo;
       tramos.set(c.renglon, t);
     }
-    return { ...e, tramos: [...tramos.values()] };
+    return { ...e, ficha, tramos: [...tramos.values()] };
   });
+}
+
+/** El precio normal del catálogo después del plan: el de la ficha si el plan lo mueve; si no, el que ya tiene. */
+export function normalDespues(antes: EstadoDePrecioEnServidor[], despues: EstadoDePrecioEnServidor[], catalogo: FilaDelCatalogo | null): FilaDelCatalogo | null {
+  const mueve = despues.some((d, i) => n(d.ficha.precios[0]) !== n(antes[i].ficha.precios[0]));
+  return catalogo && mueve ? { normal: String(Math.max(...despues.map((d) => n(d.ficha.precios[0])))) } : catalogo;
 }
 
 /** Unidad por unidad: las del cambio siempre; otra, sólo si lo que publica se mueve (compiten entre ellas). */
 export function cambiosPublicados(
   antes: EstadoDePrecioEnServidor[], despues: EstadoDePrecioEnServidor[], catalogo: FilaDelCatalogo | null, delCambio: string[],
+  catalogoDespues: FilaDelCatalogo | null = catalogo,
 ): ProductPricePublishedChangeDto[] {
-  const a = publicado(antes, catalogo), d = publicado(despues, catalogo);
+  const a = publicado(antes, catalogo), d = publicado(despues, catalogoDespues);
   const base = antes[0]?.ficha.unidades[0] ?? null;
   return [...new Set([...delCambio, ...a.keys(), ...d.keys()])].flatMap((unit) => {
     const before = a.get(unit)?.nivel ?? null, r = d.get(unit), after = r?.nivel ?? null;
@@ -124,6 +140,7 @@ export function escalasDelPlan(planes: PlanDePrecioEnServidor[]): ProductPriceTi
     for (const c of p.casillas) if (c.tabla === 'kdpv_prod_util') niveles.set(c.renglon, { ...niveles.get(c.renglon), [c.campo]: c.nuevo });
     const quitados = new Map<string, number>();
     for (const [renglon, v] of niveles) {
+      if (v['c4'] === undefined) continue; // Kepler sólo le mueve el precio de paso: esa escala no se teclea
       const unit = renglon.split('|')[0];
       const s = porUnidad.get(unit) ?? { unit, levels: [], removed: 0 };
       porUnidad.set(unit, s);
