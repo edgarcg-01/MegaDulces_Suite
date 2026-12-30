@@ -1658,6 +1658,26 @@ describe('FinanzasCajaGeneralComponent · CG.22', () => {
     expect(t()).toContain('No lo captures otra vez');
   });
 
+  /** `[PGP.266]` R2 — El pago de un documento que Caja ya pagó, sin coincidir: se revisa, no se liga ni entra al lote. */
+  it('⭐ [PGP.266] el pago que quizá ya está en el libro dice «por confirmar», no entra al lote y la ficha pide comparar', async () => {
+    const YA = { ...FILA_B, ya_en_libro: { como: 'documento_pagado' as const, certeza: 'por_confirmar' as const, id: 'cl-9', folio: 'CG-2026-00099',
+      fecha: '2026-10-13', monto: 995, glosa: 'compra' } };
+    const fx = montar({ movimientosPendientes: vi.fn(() => of({ ...CON_DOS, rows: [FILA_A, YA] })) });
+    await Promise.resolve();
+    fx.detectChanges();
+    const t = () => (fx.nativeElement.textContent as string).replace(/\s+/g, ' ');
+    expect(t()).toContain('CG-2026-00099 · por confirmar · revisar antes de capturar');
+    comp.marcarTodas(true);
+    expect(comp.marcadas()).toEqual([FILA_A.origen_ref]);
+    expect(comp.ligable(YA.ya_en_libro)).toBe(false);
+    comp.abrirDeLaCola(YA);
+    fx.detectChanges();
+    expect(t()).toContain('Puede que ya esté en el libro como CG-2026-00099');
+    expect(t()).toContain('Compara los dos importes');
+    expect(t()).not.toContain('hay que ligarlo');
+    expect(t()).not.toContain('cambiaría la llave de un cobro');
+  });
+
   /**
    * `[CGA-A.72]` Ligar desde la ficha: manda SÓLO la llave del documento a la captura que ya lo trae,
    * cierra la ficha y vuelve a leer la cola. Lo que casa por otra llave no se liga desde aquí.

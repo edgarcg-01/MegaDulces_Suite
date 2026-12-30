@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { BadRequestException, ConflictException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
 import {
-  TenantKnexService, TenantContextService, evalInput, composeFreshness, cajaNoCapturadaDesdeCaosSql, applySmartSearch,
+  TenantKnexService, TenantContextService, evalInput, composeFreshness, cajaFueraDelLibroSql, applySmartSearch,
 } from '@megadulces/platform-core';
 import {
   FINANCE_FINDINGS_SINK_PORT, CAJA_VENTANA_DIAS, CAJA_AUTOFILL_FRESCURA_H,
@@ -57,6 +57,7 @@ import { hayDocumentosDeMovimiento, piezasEnCaja } from './caja-arqueo-documento
 import { conciliacion } from './caja-conciliacion.engine';
 import { requisitosDeHoja, textoPagoDeHoja, verificarPagoDeHoja } from './hoja-gastos.gate';
 import { relacionExiste } from './caja-db.util';
+import { pagosDeDocumentos } from './caja-pagos-ligados.query';
 import { yaEnElLibro, DIAS_OTRA_CAMIONETA, type CapturaDelLibro, type PendienteParaLibro } from './caja-ya-en-libro.engine';
 import type { LigarDocumentoResultado } from '@megadulces/contracts';
 import {
@@ -825,7 +826,16 @@ export class CashLedgerService {
         'tipo', 'origen_tipo', 'entidad_code', 'beneficiario', 'concepto', 'monto',
         // `[CGA-A.59]` La ruta del cobro de camión ('ruta_501'), para guardarla en el libro.
         'ruta') : null;
-    if (row) return row;
+    if (row) {
+      // `[PGP.266]` R2 — La cola ya no lo ofrece, pero una pantalla abierta desde antes sí: su dinero ya está en el libro.
+      const ligado = (await pagosDeDocumentos(trx, [origenRef])).find((p) => p.estado === 'ligado');
+      if (ligado) {
+        throw new ConflictException(
+          `Ese pago ya está en la caja como ${ligado.libro_folio}: Kepler dice que paga ese mismo documento. `
+          + 'Capturarlo otra vez metería el dinero dos veces. Si el egreso anterior está mal, cancélalo y vuelve a registrarlo.');
+      }
+      return row;
+    }
 
     // ⚠️ Se busca por `origen_ref` SOLO, sin `origen_tipo`: la llave ya lleva el `doc_tipo`, así que
     // es única de por sí, y preguntar además por el tipo haría que un egreso aplicado se reportara
@@ -1896,8 +1906,11 @@ export class CashLedgerService {
        *
        * ⭐ `[CGA-A.49]` La regla vive en `platform-core` (`cajaNoCapturadaDesdeCaosSql`): la usan
        * también el aviso horario y «Mi trabajo», que contaban sin ella.
+       *
+       * ⭐ `[PGP.266]` R2 — Y el `X-D-26` cuyo dinero ya entró al libro por la entrada o el gasto que paga
+       * (`cajaFueraDelLibroSql` = las dos reglas). Ésa casa por la aplicación que Kepler escribió, no por parecido.
        */
-      return x.whereRaw(cajaNoCapturadaDesdeCaosSql('v_caja_movimientos_pendientes'));
+      return x.whereRaw(cajaFueraDelLibroSql('v_caja_movimientos_pendientes'));
     };
     return { relevo, controlSaldo, saldados, desde, filtrosCon };
   }
@@ -2995,6 +3008,14 @@ export class CashLedgerService {
    */
   private async marcarYaEnLibro<T extends FilaCola>(trx: Knex.Transaction, tenantId: string, rows: T[]): Promise<Array<T & { ya_en_libro: YaEnLibroDelMotor | null }>> {
     const m = yaEnElLibro(rows.map(paraYaEnLibro), await this.capturasQueExplican(trx, tenantId, rows));
+    // `[PGP.266]` R2 — El `X-D-26` que toca un egreso del libro sin coincidir del todo: se marca, no se esconde.
+    for (const p of await pagosDeDocumentos(trx, rows.map((r) => String(r.origen_ref)))) {
+      if (p.estado !== 'por_confirmar') continue;
+      m.set(p.pago_ref, {
+        como: 'documento_pagado', certeza: 'por_confirmar', id: p.libro_id, folio: p.libro_folio,
+        fecha: ymd(p.libro_fecha) ?? '', monto: p.libro_monto, glosa: p.libro_glosa,
+      });
+    }
     return rows.map((r) => ({ ...r, ya_en_libro: m.get(String(r.origen_ref)) ?? null }));
   }
 
@@ -4263,7 +4284,7 @@ export class CashLedgerService {
       // `[CGA-A.49]` Ahora es literalmente la misma regla: un fragmento compartido, no una copia.
       let qb = trx('finance.v_caja_movimientos_pendientes')
         .where('tenant_id', tenantId)
-        .whereRaw(cajaNoCapturadaDesdeCaosSql('v_caja_movimientos_pendientes'));
+        .whereRaw(cajaFueraDelLibroSql('v_caja_movimientos_pendientes'));
       if (ventana.from) qb = qb.where('fecha_valor', '>=', ventana.from);
       if (ventana.to) qb = qb.where('fecha_valor', '<=', ventana.to);
       if (q.tipo) qb = qb.where('tipo', q.tipo);
