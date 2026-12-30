@@ -328,7 +328,7 @@ export class RhCajaDeAhorroBajasComponent {
       b, nombre: b.nombre, cuando: b.entregadaEl ?? b.canceladaEl ?? '',
       transfiere: b.estado === 'cancelado' ? 0 : Number(b.liquidacion?.aEntregarMinor ?? 0),
     })));
-  readonly cuentas = computed(() => this.bandeja()?.cuentas ?? []);
+  readonly cuentas = computed(() => [...(this.bandeja()?.cuentas ?? [])]);
   private readonly suma = (xs: readonly (string | null | undefined)[]) =>
     xs.reduce((s, x) => s + (x ? BigInt(x) : 0n), 0n).toString();
   readonly totalAhorro = computed(() => this.suma(this.porEntregar().map((f) => f.b.liquidacion?.ahorroMinor)));

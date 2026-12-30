@@ -311,8 +311,8 @@ export class RhCajaDeAhorroCajaEfectivoComponent {
 
   readonly caja = computed(() => this.bandeja()?.caja ?? null);
   readonly estado = computed(() => { const c = this.caja(); return c ? estadoDeLaCaja(c) : { texto: '', tono: 'ok' as const }; });
-  readonly cuentas = computed(() => this.bandeja()?.cuentas ?? []);
-  readonly testigos = computed(() => this.caja()?.testigos ?? []);
+  readonly cuentas = computed(() => [...(this.bandeja()?.cuentas ?? [])]);
+  readonly testigos = computed(() => [...(this.caja()?.testigos ?? [])]);
   /** ¿Se puede empezar una entrega en efectivo? Sin testigo, no: el efectivo se quedaría en la caja. */
   readonly hayTestigo = computed(() => this.testigos().length > 0);
   /** Los préstamos por entregar que todavía no tienen su efectivo: los que puede cubrir un cheque. */

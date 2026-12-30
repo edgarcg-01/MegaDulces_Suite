@@ -506,7 +506,7 @@ export class RhCajaDeAhorroPrestamoEntregarComponent {
   readonly confirmados = computed<FilaDeTransferencia[]>(() => filasConfirmadas(this.bandeja()));
   readonly vencidos = computed<FilaVencida[]>(() =>
     (this.bandeja()?.vencidos ?? []).map((p) => ({ p, nombre: p.nombre, importe: Number(p.importeMinor), vence: p.autorizacionVence ?? '' })));
-  readonly cuentas = computed(() => this.bandeja()?.cuentas ?? []);
+  readonly cuentas = computed(() => [...(this.bandeja()?.cuentas ?? [])]);
   readonly totalPor = computed(() => sumaDeImportes(this.porEntregar().map((f) => f.p)));
   readonly totalSin = computed(() => sumaDeImportes(this.sinConfirmar().map((f) => f.e)));
   readonly totalVen = computed(() => sumaDeImportes(this.vencidos().map((f) => f.p)));

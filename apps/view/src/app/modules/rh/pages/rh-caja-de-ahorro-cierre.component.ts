@@ -444,7 +444,7 @@ export class RhCajaDeAhorroCierreComponent {
 
   readonly sigue = computed(() => loQueSigue(this.vista(), { entregar: this.puedeEntregar, autorizar: this.puedeAutorizar }));
   readonly cuenta = computed(() => cuentaDelRendimiento(this.vista()));
-  readonly cuentas = computed(() => this.vista()?.cuentas ?? []);
+  readonly cuentas = computed(() => [...(this.vista()?.cuentas ?? [])]);
 
   readonly buscar = signal('');
   readonly todas = computed<FilaDelSocio[]>(() =>

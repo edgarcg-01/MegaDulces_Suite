@@ -21,6 +21,7 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
+import { irConservandoPanel } from '../../../core/panel/ir-conservando-panel';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { CajaDeAhorroService } from '../caja-de-ahorro.service';
 import { pesos } from '../caja-de-ahorro-formato';
@@ -525,7 +526,7 @@ export class RhCajaDeAhorroPadronComponent {
   irAlEstadoDeCuenta(ev: MouseEvent, empleado: string): void {
     if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0) return;
     ev.preventDefault();
-    void this.injector.get(Router).navigateByUrl(this.ligaAlEstadoDeCuenta(empleado));
+    void irConservandoPanel(this.injector.get(Router), this.ligaAlEstadoDeCuenta(empleado));
   }
   private readonly confirmacion = inject(ConfirmationService);
   private readonly avisos = inject(MessageService);
