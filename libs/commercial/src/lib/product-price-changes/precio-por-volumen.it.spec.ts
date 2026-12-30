@@ -62,7 +62,8 @@ suite('[CPK.1.7.3] el precio por volumen (Postgres real, transacción revertida)
   /** `[CPK.1.4]` El almacenamiento, de mentira: la subida y la firma no tocan la base, y aquí se prueba la base. */
   const almacen = { signedUrl: async (key: string) => `https://firmado.invalid/${key}` };
   const como = (p: string, o: { tenant?: string; comoApp?: boolean } = {}) =>
-    new ProductPriceChangesService(corredor(o.tenant ?? M, o.comoApp ?? true) as never, ctx(U[p], o.tenant) as never, almacen as never);
+    // `[CPK.1.8.5]` Este tipo ya no se propone; aquí se crea para probar que los que quedaron abiertos siguen su camino.
+    Object.assign(new ProductPriceChangesService(corredor(o.tenant ?? M, o.comoApp ?? true) as never, ctx(U[p], o.tenant) as never, almacen as never), { reemplazados: [] });
 
   /** Un producto homogéneo: costo 2.50, markup 10 → 2.75, y dos niveles: 3 a 5 con 5 % → 2.63 · 6 en adelante con 3 % → 2.58. */
   async function producto(numera = 0): Promise<string> {

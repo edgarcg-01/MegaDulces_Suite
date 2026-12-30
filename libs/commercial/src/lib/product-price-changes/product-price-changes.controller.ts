@@ -72,8 +72,8 @@ export class ProductPriceChangesController {
   @SinGodMode()
   @RequirePermissions(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER)
   @ApiOperation({
-    summary: 'Proponer un cambio de costo, markup o precio',
-    description: 'Proponer dos veces lo mismo devuelve el que ya estaba. La ficha única (price_sheet) pide la huella de su vista previa. Un costo de lista con su evidencia se aplica sin segunda firma (D4). En R1 no escribe en Kepler.',
+    summary: 'Proponer un cambio de costo, o de markup y precios',
+    description: 'Proponer dos veces lo mismo devuelve el que ya estaba. La ficha única (price_sheet) pide la huella de su vista previa. Markup, precio y volumen por separado ya no se proponen. Un costo de lista con su evidencia se aplica sin segunda firma (D4). En R1 no escribe en Kepler.',
   })
   proponer(@Body() dto: ProposeProductPriceChangeDto): Promise<ProductPriceChangeActionResultDto> {
     return this.service.proponer(dto);

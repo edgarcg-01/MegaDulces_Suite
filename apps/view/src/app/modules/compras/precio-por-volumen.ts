@@ -2,44 +2,23 @@ import type {
   ProductPriceFieldPlanDto,
   ProductPricePublishedChangeDto,
   ProductPriceServerPlanDto,
-  ProductPriceThree,
-  ProductPriceTierDto,
-  ProductPriceTierScaleDto,
-  ProductPriceTierScaleInputDto,
 } from '@megadulces/contracts';
 import { warehouseName } from '@megadulces/contracts';
-import { normalizarDecimal, pesos, unidadTexto, type RenglonDelPlan } from './cambios-precio';
+import { pesos, unidadTexto, type RenglonDelPlan } from './cambios-precio';
 
 /**
- * `[CPK.1.7.5]` — El precio por volumen en la pantalla: lo que se teclea y cómo se lee. Funciones PURAS. Ficha:
+ * `[CPK.1.7.5]` — El precio por volumen en la pantalla: cómo se lee. Lo que se teclea vive en `ficha-unica-precios.ts`
+ * desde `[CPK.1.8.5]`. Funciones PURAS. Ficha:
  * `FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md` §4.17.
  *
  *  · «Hasta» no se teclea: los niveles no pueden encimarse ni dejar hueco y el último es «en adelante», así que sale del
  *    siguiente «Desde» (regla 7 de la hoja: lo que el sistema ya sabe no se pregunta).
- *  · Se teclea el markup o el precio; el otro lo calcula el servidor. La pantalla no calcula precios.
  *  · El número de nivel es interno de Kepler y no se dice: un nivel se nombra por su unidad y su rango.
  */
 
 const EN_ADELANTE = 9999;
 /** Kepler acepta más, pero la Suite propone hasta cuatro (el mismo tope que el servidor). */
 export const NIVELES_MAXIMOS = 4;
-
-export interface NivelTecleado {
-  /** Identidad del renglón mientras se captura: no es el número de nivel de Kepler. */
-  clave: number;
-  desde: string;
-  /** Cuál de los dos se tecleó: el otro lo calcula el servidor. */
-  campo: 'markup' | 'precio';
-  valor: string;
-  /** Cómo está hoy en Kepler. `null` = nivel nuevo. */
-  hoy: { rango: string; markup: string; precio: string } | null;
-}
-export interface EscalaTecleada {
-  unidad: string;
-  niveles: NivelTecleado[];
-  /** Alguien la movió. Lo que no se tocó no se propone. */
-  tocada: boolean;
-}
 
 const num = (v: string | null | undefined): number => (v == null || String(v).trim() === '' ? NaN : Number(v));
 /** «5.0000» → «5»; lo que no es número se queda como vino. */
@@ -59,59 +38,6 @@ export function rangoTexto(desde: string | null | undefined, hasta: string | nul
 export function cantidad(v: string): number | null {
   const s = v.replace(/[\s,]/g, '');
   return /^\d{1,6}$/.test(s) ? Number(s) : null;
-}
-
-/** La escala de hoy de cada unidad de la ficha, puesta en los campos. Una unidad repetida en la ficha sale una vez. */
-export function escalasDeHoy(tramos: ProductPriceTierDto[], unidades: ProductPriceThree<string | null>): EscalaTecleada[] {
-  const activas = [...new Set(unidades.map((u) => (u ?? '').trim()).filter(Boolean))];
-  let clave = 0;
-  return activas.map((unidad) => ({
-    unidad,
-    tocada: false,
-    niveles: tramos.filter((t) => t.unit === unidad).sort((a, b) => num(a.from) - num(b.from)).map((t) => ({
-      clave: clave++, desde: sinCeros(t.from), campo: 'markup' as const, valor: sinCeros(t.markup),
-      hoy: { rango: rangoTexto(t.from, t.to), markup: sinCeros(t.markup), precio: Number.isFinite(num(t.price)) ? num(t.price).toFixed(2) : '' },
-    })),
-  }));
-}
-
-/** Hasta dónde llega un nivel: uno menos que el siguiente «Desde». `null` = es el último, «en adelante». */
-export function hastaDe(niveles: NivelTecleado[], x: NivelTecleado): number | null {
-  const d = cantidad(x.desde);
-  if (d == null) return null;
-  const mayores = niveles.map((v) => cantidad(v.desde)).filter((v): v is number => v != null && v > d);
-  return mayores.length ? Math.min(...mayores) - 1 : null;
-}
-
-/** Lo que se manda al servidor: sólo las unidades que se tocaron, completas. `falta` dice qué impide pedir el plan. */
-export function escalasPorProponer(escalas: EscalaTecleada[]): { tiers: ProductPriceTierScaleInputDto[] | null; falta: string | null } {
-  const tocadas = escalas.filter((e) => e.tocada);
-  if (!tocadas.length) return { tiers: null, falta: null };
-  for (const e of tocadas) {
-    if (e.niveles.some((v) => cantidad(v.desde) == null || normalizarDecimal(v.valor) == null)) {
-      return { tiers: null, falta: `Falta completar un nivel de ${unidadTexto(e.unidad)}.` };
-    }
-  }
-  return {
-    falta: null,
-    tiers: tocadas.map((e) => ({
-      unit: e.unidad,
-      levels: e.niveles.map((v) => {
-        const hasta = hastaDe(e.niveles, v);
-        const valor = normalizarDecimal(v.valor);
-        return { from: String(cantidad(v.desde)), to: hasta == null ? null : String(hasta), ...(v.campo === 'markup' ? { markup: valor } : { price: valor }) };
-      }),
-    })),
-  };
-}
-
-/** Lo que se lee en el campo de markup o de precio: lo tecleado, o lo que calculó el servidor para ese nivel. */
-export function valorDelCampo(unidad: string, x: NivelTecleado, campo: 'markup' | 'precio', calculadas: ProductPriceTierScaleDto[] | null): string {
-  if (x.campo === campo) return x.valor;
-  const d = cantidad(x.desde);
-  const c = calculadas?.find((s) => s.unit === unidad)?.levels.find((l) => num(l.from) === d);
-  if (c) return campo === 'markup' ? sinCeros(c.markup) : num(c.price).toFixed(2);
-  return x.campo === 'markup' && x.hoy && x.valor === x.hoy.markup ? x.hoy.precio : '';
 }
 
 // ── Cómo se lee el plan ──────────────────────────────────────────────────────────────────────────────

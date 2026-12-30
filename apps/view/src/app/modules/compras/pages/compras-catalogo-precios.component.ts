@@ -199,8 +199,8 @@ const ORDENES: OrdenListaPrecios[] = ['articulo', 'linea', 'tipo', 'grupo'];
                 <td></td>
                 <td class="lp-auto-k">Cambio automático
                   @if (puedeProponer()) {
-                    <a class="lp-proponer" routerLink="/compras/catalogo/cambios/nuevo" [queryParams]="{ sku: f.sku, cambia: 'volumen' }"
-                       [attr.aria-label]="'Proponer precio por volumen de ' + f.nombre">Proponer cambio</a>
+                    <a class="lp-proponer" routerLink="/compras/catalogo/cambios/nuevo" [queryParams]="{ sku: f.sku, cambia: 'precio' }"
+                       [attr.aria-label]="'Proponer markup y precios de ' + f.nombre">Proponer cambio</a>
                   }
                 </td>
                 @for (n of [1, 2, 3]; track n) {
