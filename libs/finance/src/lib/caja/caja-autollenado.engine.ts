@@ -113,6 +113,8 @@ export interface PendienteResuelto {
   motivo_texto?: string | null;
   /** De dónde salió la cuenta (`documento`, `tipo_documento`, `declarada`…). */
   cuenta_fuente?: string | null;
+  /** La captura del libro que ya lo trae por otro camino, si la bandeja lo marcó. */
+  ya_en_libro?: { como: string } | null;
 }
 
 export interface Excluido {
@@ -202,6 +204,14 @@ export function planearVuelta(
      */
     if (r.cuenta_fuente === 'tipo_documento') {
       excluidos.push({ origen_ref: r.origen_ref, motivo: 'sin_resolver', detalle: 'espera_poliza', monto });
+      continue;
+    }
+    /**
+     * ⛔ `[PGP.266]` R2 — El pago toca una entrada o un gasto que Caja ya pagó, y no coincide del todo.
+     * Puede ser el mismo dinero: lo decide una persona, que ve los dos importes. La máquina no.
+     */
+    if (r.ya_en_libro?.como === 'documento_pagado') {
+      excluidos.push({ origen_ref: r.origen_ref, motivo: 'sin_resolver', detalle: 'egreso_por_confirmar', monto });
       continue;
     }
     aplicar.push(r.origen_ref);

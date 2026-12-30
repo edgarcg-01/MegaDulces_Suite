@@ -9,6 +9,7 @@ import {
   casarLibroConKepler, cobroDeRutaComoKepler, indexaLibro, juntaCuadres, llaveKeplerDelLibro, marcaEnLibro, resumeEnLibro,
   type CobroDeRuta, type ParLibro, type RenglonLibro,
 } from './caja-kepler-libro.engine';
+import { renglonesLigados } from './caja-pagos-ligados.query';
 import { frescuraCaja, primerCorteDelLibro } from './caja-relevo';
 import { datosBalance, entradasDeHuecos, HUECOS_NO_MEDIDOS, type DatosBalance } from './caja-cuadre-huecos.query';
 import { armaHuecos, resumeHuecos, type Hueco, type ResumenHuecos, type TipoHueco } from './caja-huecos.engine';
@@ -1045,7 +1046,8 @@ export class CajaGeneralService {
           .where((w: Knex.QueryBuilder) => w.whereIn('origen_ref', solosKey).orWhereIn('declared_doc_ref', solosKey))
           .select('folio', 'estado', 'origen_tipo', 'origen_ref', 'declared_doc_ref')
         : [];
-      const idxLibro = indexaLibro(libroRows);
+      // `[PGP.266]` R2 — Y el `X-D-26` cuyo dinero ya está en el libro por el documento que paga.
+      const idxLibro = indexaLibro([...libroRows, ...await renglonesLigados(trx, solosKey)]);
       const conLibro = (side: typeof vsKep0.ingresos) => ({ ...side, other_only: marcaEnLibro(side.other_only, idxLibro) });
       const vs_kepler = { ingresos: conLibro(vsKep0.ingresos), gastos: conLibro(vsKep0.gastos) };
       const keplerLibro = resumeEnLibro([...vs_kepler.ingresos.other_only, ...vs_kepler.gastos.other_only]);
