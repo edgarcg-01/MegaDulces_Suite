@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
+import { Subscription } from 'rxjs';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -261,9 +262,12 @@ export class ComprasProveedoresComponent implements OnInit {
     });
   }
 
+  private carga?: Subscription;
+  /** Una búsqueda nueva cancela la anterior: si no, la lista completa llegaba después y tapaba lo buscado. */
   load(): void {
+    this.carga?.unsubscribe();
     this.loading.set(true);
-    this.api.listSuppliers(this.search || undefined).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.carga = this.api.listSuppliers(this.search || undefined).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       // fill_pct = fill_rate_override en % para editar cómodo (se reconvierte a fracción al guardar).
       next: (r) => { this.rows.set(r.map((s) => ({ ...s, fill_pct: s.fill_rate_override == null ? null : Math.round(s.fill_rate_override * 100) }))); this.loading.set(false); },
       error: () => { this.loading.set(false); this.toast.add({ severity: 'error', summary: 'Error', detail: 'No se pudieron cargar los proveedores.' }); },
