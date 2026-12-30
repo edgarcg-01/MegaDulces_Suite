@@ -10,6 +10,7 @@ import { elegirAnterior, esCodigoSimbolico, marcarCodigosSimbolicos } from '@meg
 import type {
   CostoPresentacion, FichaCompras, HistorialCosto, PresentacionPrecio, PriceChangeRow, PriceHistoryResult, PriceHistoryRow,
 } from '@megadulces/contracts';
+import { CAMBIOS_DE_VOLUMEN_SQL, valeEtiquetaSql } from './cambios-de-volumen.sql';
 
 export interface LabelModel {
   code: string;                       // el código con el que se pidió (sku o barcode)
@@ -111,6 +112,8 @@ export interface LabelPriceChange {
   delta: number | null;
   es_baja: boolean;
   hora: string | null;
+  /** `[CPK.1.7.6]` Un precio por volumen: desde qué cantidad regía y desde cuál rige. */
+  volumen?: { desde_anterior: number | null; desde_nuevo: number | null } | null;
 }
 
 /**
@@ -126,8 +129,9 @@ export interface LabelPriceChange {
  */
 export type LabelsFreshness = Freshness;
 
-/** Una fila de `analytics.v_label_price_changes` tal como sale del `SELECT` de `filasDelDia`. */
+/** Un renglón del día (bitácora o precio por volumen) tal como sale del `SELECT` de `filasDelDia`. */
 type FilaBitacora = {
+  volumen: { desde_anterior: number | null; desde_nuevo: number | null } | null;
   sku: unknown; name: string | null; unidad: string | null;
   precio_anterior: unknown; precio_nuevo: unknown; delta: unknown; es_baja: unknown; hora: string | null;
 };
@@ -233,6 +237,19 @@ export class CommercialLabelsService {
   private static readonly PISO_DELTA = 0.01;
 
   /**
+   * `[CPK.1.7.6]` Lo que cambió en una plaza y un día: la bitácora de Kepler y los precios por volumen ya vistos allá.
+   * Una sola consulta para la lista, el aviso y el envío a mano. Parámetros: plaza, día, plaza, plaza, día.
+   */
+  private static readonly SQL_DIA = `
+      SELECT sku, nombre AS name, unidad, precio_anterior, precio_nuevo, delta, es_baja, hora, NULL::jsonb AS volumen
+        FROM analytics.v_label_price_changes
+       WHERE sucursal = ? AND fecha = ?::date
+      UNION ALL${CAMBIOS_DE_VOLUMEN_SQL}`;
+  private static bindsDelDia(plaza: string, dia: string): string[] {
+    return [plaza, dia, plaza, plaza, dia];
+  }
+
+  /**
    * `[ETQ-CAMBIOS.6]` Las TRES cosas que la pantalla necesita, en **un solo viaje**.
    *
    * ── Por qué una y no tres ───────────────────────────────────────────────────────────────────
@@ -252,31 +269,28 @@ export class CommercialLabelsService {
    * la bitácora, sin importar el día elegido— y con el índice cuesta **4 bloques**.
    */
   private static readonly SQL_CAMBIOS = `
-    WITH dia AS MATERIALIZED (
-      SELECT sku, nombre AS name, unidad, precio_anterior, precio_nuevo, delta, es_baja, hora
-        FROM analytics.v_label_price_changes
-       WHERE sucursal = ? AND fecha = ?::date
+    WITH dia AS MATERIALIZED (${CommercialLabelsService.SQL_DIA}
     ), vis AS (
-      SELECT * FROM dia WHERE abs(delta) > ${CommercialLabelsService.PISO_DELTA}
+      SELECT * FROM dia WHERE ${valeEtiquetaSql(CommercialLabelsService.PISO_DELTA)}
     ), top AS (
       -- [ETQ-CAMBIOS.7] El tope cuenta PRODUCTOS, no renglones. Una etiqueta lleva todos los
       -- precios del producto (LabelModel: piece/pack/box), asi que el producto es la unidad de
       -- trabajo; la bitácora, en cambio, escribe una fila POR UNIDAD.
-      SELECT sku, max(abs(delta)) AS orden
+      SELECT sku, coalesce(max(abs(delta)), 0) AS orden
         FROM vis GROUP BY sku
-       ORDER BY max(abs(delta)) DESC, sku
+       ORDER BY coalesce(max(abs(delta)), 0) DESC, sku
        LIMIT ?
     ), lista AS (
       -- Las filas del mismo SKU quedan JUNTAS y ordenadas entre sí: antes se ordenaba por el delta
       -- de cada renglón, así que la pieza y la caja del mismo producto podían salir a 80 filas de
       -- distancia y se leían como dos productos distintos.
-      SELECT to_jsonb(v) AS fila, t.orden, v.sku, abs(v.delta) AS orden_unidad
+      SELECT to_jsonb(v) AS fila, t.orden, v.sku, coalesce(abs(v.delta), 0) AS orden_unidad
         FROM vis v JOIN top t ON t.sku = v.sku
     )
     SELECT
       (SELECT coalesce(jsonb_agg(fila ORDER BY orden DESC, sku, orden_unidad DESC), '[]'::jsonb)
          FROM lista) AS items,
-      (SELECT count(*)::int FROM dia WHERE abs(delta) <= ${CommercialLabelsService.PISO_DELTA}) AS ocultos_centavo,
+      (SELECT count(*)::int FROM dia WHERE NOT ${valeEtiquetaSql(CommercialLabelsService.PISO_DELTA)}) AS ocultos_centavo,
       (SELECT count(DISTINCT sku)::int FROM vis) AS productos_del_dia,
       (SELECT max(fecha)::text FROM analytics.v_label_price_changes WHERE sucursal = ?) AS fuente_al`;
 
@@ -394,7 +408,7 @@ export class CommercialLabelsService {
         productos_del_dia: 0, tope_productos: CommercialLabelsService.TOPE_CAMBIOS, freshness,
         fichas: [], costo_historial_desde: null, costo_historial_error: false };
       const r = await trx.raw(CommercialLabelsService.SQL_CAMBIOS,
-        [suc, dia, CommercialLabelsService.TOPE_CAMBIOS, suc]);
+        [...CommercialLabelsService.bindsDelDia(suc, dia), CommercialLabelsService.TOPE_CAMBIOS, suc]);
       const row = r?.rows?.[0] ?? {};
       const filas = (row.items ?? []) as LabelPriceChange[];
       // `[ETQ-CAMBIOS.7]` El truncamiento se mide en PRODUCTOS, que es lo que se recorta, y sale
@@ -680,10 +694,9 @@ export class CommercialLabelsService {
    */
   async filasDelDia(trx: Knex.Transaction, plaza: string, fecha: string): Promise<PriceChangeRow[]> {
     const r = await trx.raw(
-      `SELECT sku, nombre AS name, unidad, precio_anterior, precio_nuevo, delta, es_baja, hora
-         FROM analytics.v_label_price_changes
-        WHERE sucursal = ? AND fecha = ?::date AND abs(delta) > ?`,
-      [plaza, fecha, CommercialLabelsService.PISO_DELTA],
+      `SELECT * FROM (${CommercialLabelsService.SQL_DIA}) dia
+        WHERE ${valeEtiquetaSql(CommercialLabelsService.PISO_DELTA)}`,
+      CommercialLabelsService.bindsDelDia(plaza, fecha),
     );
     const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
     return ((r?.rows ?? []) as FilaBitacora[]).map((x) => ({
@@ -695,6 +708,7 @@ export class CommercialLabelsService {
       delta: num(x.delta),
       es_baja: x.es_baja === true,
       hora: x.hora ?? null,
+      volumen: x.volumen ?? null,
     }));
   }
 

@@ -73,6 +73,15 @@ const LEE_EL_SERVICIO = ['analytics.caos_cash_movements', 'analytics.v_caja_repa
   'finance.cash_ledger_llaves', 'finance.caos_conteos_fisicos',
   // `[CGS.41]` El arqueo completo de la caja (lo que contaba Control, jubilado el 2026-10-22).
   'finance.cash_arqueos',
+  // `[CGP-D.1.4]` El EXPEDIENTE de Control, que el servicio consulta en vivo (`caja-control.service.ts`,
+  // `caja-verdad-diferencia.query.ts`, `hoja-gastos.service.ts`). No entraba por ninguna otra línea, y su
+  // ausencia no se notaba al ARMAR la base: la migración del arqueo (`20261022112834`) pregunta
+  // `to_regclass('analytics.v_caja_control_movimientos') IS NOT NULL` y, si no está, SIGUE sin ella.
+  // El rojo aparecía después, al correr el servicio: `relation ... does not exist`, la transacción
+  // quedaba abortada y 34 consultas más caían en cascada.
+  // — *Medido el 2026-12-30 sobre el job `caja-db`: 20 de 153 pruebas en rojo, 8 archivos; el patrón
+  //   dominante era `{ ingresos: 0, gastos: 0 }` donde la prueba sembró 1500.*
+  'analytics.v_caja_control_movimientos',
   // `[CGS.59]` Sus cheques y papeles, uno por renglón, con el trigger que exige que el importe del
   // arqueo sea la suma de sus renglones: sin esta línea el arqueo de la prueba no se puede guardar.
   'finance.cash_arqueo_documentos',
@@ -227,6 +236,42 @@ const ODS_DE_NOMINA = [
        FROM contpaqi_nom.nom_nom10001 e`,
   `GRANT USAGE ON SCHEMA contpaqi_ods TO app_runtime`,
   `GRANT SELECT ON contpaqi_ods.v_nomina_empleado TO app_runtime`,
+];
+/**
+ * `[CGP-D.1.4]` El ODS de Control (el sistema de arqueo), que **no lo crea ninguna migración del repo**:
+ * lo pone el sincronizador, igual que la nómina de arriba. Sobre él se define
+ * `analytics.v_caja_control_movimientos`, que el servicio del corte consulta en vivo.
+ *
+ * Acá se levanta vacía con las **53 columnas** que tiene en prod y **su tipo medido el 2026-12-30**
+ * (`information_schema.columns` de `caja_general_ods.arqueo_movimientos`). Los tipos importan: Control
+ * guarda las piezas de cada denominación y los dólares como **texto**, y la vista los lee con
+ * `nullif(btrim(...),'')::numeric` justamente por eso — ponerlas como `numeric` acá haría pasar una
+ * prueba que en prod se cae con basura en la columna.
+ *
+ * Los permisos son los de prod medidos el mismo día: `app_runtime` tiene USAGE del schema y SELECT de
+ * la tabla (`has_schema_privilege` y `has_table_privilege`, los dos `true`).
+ *
+ * ⛔ Va ANTES de las migraciones: `20261013090034` crea la vista con `FROM caja_general_ods.arqueo_movimientos`
+ *    y sin la tabla no puede. Y la del arqueo (`20261022112834`) **no avisa**: pregunta
+ *    `to_regclass(...) IS NOT NULL` y sigue sin ella, así que la base se armaba «bien» y el rojo salía
+ *    recién al correr el servicio.
+ */
+const ODS_DE_CONTROL = [
+  `CREATE SCHEMA IF NOT EXISTS caja_general_ods`,
+  `CREATE TABLE caja_general_ods.arqueo_movimientos (
+     source_caja text, id numeric, id2 numeric, folio text, arqueo numeric,
+     adeposito boolean, deposito numeric, movimientoprincipal numeric, movimientosecundario numeric,
+     almacen text, movimientofecha text, movimientohora text, caja text, capturo text,
+     b1000 text, b500 text, b200 text, b100 text, b50 text, b20 text, totalbilletes numeric,
+     m100 text, m20 text, m10 text, m5 text, m2 text, m1 text,
+     m50c text, m20c text, m10c text, m5c text, centavos text, totalmonedas numeric,
+     totalefectivo numeric, totalcredito numeric, totalcheques numeric, totaltarjeta numeric,
+     dolares text, dolarestipocambio numeric, totaldolares numeric, movimientototal numeric,
+     observaciones text, impreso boolean, finalizado boolean, revisado boolean,
+     revisadox text, revisadofyh text, cancelado boolean, canceladox text, canceladofyh text,
+     _row_hash text, _synced_at timestamptz, _shipped_at timestamptz)`,
+  `GRANT USAGE ON SCHEMA caja_general_ods TO app_runtime`,
+  `GRANT SELECT ON caja_general_ods.arqueo_movimientos TO app_runtime`,
 ];
 const MAX_REMEDIOS = 200;
 /** Los GRANT de prod a `app_runtime` sobre tablas que llegan vacías del snapshot y una prueba escribe. */
@@ -435,6 +480,12 @@ async function main() {
     for (const t of ['contpaqi_nom.add_nomina', 'contpaqi_nom.add_nomina_detalle', 'contpaqi_nom.nom_nom10001', 'contpaqi_ods.v_nomina_empleado']) {
       await anotar('molde_del_sincronizador', t, 'sólo las columnas que leen las vistas, con el tipo medido en prod el 2026-12-16');
     }
+
+    // `[CGP-D.1.4]` El ODS de Control, antes de migrar (ver `ODS_DE_CONTROL`): sobre él se define
+    // `analytics.v_caja_control_movimientos`, y sin la tabla su migración no puede crear la vista.
+    for (const sql of ODS_DE_CONTROL) await knex.raw(sql);
+    await anotar('molde_del_sincronizador', 'caja_general_ods.arqueo_movimientos',
+      'las 53 columnas de prod con su tipo medido el 2026-12-30; las denominaciones y los dólares son TEXTO, como en Control');
 
     const moldes = [];
     const traidas = [];
