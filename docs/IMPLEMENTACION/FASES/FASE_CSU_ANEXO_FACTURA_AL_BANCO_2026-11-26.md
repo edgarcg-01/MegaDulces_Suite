@@ -1453,7 +1453,23 @@ crédito llegan sin factura viva que cubrir (anticipo de verdad, o una factura q
 
 | # | Decisión | Recomendación |
 |---|---|---|
-| **D23** | ¿Se abre el anticipo como rebanada de CSU.51, aunque cambia el alcance de CAU? | **Primero la medición** (lectura de producción, autorizada por Francisco) y la decisión con la cifra, revisada con quien lleva lo fiscal. Ni código ni ficha completa antes |
+| **D23** | ¿Se abre el anticipo como rebanada de CSU.51, aunque cambia el alcance de CAU? | **No por ahora** (actualizada el 2026-12-30 con la medición de abajo). Lo que queda va a R4a y a «Por decidir»; si Contabilidad quiere empezar a usar el anticipo, se decide aparte con ella. La recomendación anterior era medir primero |
+
+**Medido el 2026-12-30** (lectura de producción autorizada por Francisco, sólo lectura, del 1 de enero al 29 de diciembre de 2026):
+
+- **En todo el año hay 3 `U-A-40`, los tres en CEDIS** (febrero, mayo y julio; el de mayo, cancelado). Ninguno en Padre Hidalgo, Canindo
+  ni Morelia Abastos, las tres que dan crédito, y ninguno desde julio.
+- **No se timbran:** los dos vivos no tienen ficha de CFDI (`kdfe33m1`).
+- **No se aplican:** los dos siguen sin aplicar a ningún documento (`kdm5`), así que no hay tiempo de aplicación que medir.
+- **Control:** la misma consulta con el tipo `7` encuentra los cobros `U-A-7` de diciembre en las tres sucursales de crédito; el cero de
+  anticipos no es el filtro.
+- **Los depósitos de clientes** (la lectura del 28-dic, del 1 al 24 de diciembre): de 88 que CAU reconoce por clave o RFC, 75 ya tienen su
+  `U-A-7` aplicado a facturas, 8 traen la clave y no tienen cobro ni una factura que cuadre sola, y 5 no se identifican.
+
+**Qué quiere decir.** En Kepler el anticipo de cliente casi no se usa: proponerlo desde la bandeja no traduce algo que la gente ya hace, abre
+una práctica nueva y fiscal (el anticipo lleva su CFDI y otro documento para aplicarlo). Los 8 sin cobro parecen más un pago que cubre
+varias facturas (lo reparte CAU.4.5) o un cobro que todavía no se captura que un anticipo. **No medido:** los cobros `U-A-7` vivos sin
+aplicar, el dinero que el cliente dejó a favor («anticipo de hecho»); sale de otra lectura.
 
 Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada ficha pasa por una crítica de Codex en sólo lectura.
 
@@ -1554,3 +1570,6 @@ Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada fic
   pieza nueva se buscó en CAU, y ya registraba, repartía y leía la cartera; lo que faltaba era la liga entre las dos bandejas. La
   crítica de Codex cambió la ficha en cinco puntos (unicidad de cuenta y de cobro, ventana fija, testigo aparte de la conciliación,
   lector propio, vigencia a la fecha del depósito), comprobados en el código antes de escribirlos.
+- **2026-12-30 (R4b medido)** — Con lectura de producción autorizada por Francisco: en todo 2026 hay tres anticipos de cliente (`U-A-40`),
+  los tres en CEDIS, sin timbrar y sin aplicar; ninguno en las sucursales de crédito. La recomendación de D23 cambia a no abrir R4b por
+  ahora. Lección: la pregunta «¿cómo lo capturan hoy?» se contesta antes de diseñar; aquí la respuesta fue que casi nadie lo hace.
