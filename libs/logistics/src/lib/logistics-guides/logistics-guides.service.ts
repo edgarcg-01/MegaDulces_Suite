@@ -13,7 +13,7 @@ import type {
 } from '@megadulces/contracts';
 import { erroresDeTarifa, erroresDeTarifaDeRuta, pendientesDeLaGuia, tarifasDeViatico } from '@megadulces/contracts';
 import {
-  calcularCompletar, calcularGuia, cambiosACamposCalculados, capturaCompleta, CompletarContexto, GUIA_NO_SE_EDITA,
+  calcularCompletar, calcularGuia, cambiosACamposCalculados, capturaCompleta, choferQueQueda, CompletarContexto, GUIA_NO_SE_EDITA,
   bloqueoDeTripulacion, erroresLiberar, erroresMismoViaje, erroresReabrir, validarCompletar, validarGuiaManual, validarTripulacion,
 } from './guia-calculada.logic';
 import { ErpShipmentsService } from '../logistics-erp-shipments/erp-shipments.service';
@@ -103,8 +103,9 @@ export class LogisticsGuidesService {
 
   /**
    * EMB.22 — Completar la guía que nació al tomar un viaje de Kepler: se captura UNA vez lo que
-   * Kepler no tiene (ayudantes, horario y, si Kepler no lo trajo, el chofer). Se valida la tarifa
-   * del viaje y el horario, se calculan comisión y viáticos, y la guía queda bloqueada.
+   * Kepler no tiene (chofer, ayudantes y horario). El chofer que manda Logística reemplaza al que la
+   * guía ya tenga (EMB.SIN-TRIPULACION). Se valida la tarifa del viaje y el horario, se calculan
+   * comisión y viáticos, y la guía queda bloqueada.
    */
   async complete(id: string, dto: CompletarGuiaBody): Promise<GuiaCompletada> {
     if (!UUID_REGEX.test(id)) throw new BadRequestException('id inválido');
@@ -182,8 +183,9 @@ export class LogisticsGuidesService {
 
   /**
    * `[CML.HV]` Guardar la tripulación AL SALIR, sin horario. No calcula comisión ni viático: la guía
-   * sigue incompleta (`pendientesDeLaGuia` → «el horario») y el pago la sigue reteniendo. Se puede
-   * corregir hasta que `complete()` capture el horario; queda cuándo y quién la guardó.
+   * sigue incompleta (`pendientesDeLaGuia` → «el horario») y el pago la sigue reteniendo. Chofer y
+   * ayudantes se pueden corregir hasta que `complete()` capture el horario; queda cuándo y quién la
+   * guardó.
    */
   async guardarTripulacion(id: string, dto: TripulacionGuiaBody): Promise<TripulacionGuardada> {
     if (!UUID_REGEX.test(id)) throw new BadRequestException('id inválido');
@@ -202,7 +204,7 @@ export class LogisticsGuidesService {
       if (bloqueo) throw new ConflictException(bloqueo);
       const errores = validarTripulacion(dto, { chofer_guia: guia.driver_id ?? null });
       if (errores.length) throw new BadRequestException(errores.join(' '));
-      const driver: string | null = guia.driver_id || dto.driver_id || null;
+      const driver: string | null = choferQueQueda(dto.driver_id, guia.driver_id);
       for (const [k, v] of Object.entries({ driver_id: driver, helper1_id: dto.helper1_id, helper2_id: dto.helper2_id })) {
         if (v) await this.assertDriverActive(trx, v, k);
       }

@@ -82,12 +82,13 @@ export function validarGuiaManual(c: GuiaCapturada, ctx: GuiaContexto): string[]
 
 // ── Completar la guía que nació al tomar un viaje de Kepler (EMB.22) ───────────────────────────
 //
-// La guía nace con lo que Kepler tiene (el chofer, si lo trae). Lo que Kepler no tiene —ayudantes,
-// horario y, si falta, el chofer— se captura UNA vez en la pestaña Guías; entonces se valida la
-// tarifa y se calculan comisión y viáticos, y desde ahí todo queda bloqueado.
+// La guía nace sin chofer ni ayudantes (EMB.SIN-TRIPULACION): la tripulación la pone Logística, no
+// Kepler. Chofer, ayudantes y horario se capturan en la pestaña Guías o en Pagos de viaje; el chofer
+// se corrige igual que los ayudantes, mientras falte el horario. Con el horario se valida la tarifa,
+// se calculan comisión y viáticos, y desde ahí todo queda bloqueado (se corrige reabriendo el viaje).
 
 export interface CompletarContexto {
-  /** El chofer que ya trae la guía (de Kepler). Si lo trae, no se cambia aquí. */
+  /** El chofer que la guía ya tiene. Se queda si no se elige otro; si se elige otro, se cambia. */
   chofer_guia: string | null;
   /** La tarifa por persona: la del viaje de Kepler (la mayor de sus rutas) o la de la ruta del embarque. */
   comision: { driver: number | null; helper: number | null };
@@ -96,11 +97,14 @@ export interface CompletarContexto {
   tarifas: TarifasViatico;
 }
 
-export const CHOFER_DE_KEPLER = 'El chofer viene de Kepler y no se cambia aquí: corrígelo en Kepler.';
+/** El chofer que queda en la guía: el que eligió Logística; si no eligió ninguno, el que ya tiene. */
+export function choferQueQueda(elegido: string | null | undefined, deLaGuia: string | null | undefined): string | null {
+  return elegido || deLaGuia || null;
+}
 
-/** La captura con el chofer que manda: el de Kepler si lo trae; si no, el elegido. */
+/** La captura con el chofer que queda (`choferQueQueda`). */
 export function capturaCompleta(body: CompletarGuiaBody, ctx: Pick<CompletarContexto, 'chofer_guia'>): GuiaCapturada {
-  return { ...body, driver_id: ctx.chofer_guia || body.driver_id || null };
+  return { ...body, driver_id: choferQueQueda(body.driver_id, ctx.chofer_guia) };
 }
 
 /** Errores en lenguaje del usuario. Lista vacía = se puede completar. */
@@ -108,7 +112,6 @@ export function validarCompletar(body: CompletarGuiaBody, ctx: CompletarContexto
   const c = capturaCompleta(body, ctx);
   const ayudantes = { helper1: !!c.helper1_id, helper2: !!c.helper2_id };
   return [
-    ...(ctx.chofer_guia && body.driver_id && body.driver_id !== ctx.chofer_guia ? [CHOFER_DE_KEPLER] : []),
     ...erroresDeTripulacion({ driver_id: c.driver_id || null, helper1_id: c.helper1_id || null, helper2_id: c.helper2_id || null }),
     ...ctx.erroresDeTarifa(ayudantes),
     ...erroresDeViaticos(horarioDe(c), ctx.tarifas),
@@ -140,11 +143,8 @@ export function bloqueoDeTripulacion(guia: { departure_time?: string | null; arr
 
 /** Errores al guardar la tripulación SIN horario. Lista vacía = se puede guardar. */
 export function validarTripulacion(body: TripulacionGuiaBody, ctx: Pick<CompletarContexto, 'chofer_guia'>): string[] {
-  const driver = ctx.chofer_guia || body.driver_id || null;
-  return [
-    ...(ctx.chofer_guia && body.driver_id && body.driver_id !== ctx.chofer_guia ? [CHOFER_DE_KEPLER] : []),
-    ...erroresDeTripulacion({ driver_id: driver, helper1_id: body.helper1_id || null, helper2_id: body.helper2_id || null }),
-  ];
+  const driver = choferQueQueda(body.driver_id, ctx.chofer_guia);
+  return erroresDeTripulacion({ driver_id: driver, helper1_id: body.helper1_id || null, helper2_id: body.helper2_id || null });
 }
 
 // ── [CML.J] El mismo viaje físico (D17 opción A) ─────────────────────────────────────────────

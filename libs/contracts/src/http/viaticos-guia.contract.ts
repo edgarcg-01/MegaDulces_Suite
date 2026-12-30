@@ -65,7 +65,8 @@ export interface NuevaGuiaBody {
 
 /**
  * EMB.22 — Completar la guía que nació al tomar un viaje de Kepler: se captura SÓLO lo que Kepler
- * no tiene (y sólo en la pestaña Guías). El chofer va únicamente si Kepler no lo trajo.
+ * no tiene. El chofer lo elige Logística (EMB.SIN-TRIPULACION): si se manda, reemplaza al que la
+ * guía tenga; si no se manda, se queda el de la guía.
  */
 export interface CompletarGuiaBody {
   driver_id?: string | null;
@@ -78,8 +79,8 @@ export interface CompletarGuiaBody {
 
 /**
  * `[CML.HV]` Guardar la tripulación AL SALIR, sin horario: no calcula comisión ni viático y la guía
- * sigue incompleta. Se puede corregir hasta que se capture el horario (`CompletarGuiaBody`).
- * El chofer va únicamente si Kepler no lo trajo, igual que al completar.
+ * sigue incompleta. Chofer y ayudantes se pueden corregir hasta que se capture el horario
+ * (`CompletarGuiaBody`). El chofer, igual que al completar: si se manda, reemplaza al de la guía.
  */
 export interface TripulacionGuiaBody {
   driver_id?: string | null;
