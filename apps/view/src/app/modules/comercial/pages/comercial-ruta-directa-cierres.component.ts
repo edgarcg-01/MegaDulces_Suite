@@ -40,7 +40,7 @@ interface Fila extends DiaDeRuta { clave: string; vendido: number; pendientes: n
  *     y su corte. Las que piden revisión van arriba.
  *  2. No ve: costos ni utilidad; tampoco «lo que debería haber» en el camión, porque nadie lo ha contado completo.
  *  3. Alcance: el día en la dirección; cada ruta se abre a sus movimientos y a sus productos. Se ordena por columna.
- *  4. Ligas: los folios son los del embarque y los del equipo. Lo que se vende aquí todavía no pasa a Kepler.
+ *  4. Ligas: los folios son los del traspaso de Kepler y los del equipo. Lo que se vende aquí todavía no pasa a Kepler.
  *  5. Le toca: sí, a quien supervisa los arqueos. Quien vende no la ve: su corte es a ciegas.
  */
 @Component({
@@ -94,7 +94,8 @@ interface Fila extends DiaDeRuta { clave: string; vendido: number; pendientes: n
                 <td role="cell" data-label="Por revisar">
                   @if (f.por_revisar.length) { <ul class="ci-rev">@for (x of f.por_revisar; track $index) { <li>{{ x }}</li> }</ul> } @else { <span class="ci-sub">Nada señalado</span> }
                 </td>
-                <td role="cell" data-label="Carga">@for (c of f.cargas; track $index) { <div>Embarque {{ c.folio }}<span class="ci-sub">{{ c.renglones }} {{ c.renglones === 1 ? 'producto' : 'productos' }}</span></div> } @empty { <span class="ci-sub">Sin recibir</span> }</td>
+                <td role="cell" data-label="Carga">@if (f.carga_previa; as c) { <div>Traspaso {{ c.folio }}<span class="ci-sub">Contado antes de salir, el {{ cuando(c.at) }}</span></div> }
+                  @for (c of f.cargas; track $index) { <div>Traspaso {{ c.folio }}<span class="ci-sub">{{ c.renglones }} {{ c.renglones === 1 ? 'producto' : 'productos' }}</span></div> } @empty { @if (!f.carga_previa) { <span class="ci-sub">Sin recibir</span> } }</td>
                 <td role="cell" data-label="Venta con impuestos" class="comm-num dt-num"><div>{{ pesos(f.vendido) }}<span class="ci-sub">{{ f.tickets }} {{ f.tickets === 1 ? 'ticket' : 'tickets' }}@if (f.devueltos) {, {{ f.devueltos }} {{ f.devueltos === 1 ? 'devuelto' : 'devueltos' }} }</span></div></td>
                 <td role="cell" data-label="Regresó">@for (r of f.regresos; track $index) { <div>{{ r.renglones }} {{ r.renglones === 1 ? 'producto' : 'productos' }}@if (r.danado) { <span class="ci-sub">{{ r.danado }} por daño o caducidad</span> }</div> } @empty { <span class="ci-sub">Nada anotado</span> }</td>
                 <td role="cell" data-label="Corte">{{ corte(f.cortes) }}</td>
@@ -204,5 +205,7 @@ export class ComercialRutaDirectaCierresComponent {
     });
   }
 
+  /** «lun 28, 17:40». */
+  cuando(iso: string): string { return new Date(iso).toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', weekday: 'short', day: 'numeric' }) + ', ' + this.hora(iso); }
   hora(iso: string): string { return new Date(iso).toLocaleTimeString('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hour12: false }); }
 }

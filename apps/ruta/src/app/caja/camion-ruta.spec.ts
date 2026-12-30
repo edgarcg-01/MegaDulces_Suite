@@ -60,7 +60,7 @@ describe('[RD.CAJA.6] la carga', () => {
   it('contar otra vez borra lo contado, para no copiarlo', () => { contarTodo(); c.recontar(0); expect(c.carga()?.contados).toEqual({ 1: 20 }); expect(c.actual()?.sku).toBe('A1'); expect(v.vista()).toBe('carga'); });
   it('el lector lleva al producto y nunca entra como cantidad', async () => {
     c.empezarCarga(c.embarques()[0]); await c.leer(CHICLE); expect(c.actual()?.sku).toBe('B2'); expect(c.contados()).toBe(0);
-    await c.leer('7501000000042'); expect(v.aviso()?.texto).toContain('no viene en el embarque'); expect(v.lineas()).toHaveLength(0);
+    await c.leer('7501000000042'); expect(v.aviso()?.texto).toContain('no viene en el traspaso'); expect(v.lineas()).toHaveLength(0);
   });
 });
 

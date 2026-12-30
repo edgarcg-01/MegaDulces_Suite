@@ -15,6 +15,11 @@
 4. **`RD 501`–`RD 505` sólo reciben de Canindo**; lo que aparece desde el CEDIS son traspasos de
    cuando Canindo todavía no tenía Kepler.
 
+> ⚠️ **Medido el 2026-12-29 (`[RD.CAJA.12]`): no todo `U-D-41` a una ruta es carga.** Canindo usa el mismo documento para
+> cuadrar el inventario de la ruta; sólo se distingue por la nota del encabezado (`kdm1.c24`–`c26`, «SOBRANTE DE INVENTARIO…»).
+> En diciembre fueron 12 de 137. La caja de ruta los separa con `esAjusteDeInventario` (`libs/contracts/src/pos/ruta-directa.ts`);
+> el cuadre de esta fase los sigue sumando como carga, y no se ha revisado si debe.
+
 ---
 
 ## 1. El número que se pidió, ya medido

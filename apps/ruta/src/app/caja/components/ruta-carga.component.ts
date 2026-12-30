@@ -4,7 +4,7 @@ import { CamionRutaService } from '../camion-ruta.service';
 import { VentaRutaService } from '../venta-ruta.service';
 import { TecladoNumComponent } from './teclado-num.component';
 
-/** Contar lo que sube, un producto a la vez y sin ver cuánto dice el embarque. */
+/** Contar lo que sube, un producto a la vez y sin ver cuánto dice el traspaso. */
 @Component({
   selector: 'app-ruta-carga',
   standalone: true,
@@ -30,7 +30,7 @@ export class RutaCargaComponent {
   readonly texto = signal('');
   private readonly i = computed(() => this.c.carga()?.i);
   constructor() { effect(() => { this.i(); untracked(() => this.texto.set('')); }); }
-  /** «Paquete», «Pieza» o la presentación tal cual viene en el embarque («500»). */
+  /** «Paquete», «Pieza» o la presentación tal cual viene en el traspaso («500»). */
   unidad(u: string): string { const n = nombreUnidad(u, 2); return n === u ? 'de ' + u : n; }
   guardar(t: string): void {
     this.v.aviso.set(null);

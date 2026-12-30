@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { WAREHOUSE_DISPLAY_ORDER } from '@megadulces/contracts';
+import { queHacer } from '../respaldo-ruta.service';
 import { VentaRutaService } from '../venta-ruta.service';
 
 /** Registrar el equipo, una sola vez, al entregarlo: de qué sucursal sale y qué ruta es. Lo hace quien tiene ese permiso. */
@@ -46,6 +47,6 @@ export class RutaEquipoComponent {
     try {
       const rs = await this.v.respaldo.rutas(this.elegida());
       if (rs.length) this.rutas.set(rs); else this.v.avisar('Esa sucursal no tiene camionetas de Ruta Directa.');
-    } catch { this.v.avisar('No se pudieron leer las rutas. Revisa la señal e intenta otra vez.'); } finally { this.leyendo.set(false); }
+    } catch (e) { this.v.avisar('No se pudieron leer las rutas. ' + queHacer(e)); } finally { this.leyendo.set(false); }
   }
 }

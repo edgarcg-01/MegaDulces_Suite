@@ -20,7 +20,7 @@ import { RutaMotivosComponent } from './ruta-motivos.component';
       <p class="cr-mini">Queda anotado con tu usuario y el motivo.</p>
     </div>
     <div class="cr-pie">
-      <button type="button" class="cr-cta" [disabled]="!motivo() || v.guardando()" (click)="v.quitar(motivo())">{{ ticket() ? 'Cancelar el ticket' : 'Quitar producto' }}</button>
+      <button type="button" class="cr-cta cr-peligro" [disabled]="!motivo() || v.guardando()" (click)="v.quitar(motivo())">{{ ticket() ? 'Cancelar el ticket' : 'Quitar producto' }}</button>
       <button type="button" class="cr-sec cr-ancho" [disabled]="v.guardando()" (click)="v.ir('vender')">{{ ticket() ? 'Seguir con la venta' : 'No quitar' }}</button>
     </div>`,
 })

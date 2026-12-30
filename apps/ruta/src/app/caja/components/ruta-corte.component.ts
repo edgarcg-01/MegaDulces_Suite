@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { totalDenominaciones } from '@megadulces/contracts';
 import { pesos } from '@megadulces/ui-web/caja';
 import { cantidadTexto, diaDe, horaDe } from '../caja-ruta.logica';
+import { CamionRutaService } from '../camion-ruta.service';
 import { VentaRutaService } from '../venta-ruta.service';
 import { RutaConteoComponent } from './ruta-conteo.component';
 
@@ -46,7 +47,8 @@ import { RutaConteoComponent } from './ruta-conteo.component';
           <p class="cr-practica">Práctica: este corte no entra a Caja General.</p>
         </div>
         <div class="cr-pie">
-          <a class="cr-cta" routerLink="/cuenta">Ir a tu cuenta</a>
+          @if (v.numeroDeRuta()) { <button type="button" class="cr-cta" (click)="camion.abrir()">Ir al camión</button> }
+          @else { <a class="cr-cta" routerLink="/cuenta">Ir a tu cuenta</a> }
           <button type="button" class="cr-sec cr-ancho" (click)="v.ir('empezar')">Empezar otro día</button>
         </div>
       }
@@ -54,6 +56,7 @@ import { RutaConteoComponent } from './ruta-conteo.component';
 })
 export class RutaCorteComponent {
   protected readonly v = inject(VentaRutaService);
+  protected readonly camion = inject(CamionRutaService);
   readonly contado = computed(() => totalDenominaciones(this.v.conteo()).total);
   readonly ventas = computed(() => {
     const n = this.v.guardadas(), d = this.v.devueltos().length;
