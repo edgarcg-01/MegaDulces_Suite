@@ -32,6 +32,9 @@ import { cajaDeSalidaTexto, ESTADOS_DIA_AUTORIZADO } from '@megadulces/contracts
 import { cierreCompleto, esPagoConDinero, type CierreKeplerPago } from '@megadulces/contracts';
 import { SQL_CIERRE_KEPLER, armarCierres, idsParaCierre, type FilaCierreKepler, type ItemParaCierre, type PagoParaCierre } from './cierre-kepler.sql';
 import { sqlEjecutadoSinKepler, type LlaveFacturaSql } from './pago-ya-en-kepler.sql';
+// `[PGP.266]` Lo que Caja General ya pagó en efectivo y Kepler todavía debe no se vuelve a pagar.
+import { sqlPagadoEnCajaSinKepler } from './pagado-en-caja.sql';
+import { motivoPagadaEnCaja, type PagadaEnCajaRow } from '@megadulces/contracts';
 import { SALDADA_EN_KEPLER, conLlaveDeKepler, sqlDebeKeplerDeCapturada, sqlDisponibleDeCapturada, type LlaveDeCapturada } from './capturada-kepler.sql';
 import {
   DIAS_ANTES, EVENTO_AUNQUE_SALIO, EVENTO_SALIDA_AMBIGUA, MIN_MOTIVO_AUNQUE_SALIO, SQL_SALIDA_QUE_LO_PAGO, avisoSalidaAmbigua, motivoAunqueSalioValido, motivoParaNoCambiar,
@@ -104,6 +107,8 @@ const KEPLER_PAYABLE_ID = sqlKeplerPayableId('v');
 const LLAVE_V: LlaveFacturaSql = { suc: 'v.sucursal', prov: 'v.proveedor', tipo: 'v.doc_tipo', sub: 'v.doc_sub', folio: 'v.folio' };
 /** `[PGP.206]` La misma factura cuando llega por parámetros (`loadObligationRow`, alias `f`). */
 const LLAVE_F: LlaveFacturaSql = { suc: 'f.suc', prov: 'f.prov', tipo: 'f.tipo', sub: 'f.sub', folio: 'f.folio' };
+/** `[PGP.266]` La factura de una obligación capturada (alias `o`, con su proveedor en `s`); sin llave no casa con nada. */
+const LLAVE_O: LlaveFacturaSql = { suc: 'btrim(o.kepler_sucursal)', prov: 's.code', tipo: 'o.kepler_doc_tipo', sub: 'o.kepler_doc_sub', folio: 'btrim(o.kepler_folio)' };
 
 /**
  * `[TP.17.1b]` **Un crédito bancario no es mercancía** (ADR-094 §7).
@@ -637,6 +642,88 @@ export class PaymentCalendarService {
     return { ...row, reserved_amount: Number(agg?.reserved ?? 0), paid_amount: Number(ej?.sin_kepler ?? 0) };
   }
 
+  /**
+   * `[PGP.266]` **Caja General ya pagó esta factura en efectivo: no se paga otra vez** (D1, frena).
+   *
+   * Por renglón: lo CUBIERTO (neto + descuento) tiene que caber en lo que Kepler debe menos lo que ya salió de la caja y
+   * Kepler no tiene. Se revisa al programar, al preparar y al autorizar, porque el egreso puede capturarse en medio.
+   * ⛔ NO al marcar pagado: ahí el dinero ya salió, y en un pago en efectivo del propio Calendario ese egreso ES el pago.
+   */
+  private async assertNoPagadaEnCaja(
+    trx: Knex.Transaction, tenantId: string, renglones: readonly { obligation_source: string; obligation_id: string; cubierto: number; reservado?: number }[],
+  ): Promise<void> {
+    const cajas = await this.pagadoEnCaja(trx, tenantId, renglones);
+    if (!cajas.size) return;
+    // La misma factura puede venir en varios pagos del día: cuenta la suma.
+    const porFactura = new Map<string, { cubierto: number; reservado: number }>();
+    for (const r of renglones) {
+      const x = porFactura.get(r.obligation_id) ?? { cubierto: 0, reservado: r.reservado ?? 0 };
+      porFactura.set(r.obligation_id, { ...x, cubierto: round2(x.cubierto + r.cubierto) });
+    }
+    for (const [id, caja] of cajas) {
+      const { cubierto, reservado } = porFactura.get(id) ?? { cubierto: 0, reservado: 0 };
+      const falta = round2(Math.max(0, caja.pendiente - caja.pagado));
+      if (cubierto > falta + 0.005) throw new ConflictException(motivoPagadaEnCaja({ ...caja, falta }));
+      if (cubierto + reservado > falta + 0.005) {
+        throw new BadRequestException(`Excede lo que falta de la factura: Caja General ya pagó ${PESOS_MX.format(caja.pagado)} en efectivo (${caja.caja_folio}) y otros pagos tienen reservados ${PESOS_MX.format(reservado)}.`);
+      }
+    }
+  }
+
+  /** `[PGP.266]` Lo mismo, con los renglones de pagos que ya existen. */
+  private async assertPagosNoPagadosEnCaja(trx: Knex.Transaction, tenantId: string, allocationIds: readonly string[]): Promise<void> {
+    if (!allocationIds.length) return;
+    const items = (await trx('finance.payment_allocation_items').whereIn('allocation_id', [...allocationIds])
+      .select('obligation_source', 'obligation_id', 'applied_amount', 'discount_amount')) as { obligation_source: string; obligation_id: string; applied_amount: string; discount_amount: string | null }[];
+    await this.assertNoPagadaEnCaja(trx, tenantId, items.map((i) => ({
+      obligation_source: i.obligation_source, obligation_id: i.obligation_id, cubierto: round2(Number(i.applied_amount) + Number(i.discount_amount ?? 0)),
+    })));
+  }
+
+  /** `[PGP.266]` Los egresos de caja que Kepler no tiene, por obligación, con lo que Kepler debe de cada una. Sólo las que tienen uno. */
+  private async pagadoEnCaja(
+    trx: Knex.Transaction, tenantId: string, obligaciones: readonly { obligation_source: string; obligation_id: string }[],
+  ): Promise<Map<string, { caja_folio: string; caja_fecha: string; pagado: number; pendiente: number }>> {
+    const de = (source: ObligationSource) => [...new Set(obligaciones.filter((o) => o.obligation_source === source).map((o) => o.obligation_id))];
+    const consultas: [string[], string][] = [
+      [de('kepler_payable'), `SELECT ${KEPLER_PAYABLE_ID} AS id, cj.caja_folio, cj.caja_fecha, cj.sin_kepler, v.pendiente
+           FROM analytics.v_supplier_payables v
+           JOIN LATERAL (${sqlPagadoEnCajaSinKepler(LLAVE_V, 'v.tenant_id')}) cj ON true
+          WHERE v.tenant_id = ? AND ${KEPLER_PAYABLE_ID} = ANY(?::uuid[])`],
+      [de('supplier_payable'), `SELECT o.id, cj.caja_folio, cj.caja_fecha, cj.sin_kepler, coalesce(kd.debe, o.original_amount - o.paid_amount) AS pendiente
+           FROM commercial.supplier_payment_obligations o
+           JOIN catalog.suppliers s ON s.id = o.supplier_id
+           LEFT JOIN LATERAL (${sqlDebeKeplerDeCapturada('o')}) kd ON true
+           JOIN LATERAL (${sqlPagadoEnCajaSinKepler(LLAVE_O, 'o.tenant_id')}) cj ON true
+          WHERE o.tenant_id = ? AND o.id = ANY(?::uuid[])`],
+    ];
+    const out = new Map<string, { caja_folio: string; caja_fecha: string; pagado: number; pendiente: number }>();
+    for (const [ids, sql] of consultas) {
+      if (!ids.length) continue;
+      for (const r of (await trx.raw(sql, [tenantId, ids])).rows as { id: string; caja_folio: string; caja_fecha: string; sin_kepler: string; pendiente: string }[]) {
+        out.set(r.id, { caja_folio: r.caja_folio, caja_fecha: r.caja_fecha, pagado: round2(Number(r.sin_kepler)), pendiente: round2(Number(r.pendiente)) });
+      }
+    }
+    return out;
+  }
+
+  /** `[PGP.266]` Las facturas que Caja General ya pagó y Kepler todavía debe: el Calendario no las ofrece y dice por qué. */
+  async listPagadasEnCaja(): Promise<PagadaEnCajaRow[]> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      const { rows } = await trx.raw(
+        `SELECT 'oblig:' || v.sucursal || '|' || v.doc_tipo || '|' || v.doc_sub || '|' || btrim(v.folio) AS entity_ref,
+                coalesce(s.name, v.proveedor_nombre, v.proveedor) AS proveedor, v.sucursal, btrim(v.folio) AS folio,
+                cj.caja_folio, cj.caja_fecha, cj.sin_kepler::float8 AS pagado, v.pendiente::float8 AS pendiente
+           FROM analytics.v_supplier_payables v
+           LEFT JOIN catalog.suppliers s ON s.code = v.proveedor
+           JOIN LATERAL (${sqlPagadoEnCajaSinKepler(LLAVE_V, 'v.tenant_id')}) cj ON true
+          WHERE v.tenant_id = ? AND v.proveedor NOT LIKE 'TI%'
+          ORDER BY cj.caja_fecha, cj.caja_folio`, [tenantId]);
+      return rows as PagadaEnCajaRow[];
+    });
+  }
+
   private async getOrCreateLot(trx: Knex.Transaction, tenantId: string, date: string) {
     let lot = await trx('finance.payment_calendar_lots').where({ tenant_id: tenantId, lot_date: date }).first();
     if (!lot) [lot] = await trx('finance.payment_calendar_lots').insert({ tenant_id: tenantId, lot_date: date }).returning('*');
@@ -1096,13 +1183,15 @@ export class PaymentCalendarService {
         // `[PGP.197]` Lo que Kepler todavía debe de su factura: la que Tesorería ya pagó por fuera no se vuelve a
         // ofrecer (CD031, 13-nov: pagada dos veces). Sólo las obligaciones que traen su llave; 85 ms las 38.
         .joinRaw(`LEFT JOIN LATERAL (${sqlDebeKeplerDeCapturada('o')}) kd ON o.status IN ('pending', 'partial')`)
+        // `[PGP.266]` Lo que Caja General ya pagó en efectivo y Kepler no tiene.
+        .joinRaw(`LEFT JOIN LATERAL (${sqlPagadoEnCajaSinKepler(LLAVE_O, 'o.tenant_id')}) cj ON o.status IN ('pending', 'partial')`)
         .select(
           trx.raw(`'supplier_payable'::text AS obligation_source`), 'o.id AS obligation_id',
           's.name AS beneficiary', trx.raw(`coalesce(o.concept, o.invoice_folio, 'Mercancía')::text AS concept`),
           trx.raw(`'proveedor_mercancia'::text AS classification`), trx.raw(`'mercancia'::text AS subtype`),
           's.code AS area_code', 'o.original_due_date', 'o.negotiated_date', 'o.original_amount',
           'o.reserved_amount', 'o.paid_amount',
-          trx.raw(`${sqlDisponibleDeCapturada('o', 'kd')} AS available_amount`),
+          trx.raw(`${sqlDisponibleDeCapturada('o', 'kd', 'coalesce(cj.sin_kepler, 0)')} AS available_amount`),
           's.is_critical', 's.critical_reason', 'o.authorized_by', 'o.authorized_at', 'o.status', 'o.notes', 'o.created_at', trx.raw("nullif(btrim(o.kepler_sucursal), '') AS branch_code"), 'o.supplier_id AS payee_id',
           trx.raw('NULL::date AS pronto_fecha_limite'), trx.raw('NULL::numeric AS pronto_tasa'), trx.raw('NULL::numeric AS pronto_beneficio'), trx.raw("'sin_medir'::text AS pronto_estado"),
           // [TP.20.5] La obligacion CAPTURADA por Entregas tambien tiene ficha, pero solo si
@@ -1162,6 +1251,8 @@ export class PaymentCalendarService {
         // que Kepler aplicó, y restarlo otra vez escondía el resto de la factura (INDULMI 0000095, $2,805.35).
         // Sólo se mide donde hubo un pago ejecutado (`r.paid > 0`): unas 20 de ~2,900 filas.
         .joinRaw(`LEFT JOIN LATERAL (${sqlEjecutadoSinKepler(LLAVE_V, 'r.paid > 0 AND i.obligation_id = r.obligation_id')}) t ON true`)
+        // `[PGP.266]` Lo que Caja General ya pagó en efectivo y Kepler no tiene: la factura no se ofrece otra vez.
+        .joinRaw(`LEFT JOIN LATERAL (${sqlPagadoEnCajaSinKepler(LLAVE_V, 'v.tenant_id')}) cj ON true`)
         .where('v.tenant_id', tenantId)
         .whereRaw(`v.proveedor NOT LIKE 'TI%'`)
         .whereNotExists(function () {
@@ -1190,7 +1281,7 @@ export class PaymentCalendarService {
           // disponible desaparecería justo en las ~2,890 facturas que nadie programó todavía.
           // `[PGP.206]` `paid_amount` de la deuda de Kepler = lo ejecutado que Kepler todavía no tiene (`t`).
           trx.raw('coalesce(r.reserved, 0) AS reserved_amount'), trx.raw('coalesce(t.sin_kepler, 0) AS paid_amount'),
-          trx.raw('(v.pendiente - coalesce(r.reserved, 0) - coalesce(t.sin_kepler, 0)) AS available_amount'),
+          trx.raw('(v.pendiente - coalesce(r.reserved, 0) - coalesce(t.sin_kepler, 0) - coalesce(cj.sin_kepler, 0)) AS available_amount'),
           trx.raw('coalesce(s.is_critical, false) AS is_critical'), trx.raw('s.critical_reason'),
           // ⛔ `authorized_by` NULL y es correcto: a esta factura nadie la aceptó en una bandeja.
           // La autorización es LIBERAR EL DÍA, no un acto por documento (ADR-094 §2).
@@ -3100,6 +3191,8 @@ export class PaymentCalendarService {
         if (!row) throw new NotFoundException(`Obligación ${it.obligation_id} no encontrada`);
         // `[PGP.257]` La copia de Oficinas de una factura liberada a mano no se agenda.
         await this.assertNoBloqueadaPorLiberacion(trx, tenantId, it.obligation_source, it.obligation_id);
+        // `[PGP.266]` Lo que ya salió de Caja General en efectivo no se programa otra vez.
+        await this.assertNoPagadaEnCaja(trx, tenantId, [{ ...it, cubierto: it.covered, reservado: Number(row.reserved_amount) }]);
         if (row.status === 'cancelled') throw new BadRequestException('La obligación está cancelada');
         // `[PGP.126]` `nature` sólo existe en `supplier_payable` (el anticipo pedido en la Suite).
         assertDescuentoPermitido(it.obligation_source, classificationOf(it.obligation_source, row), it.discount_amount, row.nature);
@@ -3160,6 +3253,8 @@ export class PaymentCalendarService {
       if (!row) throw new NotFoundException('Obligación no encontrada');
       // `[PGP.257]` La copia de Oficinas de una factura liberada a mano no se agenda.
       await this.assertNoBloqueadaPorLiberacion(trx, tenantId, item.obligation_source, item.obligation_id);
+      // `[PGP.266]` Lo que ya salió de Caja General en efectivo no se programa otra vez.
+      await this.assertNoPagadaEnCaja(trx, tenantId, [{ ...item, cubierto: norm.covered, reservado: Number(row.reserved_amount) }]);
       // `[TP.17.1b]` Va DESPUÉS de cargar la fila, y no antes como hasta ahora: la clasificación
       // del origen derivado vive en la fila (un crédito bancario no es una factura de mercancía),
       // así que no se puede decidir con sólo mirar el `obligation_source`.
@@ -3418,6 +3513,8 @@ export class PaymentCalendarService {
     if (!allocation) throw new NotFoundException('Pago no encontrado');
     if (allocation.status !== 'pending') throw new BadRequestException('Solo se prepara un pago pendiente');
     assertSinAutorizar(allocation);
+    // `[PGP.266]` Se programó antes y Caja General ya la pagó en efectivo: no se prepara.
+    await this.assertPagosNoPagadosEnCaja(trx, tenantId, [allocationId]);
 
     // `[TP.16]` La cuenta DESTINO sólo existe para transferencia / cargo automático. En efectivo o
     // cheque se descarta: si no, la favorita del proveedor (o un texto de una preparación anterior)
@@ -4133,6 +4230,8 @@ export class PaymentCalendarService {
         throw new BadRequestException(`No cabe en el tope del ${lot.dia}: ya hay ${PESOS_MX.format(Number(comprometido))} autorizados o pagados de ${PESOS_MX.format(tope)} y este pago es de ${PESOS_MX.format(monto)} (faltan ${PESOS_MX.format(Number(comprometido) + monto - tope)}).`);
       }
       await this.assertFacturasVigentes(trx, tenantId, allocationId);
+      // `[PGP.266]` Ni lo que Caja General ya pagó en efectivo mientras esperaba la firma.
+      await this.assertPagosNoPagadosEnCaja(trx, tenantId, [allocationId]);
       // `[PGP.225]` La norma fiscal, otra vez: entre programar y autorizar pudo cambiar el mes, o el SAT cancelarla.
       const itemsDelPago = (await trx('finance.payment_allocation_items').where({ allocation_id: allocationId })
         .select('obligation_source', 'obligation_id')) as { obligation_source: string; obligation_id: string }[];
@@ -4521,6 +4620,8 @@ export class PaymentCalendarService {
         const tope = await this.avisoDeTopeDelPago(trx, a);
         if (tope) throw new BadRequestException(`Un pago del día pasa del tope de su banco: ${tope}`);
       }
+      // `[PGP.266]` Ni un día con una factura que Caja General ya pagó en efectivo.
+      await this.assertPagosNoPagadosEnCaja(trx, tenantId, (pending as AllocationRowLite[]).map((a) => a.id));
       const [{ consumo }] = await trx('finance.payment_allocations').where({ lot_id: lot.id }).whereIn('status', ['pending', 'executed'])
         .select(trx.raw('coalesce(sum(amount_assigned),0) AS consumo'));
       if (Number(consumo) > Number(capacity.authorized_amount) + 0.005) {

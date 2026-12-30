@@ -10,6 +10,12 @@
 
 ## [Unreleased]
 
+### Fixed — Calendario de pagos: lo que Caja General ya pagó en efectivo no se paga otra vez (PGP.266 · 2026-12-29)
+- Si Caja General ya pagó una factura en efectivo y Kepler todavía la debe, el Calendario ya no la ofrece ni deja programarla, prepararla, autorizarla o liberar su día. El aviso dice el folio y el día del egreso.
+- Si Caja pagó sólo una parte, se puede programar nada más lo que falta.
+- Esas facturas salen aparte, en «ya pagadas en caja», y se encuentran con la búsqueda. Se liberan si Caja General cancela el egreso o cuando el pago ya está en Kepler con la cuenta de Caja General.
+- Sin migración.
+
 ### Fixed — Inventario › Ajuste a Kepler: lo que el recuento no visitó no se borra (ICR.8E.45 · 2026-12-29)
 - Si Prevención recuenta un producto en unos lugares y no pasa por otro donde el inventario lo había contado (la bodega o un anaquel), la corrección ahora suma ese lugar con lo que se contó ahí. Antes esa mercancía desaparecía de Kepler.
 - Si lo recontado ya alcanza por sí solo todo lo que se había contado, no se suma nada: la mercancía sólo cambió de lugar.

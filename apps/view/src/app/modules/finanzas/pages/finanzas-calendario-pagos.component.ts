@@ -34,6 +34,8 @@ import { anteriorAlCorte, bloqueadaPorCorte, type CorteSueltaRow } from '@megadu
 import {
   diaYMes, leerLlaveDeObligacion, type CorteLiberacionRow,
 } from '@megadulces/contracts';
+// `[PGP.266]` La factura que Caja General ya pagó en efectivo y Kepler todavía debe: no se programa otra vez.
+import { pagadaCompletaEnCaja, textoPagadaEnCaja, type PagadaEnCajaRow } from '@megadulces/contracts';
 import { environment } from '../../../../environments/environment';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
@@ -659,8 +661,10 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                                 }
                               }
                             </span>
-                            @if (f.pronto || f.credito || f.anticipo || f.adelanto || f.suelta) {
+                            @if (f.pronto || f.credito || f.anticipo || f.adelanto || f.suelta || f.enCaja) {
                               <span class="pg-sub pg-sub-2">
+                                <!-- [PGP.266] Caja General pagó una parte: el importe de la derecha ya es sólo lo que falta. -->
+                                @if (f.enCaja; as c) { <span class="pg-pronto-no"><i class="pi pi-wallet" aria-hidden="true"></i>{{ c }}</span> }
                                 <!-- [PGP.113] Por qué se puede programar aunque sea de antes del corte. -->
                                 @if (f.suelta; as s) { <span class="pg-pronto-no"><i class="pi pi-lock-open" aria-hidden="true"></i>{{ s }}</span> }
                                 <!-- [PGP.257] El motivo de quien la desbloqueó, a un clic y completo (con 500 letras el renglón medía media pantalla). -->
@@ -729,6 +733,35 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                                 <span class="pi pi-lock" role="img" aria-label="Bloqueada: no se puede programar"></span>
                               }
                             </span>
+                          </div>
+                        }
+                      </div>
+                    }
+                  }
+                  <!-- [PGP.266] Lo que Caja General ya pagó en efectivo: no se programa, y aquí se dice con qué folio salió. -->
+                  @if (pagadasEnCajaError()) {
+                    <p class="pg-drawer-n">No se pudo leer lo que Caja General ya pagó en efectivo. Esas facturas no salen en la lista ni se pueden programar.</p>
+                  }
+                  @if (pagadasEnCajaVisibles().length) {
+                    <button type="button" class="pg-rev-h" [attr.aria-expanded]="pagadasEnCajaAbiertas()" (click)="verPagadasEnCaja.set(!pagadasEnCajaAbiertas())">
+                      <span class="pi pi-lock" aria-hidden="true"></span>
+                      <span class="pg-rev-t"><b>{{ facturas(pagadasEnCajaVisibles().length) }} {{ pagadasEnCajaVisibles().length === 1 ? 'ya pagada' : 'ya pagadas' }} en caja · <span class="comm-num">{{ money(pagadasEnCajaTotal()) }}</span></b>
+                        <span>Caja General las pagó en efectivo y falta su pago en Kepler: no se vuelven a pagar. Si el egreso fue un error, Caja General lo cancela y la factura se libera.</span></span>
+                      <span class="pi pg-chev" [class.pi-angle-down]="pagadasEnCajaAbiertas()" [class.pi-angle-right]="!pagadasEnCajaAbiertas()" aria-hidden="true"></span>
+                    </button>
+                    @if (pagadasEnCajaAbiertas()) {
+                      <div class="pg-rev-list">
+                        @for (p of pagadasEnCajaVisibles(); track p.entity_ref) {
+                          <div class="pg-dr-row is-locked">
+                            <span class="pg-dr-main">
+                              <span class="cal-benef">{{ p.proveedor }}</span>
+                              <span class="pg-sub"><span class="cal-suc">{{ branchLabel(p.sucursal) }}</span>
+                                <button type="button" class="cal-reflink" (click)="inspect.set(p.entity_ref)" [attr.aria-label]="'Ver la ficha completa de ' + p.proveedor + ' ' + p.folio">{{ p.folio }}</button></span>
+                              <span class="pg-sub pg-copia-bloq">{{ textoEnCaja(p) }}</span>
+                            </span>
+                            <span class="pg-dr-due"></span>
+                            <span class="pg-dr-amt comm-num">{{ money(p.pagado) }}</span>
+                            <span class="pg-dr-acts"><span class="pi pi-lock" role="img" aria-label="Ya pagada: no se programa"></span></span>
                           </div>
                         }
                       </div>
@@ -3467,6 +3500,29 @@ export class FinanzasCalendarioPagosComponent implements OnInit, DoCheck {
   readonly copiasNoAgendablesTotal = computed(() => this.copiasNoAgendables().reduce((t, o) => t + Number(o.available_amount ?? 0), 0));
   readonly verCopias = signal(false);
   /**
+   * `[PGP.266]` Las facturas con un egreso de Caja General que Kepler no tiene. El servidor ya las resta de lo disponible y no
+   * las deja programar; esto sólo dice por qué faltan en la lista. `null` = todavía no se lee.
+   */
+  readonly pagadasEnCaja = signal<readonly PagadaEnCajaRow[] | null>(null);
+  readonly pagadasEnCajaError = signal(false);
+  /** Lo que la persona decidió ver; `null` = no lo ha tocado (una búsqueda que casa abre el bloque sola). */
+  readonly verPagadasEnCaja = signal<boolean | null>(null);
+  /** Las pagadas ENTERAS (de las pagadas en parte se puede programar el resto y van en la lista), según la búsqueda. */
+  readonly pagadasEnCajaVisibles = computed(() => {
+    const q = this.busqueda().trim();
+    const completas = (this.pagadasEnCaja() ?? []).filter((p) => pagadaCompletaEnCaja(p));
+    return q ? filtrarPorBusqueda(completas, q, (p) => [p.proveedor, p.folio, p.caja_folio, String(p.pagado)]) : completas;
+  });
+  readonly pagadasEnCajaAbiertas = computed(() => { const v = this.verPagadasEnCaja(); const q = this.busqueda().trim(); return v ?? !!q; });
+  readonly pagadasEnCajaTotal = computed(() => this.pagadasEnCajaVisibles().reduce((t, p) => t + Number(p.pagado), 0));
+  private readonly enCajaPorLlave = computed(() => new Map((this.pagadasEnCaja() ?? []).map((p) => [p.entity_ref, p] as const)));
+  textoEnCaja(p: PagadaEnCajaRow): string { return textoPagadaEnCaja(p); }
+  /** El aviso de una factura que Caja General pagó sólo en parte. */
+  private avisoEnCaja(o: { entity_ref?: string | null }): string | null {
+    const p = this.enCajaPorLlave().get((o.entity_ref ?? '').trim());
+    return p ? `Caja General ya pagó ${this.money(p.pagado)} en efectivo (${p.caja_folio}): aquí sólo sale lo que falta` : null;
+  }
+  /**
    * `[PGP.129]` Lo que se puede agregar a mano. ⛔ Sin los anticipos pedidos: se agregan desde su franja (o
    * «Programar») como pago PROPIO; por aquí se sumaban al pago de facturas del mismo proveedor y sucursal.
    */
@@ -3509,6 +3565,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit, DoCheck {
         // [PGP.113] Si llegó hasta acá siendo de antes del corte, es porque se soltó: se dice por qué.
         // `[PGP.257]` La liberada a mano dice quién y por qué: «Oficinas no la registró» sería falso.
         suelta: anteriorAlCorte(o) ? this.porQueSeSolto(o) : null,
+        enCaja: this.avisoEnCaja(o),
         motivoDesbloqueo: this.liberadas().get((o.entity_ref ?? '').trim())?.motivo ?? null,
         sucursal: this.branchLabel(o.branch_code),
         vence: this.venceTxt(o),
@@ -3853,6 +3910,12 @@ export class FinanzasCalendarioPagosComponent implements OnInit, DoCheck {
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: (rows) => { this.corteLiberaciones.set(rows ?? []); this.corteLiberacionesError.set(false); },
         error: () => { this.corteLiberaciones.set(null); this.corteLiberacionesError.set(true); },
+      });
+    // `[PGP.266]` Lo que Caja General ya pagó en efectivo. Si falla no suelta nada: el freno es del servidor.
+    this.http.get<PagadaEnCajaRow[]>(`${this.base}/pagadas-en-caja`)
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (rows) => { this.pagadasEnCaja.set(rows ?? []); this.pagadasEnCajaError.set(false); },
+        error: () => { this.pagadasEnCaja.set(null); this.pagadasEnCajaError.set(true); },
       });
   }
 

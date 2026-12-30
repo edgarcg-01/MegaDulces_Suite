@@ -48,7 +48,7 @@ export interface LlaveFacturaSql { suc: string; prov: string; tipo: string; sub:
 const folioSql = (e: string) => `ltrim(btrim(${e}), '0')`;
 
 /** Las aplicaciones VIVAS con dinero a la factura `f`, con alias `x` (aplicación) y `p` (el documento que paga). */
-function aplicacionesConDinero(f: LlaveFacturaSql): string {
+export function aplicacionesConDinero(f: LlaveFacturaSql): string {
   return `kepler_ods.kdxf x
       LEFT JOIN kepler_ods.kdxe p
         ON p.sucursal = x.sucursal AND p.c1 = x.c1 AND p.c2 = x.c2 AND p.c3 = 'D' AND p.c4 = x.c4 AND p.c5 = x.c5 AND p.c6 = x.c6
