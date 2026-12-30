@@ -636,6 +636,12 @@ export class LogisticaPagosViajesComponent {
   readonly avisoPeek = signal<string | null>(null);
   readonly errorPeek = signal<string | null>(null);
   readonly chofer = signal<string | null>(null);
+  /**
+   * `[EMB.SIN-TRIPULACION]` El chofer de la guía que la pantalla mostró al abrir la operación (o el que quedó
+   * al guardar). Viaja como condición al guardar: si otra persona ya lo cambió, la API responde 409 y no se le
+   * regresa la guía al chofer que se veía. Releer el reporte NO lo mueve: lo mueve guardar o el aviso del 409.
+   */
+  readonly choferVisto = signal<string | null>(null);
   readonly ayudante1 = signal<string | null>(null);
   readonly ayudante2 = signal<string | null>(null);
   /** `[CML.T1]` La tripulación con que se precargó el formulario (la del viaje anterior del chofer). */
@@ -915,6 +921,7 @@ export class LogisticaPagosViajesComponent {
     this.avisoPeek.set(null);
     this.errorPeek.set(null);
     this.chofer.set(o.driver_id);
+    this.choferVisto.set(o.driver_id);
     // [CML.T1] Sin tripulación capturada, se precarga la del viaje anterior del chofer: sólo
     // precarga, no guarda nada. Lo que ya está capturado manda.
     const s = !this.guiaCompleta(o) && !o.helper1_id && !o.helper2_id ? o.tripulacion_sugerida ?? null : null;
@@ -1036,10 +1043,13 @@ export class LogisticaPagosViajesComponent {
       if (this.guiaCompleta(o)) { this.avisoPeek.set('Otra persona ya había capturado al chofer y su horario.'); return; }
       if (!o.guide_id) throw new Error('La operación no tiene guía de entrega activa: revísala en Embarques.');
       // [EMB.SIN-TRIPULACION] El chofer lo elige Logística (la guía nace sin él y el de Kepler no se toma
-      // solo): se manda cuando no es el que la guía ya tiene, y el servidor lo cambia mientras falte el horario.
+      // solo): se manda cuando no es el que la pantalla mostró, y el servidor lo cambia mientras falte el
+      // horario. Se compara contra el que se mostró, no contra el del reporte releído: si otra persona lo
+      // cambió en medio, el servidor lo dice (409) en vez de recibir como cambio al chofer de antes.
+      const visto = this.choferVisto();
       const choferElegido = this.chofer() ?? o.driver_id;
       if (!choferElegido) throw new Error('Elige al chofer.');
-      const cambioDeChofer = choferElegido === o.driver_id ? {} : { driver_id: choferElegido };
+      const cambioDeChofer = choferElegido === visto ? {} : { driver_id: choferElegido };
       if (this.soloTripulacion()) {
         // [CML.HV] Al salir: sólo quién va. El horario, la comisión y el viático llegan al regresar.
         const tripulacion: TripulacionGuiaBody = {
@@ -1047,7 +1057,9 @@ export class LogisticaPagosViajesComponent {
           helper2_id: this.ayudante2(),
           ...cambioDeChofer,
         };
-        await firstValueFrom(this.api.saveGuideCrew(o.guide_id, tripulacion));
+        const r = await firstValueFrom(this.api.saveGuideCrew(o.guide_id, tripulacion, visto));
+        this.chofer.set(r?.driver_id ?? choferElegido);
+        this.choferVisto.set(r?.driver_id ?? choferElegido);
         await this.releer();
         this.avisoPeek.set('Listo: tripulación guardada. Al regresar se captura el horario y entonces se calculan la comisión y el viático.');
         return;
@@ -1060,7 +1072,9 @@ export class LogisticaPagosViajesComponent {
         overnight: this.durmio(),
         ...cambioDeChofer,
       };
-      const g = await firstValueFrom(this.api.completeGuide(o.guide_id, body));
+      const g = await firstValueFrom(this.api.completeGuide(o.guide_id, body, visto));
+      this.chofer.set(choferElegido);
+      this.choferVisto.set(choferElegido);
       const comision = Number(g.driver_commission ?? 0) + Number(g.helper1_commission ?? 0) + Number(g.helper2_commission ?? 0);
       const kmNoGuardados = await this.guardarKm(o);
       await this.releer();
@@ -1068,10 +1082,34 @@ export class LogisticaPagosViajesComponent {
       this.cargarDesglose(o);
       this.avisoPeek.set(`Listo: viaje cerrado. Comisión ${this.dinero(comision)} y viático ${this.dinero(Number(g.per_diem_total ?? 0))}.${kmNoGuardados}`);
     } catch (e) {
-      this.errorPeek.set(mensaje(e, 'No se pudo guardar al chofer y los ayudantes.'));
+      this.errorPeek.set(await this.avisoSiCambioElChofer(e, 'No se pudo guardar al chofer y los ayudantes.'));
     } finally {
       this.guardandoGuia.set(false);
     }
+  }
+
+  /**
+   * `[EMB.SIN-TRIPULACION]` Tras un 409 al guardar la tripulación: se relee y, si otra persona cambió al chofer,
+   * el formulario toma al que quedó y el aviso dice quién es, para revisarlo antes de volver a guardar. Si el
+   * chofer sigue siendo el mismo (otro motivo: ya se cerró, el pago ya está en un vale), el aviso del servidor.
+   */
+  private async avisoSiCambioElChofer(e: unknown, def: string): Promise<string> {
+    if ((e as { status?: number } | null)?.status !== 409) return mensaje(e, def);
+    const visto = this.choferVisto();
+    let fresca: Operacion | null;
+    try {
+      fresca = await this.releer();
+    } catch {
+      return mensaje(e, def);
+    }
+    const quedo = fresca?.driver_id ?? null;
+    if (!fresca || quedo === visto) return mensaje(e, def);
+    this.chofer.set(quedo);
+    this.choferVisto.set(quedo);
+    if (this.guiaCompleta(fresca)) return mensaje(e, def);
+    return quedo
+      ? `Otra persona cambió al chofer a ${this.nombre(quedo)}. Revísalo y vuelve a guardar.`
+      : 'Otra persona quitó al chofer de esta guía. Elígelo y vuelve a guardar.';
   }
 
   /**

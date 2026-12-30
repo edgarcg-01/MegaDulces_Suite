@@ -1129,7 +1129,7 @@ export class LogisticaShipmentDetailComponent {
     const completar = this.guiaACompletar();
     this.savingGuide.set(true);
     const peticion = completar
-      ? this.api.completeGuide(completar.id, { ...tripulacion, ...(v.driver_id && v.driver_id !== completar.driver_id ? { driver_id: v.driver_id } : {}) })
+      ? this.api.completeGuide(completar.id, { ...tripulacion, ...(v.driver_id && v.driver_id !== completar.driver_id ? { driver_id: v.driver_id } : {}) }, completar.driver_id ?? null)
       : this.api.createGuide({ shipment_id: this.shipmentId(), driver_id: v.driver_id || null, ...tripulacion });
     peticion.subscribe({
       next: () => {
@@ -1140,8 +1140,38 @@ export class LogisticaShipmentDetailComponent {
       },
       error: (err) => {
         this.savingGuide.set(false);
+        if (completar && err?.status === 409) { this.trasConflictoAlCompletar(completar, err?.error?.message || 'No se pudo'); return; }
         this.toast.add({ severity:'error', summary:'Error', detail: err?.error?.message || 'No se pudo' });
       },
+    });
+  }
+
+  /**
+   * `[EMB.SIN-TRIPULACION]` 409 al completar: se releen las guías. Si otra persona cambió al chofer y la guía
+   * sigue incompleta, el diálogo se queda abierto con el chofer que quedó y el aviso dice quién es, para
+   * revisarlo antes de volver a guardar. Si ya se completó (o ya no está), se cierra. Si no, el aviso de la API.
+   */
+  private trasConflictoAlCompletar(completar: DeliveryGuide, detalle: string) {
+    this.api.listGuides(this.shipmentId()).subscribe({
+      next: (g) => {
+        this.guides.set(g || []);
+        const fresca = (g || []).find((x) => x.id === completar.id);
+        const quedo = fresca?.driver_id ?? null;
+        if (!fresca || !this.incompleta(fresca)) this.guideDialog = false;
+        if (!fresca || !this.incompleta(fresca) || quedo === (completar.driver_id ?? null)) {
+          this.toast.add({ severity: 'error', summary: 'Error', detail: detalle });
+          return;
+        }
+        this.guiaACompletar.set(fresca);
+        this.guideForm.patchValue({ driver_id: quedo });
+        this.toast.add({
+          severity: 'warn', summary: 'Cambió el chofer',
+          detail: quedo
+            ? `Otra persona cambió al chofer a ${this.driverName(quedo) || 'alguien fuera del padrón activo'}. Revísalo y vuelve a guardar.`
+            : 'Otra persona quitó al chofer de esta guía. Elígelo y vuelve a guardar.',
+        });
+      },
+      error: () => this.toast.add({ severity: 'error', summary: 'Error', detail: detalle }),
     });
   }
 
