@@ -136,6 +136,12 @@ export function calcularCompletar(body: CompletarGuiaBody, ctx: CompletarContext
 export const TRIPULACION_YA_CON_HORARIO =
   'El horario de esta guía ya se capturó: con él se calcularon la comisión y el viático, y la tripulación ya no se cambia.';
 
+/**
+ * `[EMB.SIN-TRIPULACION]` Entre que se leyó la guía y se guardó, otra persona cambió al chofer. No se le
+ * regresa al que se leyó: se avisa y se recarga.
+ */
+export const CHOFER_CAMBIADO_POR_OTRO = 'Otra persona acaba de cambiar al chofer de esta guía. Recarga y revisa la tripulación.';
+
 /** Null = la tripulación todavía se puede guardar o corregir; si no, el porqué en llano. */
 export function bloqueoDeTripulacion(guia: { departure_time?: string | null; arrival_time?: string | null }): string | null {
   return guia.departure_time && guia.arrival_time ? TRIPULACION_YA_CON_HORARIO : null;

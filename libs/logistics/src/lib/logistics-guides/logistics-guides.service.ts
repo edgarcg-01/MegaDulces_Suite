@@ -13,8 +13,9 @@ import type {
 } from '@megadulces/contracts';
 import { erroresDeTarifa, erroresDeTarifaDeRuta, pendientesDeLaGuia, tarifasDeViatico } from '@megadulces/contracts';
 import {
-  calcularCompletar, calcularGuia, cambiosACamposCalculados, capturaCompleta, choferQueQueda, CompletarContexto, GUIA_NO_SE_EDITA,
-  bloqueoDeTripulacion, erroresLiberar, erroresMismoViaje, erroresReabrir, validarCompletar, validarGuiaManual, validarTripulacion,
+  calcularCompletar, calcularGuia, cambiosACamposCalculados, capturaCompleta, CHOFER_CAMBIADO_POR_OTRO, choferQueQueda, CompletarContexto,
+  GUIA_NO_SE_EDITA, bloqueoDeTripulacion, erroresLiberar, erroresMismoViaje, erroresReabrir, validarCompletar, validarGuiaManual,
+  validarTripulacion,
 } from './guia-calculada.logic';
 import { ErpShipmentsService } from '../logistics-erp-shipments/erp-shipments.service';
 
@@ -86,6 +87,16 @@ export function guiaConMontos<T extends Record<string, unknown>>(g: T): T {
   return out as T;
 }
 
+/**
+ * `[EMB.SIN-TRIPULACION]` El UPDATE de la tripulación sólo escribe si el chofer sigue siendo el que se
+ * leyó (`IS NOT DISTINCT FROM`). El chofer se puede cambiar mientras falte el horario: sin esta guardia,
+ * quien guarda después de leer le regresaría la guía al chofer anterior (y su comisión) sin avisar. Con
+ * READ COMMITTED, Postgres vuelve a evaluar el WHERE sobre la fila ya confirmada.
+ */
+function conElChoferLeido(q: Knex.QueryBuilder, choferLeido: string | null): Knex.QueryBuilder {
+  return choferLeido ? q.where('driver_id', choferLeido) : q.whereNull('driver_id');
+}
+
 const GUIDE_TRANSITIONS: Record<GuideStatus, GuideStatus[]> = {
   pendiente: ['en_ruta', 'cancelada'],
   en_ruta: ['entregada', 'cancelada'],
@@ -153,9 +164,9 @@ export class LogisticsGuidesService {
       for (const [k, v] of Object.entries({ driver_id: captura.driver_id, helper1_id: captura.helper1_id, helper2_id: captura.helper2_id })) {
         if (v) await this.assertDriverActive(trx, v, k);
       }
-      // Sólo si sigue incompleta: dos personas completando la misma guía, gana la primera.
-      const [row] = await trx('logistics.delivery_guides')
-        .where({ id }).whereNull('deleted_at')
+      // Sólo si sigue incompleta: dos personas completando la misma guía, gana la primera. Y sólo con el
+      // chofer que se leyó: si otra persona lo cambió mientras se leía Kepler, no se le regresa.
+      const [row] = await conElChoferLeido(trx('logistics.delivery_guides').where({ id }).whereNull('deleted_at'), guia.driver_id ?? null)
         .where((q) => q.whereNull('driver_id').orWhereNull('departure_time').orWhereNull('arrival_time'))
         .update({
           driver_id: captura.driver_id || null,
@@ -172,7 +183,7 @@ export class LogisticsGuidesService {
           updated_at: trx.fn.now(),
         })
         .returning('*');
-      if (!row) throw new ConflictException('Otra persona acaba de completar esta guía. Recarga el embarque.');
+      if (!row) throw await this.porQueNoSeGuardo(trx, id, guia.driver_id ?? null, 'Otra persona acaba de completar esta guía. Recarga el embarque.');
       return {
         id: row.id, number: row.number,
         driver_commission: Number(row.driver_commission), helper1_commission: Number(row.helper1_commission),
@@ -208,9 +219,9 @@ export class LogisticsGuidesService {
       for (const [k, v] of Object.entries({ driver_id: driver, helper1_id: dto.helper1_id, helper2_id: dto.helper2_id })) {
         if (v) await this.assertDriverActive(trx, v, k);
       }
-      // Sólo mientras no tenga horario: si otra persona lo acaba de capturar, gana el horario.
-      const [row] = await trx('logistics.delivery_guides')
-        .where({ id }).whereNull('deleted_at')
+      // Sólo mientras no tenga horario: si otra persona lo acaba de capturar, gana el horario. Y sólo con
+      // el chofer que se leyó: si otra persona lo acaba de cambiar, no se le regresa.
+      const [row] = await conElChoferLeido(trx('logistics.delivery_guides').where({ id }).whereNull('deleted_at'), guia.driver_id ?? null)
         .where((q) => q.whereNull('departure_time').orWhereNull('arrival_time'))
         .update({
           driver_id: driver,
@@ -221,7 +232,7 @@ export class LogisticsGuidesService {
           updated_at: trx.fn.now(),
         })
         .returning(['id', 'number', 'driver_id', 'helper1_id', 'helper2_id', 'crew_saved_at']);
-      if (!row) throw new ConflictException('Otra persona acaba de capturar el horario de esta guía. Recarga la operación.');
+      if (!row) throw await this.porQueNoSeGuardo(trx, id, guia.driver_id ?? null, 'Otra persona acaba de capturar el horario de esta guía. Recarga la operación.');
       return {
         id: row.id, number: row.number, driver_id: row.driver_id ?? null,
         helper1_id: row.helper1_id ?? null, helper2_id: row.helper2_id ?? null,
@@ -600,6 +611,19 @@ export class LogisticsGuidesService {
   async tarifasViatico(trx: Knex.Transaction): Promise<TarifasViatico> {
     const rows = await trx('logistics.config_finance').where({ category: 'viatico', active: true }).select('key', 'value');
     return tarifasDeViatico(rows);
+  }
+
+  /**
+   * `[EMB.SIN-TRIPULACION]` El UPDATE de la tripulación no escribió nada. O ya se capturó el horario (el
+   * aviso de siempre), o, sin horario, otra persona cambió al chofer después de que se leyó. Se relee la
+   * guía, en la misma transacción, para decir cuál de las dos pasó.
+   */
+  private async porQueNoSeGuardo(trx: Knex.Transaction, id: string, choferLeido: string | null, avisoDeSiempre: string): Promise<ConflictException> {
+    const ahora: { driver_id: string | null; departure_time: string | null; arrival_time: string | null } | undefined =
+      await trx('logistics.delivery_guides').where({ id }).whereNull('deleted_at').first('driver_id', 'departure_time', 'arrival_time');
+    const sinHorario = !!ahora && (!ahora.departure_time || !ahora.arrival_time);
+    const otroChofer = !!ahora && (ahora.driver_id ?? null) !== choferLeido;
+    return new ConflictException(sinHorario && otroChofer ? CHOFER_CAMBIADO_POR_OTRO : avisoDeSiempre);
   }
 
   private async assertDriverActive(trx: any, driverId: string, field: string): Promise<void> {
