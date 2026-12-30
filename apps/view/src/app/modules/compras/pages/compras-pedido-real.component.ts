@@ -36,10 +36,10 @@ import { UsoService } from '../../../core/services/uso.service';
 import { analizarStack, capturarStack } from '../pedido-recursion';
 import { agruparPorProducto, filtrarPorTipo } from '../pedido-indices';
 import { generarRequisicionGlobalPdf, generarRequisicionPdf, ReqGlobalPdfData, ReqPdfData, ReqPdfFila, ReqPdfGrupo } from '../pedido-requisicion-pdf';
-import { type GrupoProveedores, type ProveedorRef, type ResumenComprarA, resumir } from '../pedido-comprar-a';
+import { type GrupoProveedores, type ProveedorRef, type ResumenComprarA, resumir, textoCosto } from '../pedido-comprar-a';
 import { PedidoComprarAStore } from '../pedido-comprar-a.store';
 import { PedidoComprarAComponent } from '../pedido-comprar-a.component';
-import { agruparPorProveedor, LineaCompra, precioPorCaja, repartoProducto } from '../pedido-requisicion-global';
+import { agruparPorProveedor, LineaCompra, type OrigenCosto, precioPorCaja, repartoProducto } from '../pedido-requisicion-global';
 import {
   ComprasService, PurchaseSuggestionRow, PurchaseSuggestionResponse, ReplenishmentFilters,
   DeadStockRow, DeudaAcreedor, PostmortemRow, PostmortemVeredicto, SobranteRow, SobranteTramo, CreateRequisitionDto, CreateRequisitionLine, PedidoExportLine, saveXlsxResponse,
@@ -205,7 +205,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
           <h1 style="display:inline-flex;align-items:center;gap:.4rem">Pedido <app-context-help topic="pedido-compras" /></h1>
           <!-- [RA-UX.7] Era un instructivo de ~70 palabras: si la pantalla necesita explicarse para
                usarse, la explicación va al "?" (diccionario versionado, regla P), no al encabezado. -->
-          <p class="surf-page-sub">Qué pedir, producto por producto. Abre una fila para capturar por sucursal; lo que escribas se agrega a la requisición, que se genera toda junta desde la barra de abajo.</p>
+          <p class="surf-page-sub">Marca lo que vas a pedir; abre un producto sólo para ajustarlo.</p>
           <!-- [PQ.74] La frescura va con el título: era una fila propia antes de las cifras. -->
           @if (mode() !== 'flujo') {
             <div class="pr-fresh">
@@ -974,7 +974,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                               @case ('listo') {
                                 <app-pedido-negociacion-panel [d]="negOf(r.product_id)!.d!" [cajas]="sumCajas(r)"
                                   [tipico]="tipicoCorto(r)" [tipicoTitle]="pedidoTipico(r) ? pedidoTipicoTitle(pedidoTipico(r)!) : ''"
-                                  [surte]="r.fill_rate != null ? +r.fill_rate : null" [links]="negLinks()"
+                                  [surte]="r.fill_rate != null ? +r.fill_rate : null" [links]="negLinks()" [compraA]="otroProveedor(r)?.name ?? null"
                                   (abrir)="abrirDetalle(r.product_id, $event)"></app-pedido-negociacion-panel>
                               }
                               @case ('error') {
@@ -1048,7 +1048,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                 </span>
               }
             } @else if (totCajas() > 0) {
-              <span class="pr-bulk-n" title="Suma de los productos de ESTA página, con lo que hayas editado en los desgloses. El KPI «A comprar» de arriba es el total del filtro completo.">En esta página · comprar <strong>{{ money(totBuy()) }}</strong> con impuestos · traspaso <strong>{{ money(totTr()) }}</strong> con impuestos@if (totOver() > 0) { · <span class="pr-gs-over">sobre {{ money(totOver()) }}</span> } · <em>abre un producto y agrégalo a la requisición</em></span>
+              <span class="pr-bulk-n" title="Suma de los productos de ESTA página, con lo que hayas editado en los desgloses. El KPI «A comprar» de arriba es el total del filtro completo.">En esta página · comprar <strong>{{ money(totBuy()) }}</strong> con impuestos · traspaso <strong>{{ money(totTr()) }}</strong> con impuestos@if (totOver() > 0) { · <span class="pr-gs-over">sobre {{ money(totOver()) }}</span> } · <em>marca los productos que vas a pedir, o la casilla junto a «Producto» para todos</em></span>
             } @else {
               <span class="pr-bulk-n">{{ wbTotal() }} productos en la vista</span>
             }
@@ -1106,8 +1106,13 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
             <p-button type="button" [label]="pdfBusy() ? 'Generando…' : (compacto() ? 'PDF' : 'PDF requisición') + ' (' + selCount() + ')'" icon="pi pi-file-pdf" styleClass="p-button-sm p-button-text p-button-secondary"
                       (click)="printReqGlobalPdf()" [disabled]="pdfBusy() || selCount() === 0"
                       title="La requisición en armado en PDF: una hoja por proveedor, con la O. Compra en blanco por punto de entrega. No guarda nada."></p-button>
+            @if (carrito().porCompletar && !saving()) {
+              <p-button type="button" [label]="(compacto() ? 'Completar' : 'Completar productos') + ' (' + carrito().porCompletar + ')'" icon="pi pi-pencil" styleClass="p-button-sm" (click)="irAlQueFalta()"
+                        title="Falta elegir proveedor o capturar el costo. Al terminar se puede generar la requisición."></p-button>
+            } @else {
             <p-button type="button" [label]="saving() ? 'Armando…' : (compacto() ? 'Generar' : 'Generar requisición') + ' (' + carrito().entran + ')'" icon="pi pi-check" styleClass="p-button-sm" (click)="buildReq()" [disabled]="saving() || carrito().entran === 0"
                       title="Revisa y genera la requisición en armado: una por proveedor y punto de entrega, más sus traspasos. Antes de crear nada te muestra el plan."></p-button>
+            }
           </div>
         }
 
@@ -1128,7 +1133,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
             <div class="pr-cart-vacio">
               <i class="pi pi-shopping-cart" aria-hidden="true"></i>
               <p>La requisición está vacía.</p>
-              <span>Abre un producto y usa «Agregar a la requisición», o marca su casilla. Escribir una cantidad también lo agrega.</span>
+              <span>Marca la casilla de cada producto, o la que está junto a «Producto» para agregarlos todos.</span>
             </div>
           } @else {
             <!-- [PQ.203] D57: la orden completa a uno, y abajo se cambia producto por producto. -->
@@ -1158,18 +1163,23 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                       <div class="pr-cart-n">
                         <span class="pr-cart-nom">{{ it.r.nombre }}</span>
                         <span class="pr-sku">{{ it.r.sku }}</span>
+                        @if (it.sinConfirmar && !editaProveedor(it.r)) { <span class="pr-bflag pr-bflag-pend">costo sin otra entrada que lo confirme</span> }
                         @if (!it.entra) { <span class="pr-bflag" title="Sin cantidad para pedir ni traspasar: no se genera nada de este producto.">sin cantidad — no entra</span> }
                         @if (pendiente(it.r); as pq) { <span class="pr-bflag pr-bflag-pend" [ngClass]="pq.documentos > 1 ? 'pr-bflag-bad' : ''" [title]="pendienteTitle(it.r)">ya requisado {{ pq.cajas | number:'1.0-1' }} {{ etOf(it.r).mayor }}</span> }
                       </div>
                       <div class="pr-cart-d">
-                        <span class="pr-muted">{{ it.sucursales }} sucursal{{ it.sucursales === 1 ? '' : 'es' }} · {{ it.cajas | number:'1.0-1' }} {{ etOf(it.r).mayor }}@if (it.traspaso > 0) { · traspaso {{ money(it.traspaso) }} }</span>
+                        <span class="pr-muted">{{ it.sucursales }} sucursal{{ it.sucursales === 1 ? '' : 'es' }} · {{ it.cajas | number:'1.0-1' }} {{ etOf(it.r).mayor }}@if (it.costo && !editaProveedor(it.r)) { · {{ it.costo }} por {{ etOf(it.r).mayor }} sin impuestos }@if (it.traspaso > 0) { · traspaso {{ money(it.traspaso) }} }</span>
                         <strong class="pr-cart-m">{{ it.pendiente ? '—' : money(it.valor) }}</strong>
+                        @if (it.costo && !editaProveedor(it.r)) {
+                          <button type="button" class="pr-zlink" [id]="'cax-' + it.r.product_id" (click)="cambiarProveedor(it.r)" [attr.aria-label]="'Cambiar proveedor de ' + it.r.sku">cambiar</button>
+                        }
                         <button type="button" class="pr-zlink" (click)="quitarDeRequisicion(it.r.product_id)" [attr.aria-label]="'Quitar ' + it.r.sku + ' de la requisición'">quitar</button>
                       </div>
-                      @if (it.cajas > 0 && comprarA.abierta(it.r)) {
+                      <!-- Lo completo cabe en su renglón; se abre al «cambiar». -->
+                      @if (it.cajas > 0 && comprarA.abierta(it.r) && (!it.costo || editaProveedor(it.r))) {
                         <app-pedido-comprar-a [producto]="it.r.nombre" [idCampo]="'cax-' + it.r.product_id" [opciones]="opcionesComprarA(it.r)"
                           [proveedorId]="comprarA.proveedor(it.r.product_id)?.id ?? null" [capturado]="comprarA.capturado(it.r.product_id)"
-                          [resumen]="resumenComprarA(it.r)" (elegir)="elegirProveedor(it.r, $event, true)" (capturar)="capturarCosto(it.r, $event)"
+                          [resumen]="resumenComprarA(it.r)" (elegir)="elegirProveedor(it.r, $event, true)" (capturar)="capturarCosto(it.r, $event)" (siguiente)="irAlQueFalta(it.r.product_id)"
                           (reintentar)="comprarA.reintentar()"></app-pedido-comprar-a>
                       }
                     </li>
@@ -1180,8 +1190,12 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
             <div class="pr-cart-foot">
               <button type="button" class="pr-zlink pr-zlink-bad" (click)="pedirVaciar()">Vaciar requisición</button>
               <span class="pr-bulk-sp"></span>
-              <p-button type="button" [label]="'Generar requisición (' + carrito().entran + ')'" icon="pi pi-check" styleClass="p-button-sm"
+              @if (carrito().porCompletar) {
+                <p-button type="button" [label]="'Completar productos (' + carrito().porCompletar + ')'" icon="pi pi-pencil" styleClass="p-button-sm" (click)="irAlQueFalta()"></p-button>
+              } @else {
+              <p-button type="button" class="pr-cart-generar" [label]="'Generar requisición (' + carrito().entran + ')'" icon="pi pi-check" styleClass="p-button-sm"
                         (click)="generarDesdeCarrito()" [disabled]="saving() || carrito().entran === 0"></p-button>
+              }
             </div>
           }
         </app-side-peek>
@@ -2308,7 +2322,8 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
     .pr-cart-n { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; font-size: var(--fs-sm); color: var(--text-main); }
     .pr-cart-d { display: flex; align-items: baseline; gap: .5rem; font-size: var(--fs-xs); }
     .pr-cart-d .pr-cart-m { margin-left: auto; font-size: var(--fs-sm); }
-    .pr-cart-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: .5rem; padding: .75rem 0;
+    /* Llega al borde del cajón (su relleno es de 1.25rem): si no, los renglones se asomaban por debajo. */
+    .pr-cart-foot { position: sticky; bottom: -1.25rem; margin-bottom: -1.25rem; z-index: 1; display: flex; align-items: center; gap: .5rem; padding: .75rem 0 1.25rem;
       background: var(--card-bg); border-top: 1px solid var(--border-color); }
     /* control de entrega + selector de CEDIS */
     .pr-ent { white-space: nowrap; }
@@ -3391,9 +3406,9 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
   readonly carrito = computed(() => {
     this.tickN();   // los traspasos editan `URow.qty` en sitio y avisan con tick()
     const minimos = new Map(this.minimosFaltantes().map((m) => [m.id, m]));
-    type Item = { r: WorkbookRow; cajas: number; valor: number; traspaso: number; sucursales: number; entra: boolean; pendiente: boolean };
+    type Item = { r: WorkbookRow; cajas: number; valor: number; traspaso: number; sucursales: number; entra: boolean; pendiente: boolean; costo: string | null; sinConfirmar: boolean; seCaptura: boolean };
     const grupos = new Map<string, { id: string; nombre: string; items: Item[]; cajas: number; valor: number; sinCosto: number; porElegir: boolean; minimo: string | null }>();
-    let valor = 0, traspaso = 0, entran = 0, pendientes = 0;
+    let valor = 0, traspaso = 0, entran = 0, pendientes = 0, porCompletar = 0;
     const rows = this.selRows();
     for (const r of rows) {
       const cajas = this.sumCajas(r);
@@ -3402,7 +3417,11 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       const sucursales = this.branchBuys(r).filter((b) => this.qtyOf(r, b) > 0).length;
       const entra = cajas > 0 || tr > 0;
       // [PQ.203] Sin proveedor o sin costo no hay importe que sumar: se cuenta aparte.
-      const pendiente = cajas > 0 && this.comprarA.abierta(r) && this.resumenComprarA(r).estado !== 'ok';
+      const ca = cajas > 0 && this.comprarA.abierta(r) ? this.resumenComprarA(r) : null;
+      const pendiente = !!ca && ca.estado !== 'ok';
+      // Lo que se captura a mano se queda arriba aunque ya tenga su costo: así no brinca al teclearlo y se puede revisar.
+      const seCaptura = !!ca && (pendiente || ca.motivo != null);
+      if (ca?.estado === 'falta' || ca?.estado === 'sin_proveedor') porCompletar++;
       const prov = this.provDe(r);
       const id = prov?.id || 'none';
       let g = grupos.get(id);
@@ -3412,15 +3431,19 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
         g = { id, nombre: prov?.name || (porElegir ? 'Falta elegir proveedor' : 'Sin proveedor'), items: [], cajas: 0, valor: 0, sinCosto: 0, porElegir, minimo: m ? this.textoMinimo(m) : null };
         grupos.set(id, g);
       }
-      g.items.push({ r, cajas, valor: v, traspaso: tr, sucursales, entra, pendiente });
+      g.items.push({ r, cajas, valor: v, traspaso: tr, sucursales, entra, pendiente, seCaptura,
+        costo: ca && !seCaptura ? textoCosto(ca) : null, sinConfirmar: !!ca && !seCaptura && !ca.confirmado });
       g.cajas += cajas;
       if (pendiente) { pendientes++; g.sinCosto++; } else { g.valor += v; valor += v; }
       traspaso += tr; if (entra) entran++;
     }
-    const falta = (g: { items: Item[] }) => Number(g.items.some((i) => i.pendiente));   // lo que falta, primero
-    const lista = [...grupos.values()].sort((a, b) => falta(b) - falta(a) || b.valor - a.valor);
-    for (const g of lista) g.items.sort((a, b) => Number(b.pendiente) - Number(a.pendiente) || b.valor - a.valor);
-    return { grupos: lista, productos: rows.length, proveedores: lista.filter((g) => !g.porElegir).length, valor, traspaso, entran, pendientes };
+    // Lo que se captura, primero y por nombre: con el importe, cada costo tecleado movería la lista.
+    const cap = (g: { items: Item[] }) => Number(g.items.some((i) => i.seCaptura));
+    const lista = [...grupos.values()].sort((a, b) => cap(b) - cap(a) || Number(b.porElegir) - Number(a.porElegir)
+      || (cap(a) ? a.nombre.localeCompare(b.nombre) : b.valor - a.valor));
+    for (const g of lista) g.items.sort((a, b) => Number(b.seCaptura) - Number(a.seCaptura)
+      || (a.seCaptura ? a.r.nombre.localeCompare(b.r.nombre) : b.valor - a.valor));
+    return { grupos: lista, productos: rows.length, proveedores: lista.filter((g) => !g.porElegir).length, valor, traspaso, entran, pendientes, porCompletar };
   });
   readonly carritoSub = computed(() => {
     const c = this.carrito();
@@ -3477,6 +3500,11 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     const c = this.comprarA.costo(r.product_id, this.whIdByCode().get(b.code));
     return c.estado === 'ok' ? c.costo : b.cc;
   }
+  /** De dónde sale el costo de `ccOf`: lo dice el PDF. */
+  private origenCosto(r: WorkbookRow, b: BranchBuy): OrigenCosto {
+    const c = this.comprarA.abierta(r) ? this.comprarA.costo(r.product_id, this.whIdByCode().get(b.code)) : null;
+    return c?.estado === 'ok' ? c.fuente : 'ficha';
+  }
   /** A nombre de quién sale la compra. `null` = sin proveedor, o falta elegirlo. */
   provDe(r: WorkbookRow): ProveedorRef | null {
     if (this.comprarA.abierta(r)) return this.comprarA.proveedor(r.product_id);
@@ -3524,9 +3552,32 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     const p = this.buscarProveedor(this.opcionesComprarA(r), id);
     if (!p) return;
     this.comprarA.elegir([r.product_id], p);
+    this.cambiando.set(null);
     this.marcarSucio();
-    // En la requisición el producto se muda al grupo del elegido: el foco se va con él.
-    if (enRequisicion) afterNextRender(() => document.getElementById('cax-' + r.product_id)?.focus(), { injector: this.injector });
+    // En la requisición el producto se muda al grupo del elegido: el foco se va con él, y si falta el costo, ahí.
+    const costo = this.resumenComprarA(r).estado === 'falta' ? '-c' : '';
+    if (enRequisicion) afterNextRender(() => document.getElementById('cax-' + r.product_id + costo)?.focus(), { injector: this.injector });
+  }
+  /** El producto completo que la persona abrió para cambiarle el proveedor. */
+  private readonly cambiando = signal<string | null>(null);
+  editaProveedor(r: WorkbookRow): boolean { return this.cambiando() === r.product_id; }
+  cambiarProveedor(r: WorkbookRow): void {
+    this.cambiando.set(r.product_id);
+    afterNextRender(() => document.getElementById('cax-' + r.product_id)?.focus(), { injector: this.injector });
+  }
+  /** Lleva al siguiente producto sin proveedor o sin costo; si ya no hay, al botón de generar. */
+  irAlQueFalta(desde?: string): void {
+    if (!this.carritoAbierto()) this.abrirCarrito();
+    // Espera a que se pinte y a que el cajón, al abrirse, termine de tomar el foco.
+    afterNextRender(() => setTimeout(() => {
+      const items = this.carrito().grupos.flatMap((g) => g.items);
+      const i = desde ? items.findIndex((x) => x.r.product_id === desde) : -1;
+      const sig = [...items.slice(i + 1), ...items.slice(0, i + 1)].find((x) => x.pendiente);
+      const id = sig && 'cax-' + sig.r.product_id;
+      const el = sig ? document.getElementById(id + '-c') ?? document.getElementById(id!) : document.querySelector<HTMLElement>('.pr-cart-generar button');
+      el?.focus();
+      el?.scrollIntoView?.({ block: 'center' });
+    }), { injector: this.injector });
   }
   capturarCosto(r: WorkbookRow, monto: number | null): void { this.comprarA.capturar(r.product_id, monto); this.marcarSucio(); }
 
@@ -4080,7 +4131,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       producto: {
         sku: r.sku, nombre: r.nombre, proveedor: this.provDe(r)?.name || '',
         uxc, unidad: this.unidadBase(r),
-        transitoTxt: tran > 0 ? txt(tran) : null,
+        transitoTxt: tran > 0 ? txt(tran) : null, origenes: [...new Set(rows.map((b) => this.origenCosto(r, b)))],
       },
       resumen: {
         pedidoTxt: txt(cajas),
@@ -4106,6 +4157,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
         branchCode: l.b.code, branchName: l.b.name,
         entregaCode: to, entregaName: l.toCode ? this.nameOf(to) : l.b.name,
         cajas: l.qty, valor: this.valorCI(l.r, l.b), costoCaja: this.ccOf(l.r, l.b),   // [PQ.164] · [PQ.195]
+        origenCosto: this.origenCosto(l.r, l.b),
       };
     });
     const avisos: string[] = [];
@@ -5565,7 +5617,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     if (el && el.isConnected) setTimeout(() => el.focus(), 0);
   }
   abrirCarrito(): void { this.recordarFoco(); this.carritoAbierto.set(true); }
-  cerrarCarrito(abierto: boolean): void { this.carritoAbierto.set(abierto); if (!abierto) this.volverFoco(); }
+  cerrarCarrito(abierto: boolean): void { this.carritoAbierto.set(abierto); this.cambiando.set(null); if (!abierto) this.volverFoco(); }
 
   /**
    * `[RA-UX.10]` Abrir un producto lo MUESTRA. Medido en vivo: el desglose nacía debajo del borde y

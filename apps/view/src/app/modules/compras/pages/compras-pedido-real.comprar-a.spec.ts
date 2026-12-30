@@ -162,6 +162,17 @@ describe('[PQ.203] «Se le compra a» en la mesa', () => {
     expect(c.pedidoTipico(P1 as never)).not.toBeNull();            // control: a la línea sí se compara
   });
 
+  it('los dos PDF dicen de dónde salió el precio: entrada, capturado o la ficha', () => {
+    const { c, mete, cajas } = montar();
+    mete(P1, P2, NORMAL); for (const r of [P1, P2, NORMAL]) { cajas(r, '01', 1); cajas(r, '04', 0); }
+    c.capturarCosto(P2 as never, 1050);
+    type Prod = { productId: string; origenes?: string[] };
+    const x = c as unknown as { reqGlobalPdfData(): { hojas: { productos: Prod[] }[] }; reqPdfData(r: unknown): { producto: { origenes?: string[] } } };
+    expect(Object.fromEntries(x.reqGlobalPdfData().hojas.flatMap((h) => h.productos).map((q) => [q.productId, q.origenes]))).toEqual({
+      p1: ['last_receipt'], p2: ['captured'], n1: ['ficha'] });
+    expect([P1, P2, NORMAL].map((r) => x.reqPdfData(r).producto.origenes)).toEqual([['last_receipt'], ['captured'], ['ficha']]);
+  });
+
   it('lo elegido vuelve con el borrador, y sale con lo generado', () => {
     const a = montar();
     a.mete(P1); a.cajas(P1, '01', 2); a.cajas(P1, '04', 0); a.c.elegirProveedor(P1 as never, 'dos');
@@ -201,5 +212,42 @@ describe('[PQ.203] «Se le compra a» en la mesa', () => {
     expect(t).toContain('Se le compra a');
     expect(t).toContain('$1,200.00 por caja sin impuestos · entrada del 19/12/26 en Padre Hidalgo');
     expect((f.nativeElement as HTMLElement).textContent).toContain('se le compra a UNO');
+  });
+
+  it('capturar un costo no mueve el producto, y lo completo queda en su renglón con «cambiar»', () => {
+    const q = [fila('q1'), fila('q2'), fila('q3')];                  // sin opciones propias: hay que elegirles
+    const { c, f, mete, cajas } = montar({ rows: [P1, ...q] });
+    mete(P1, ...q); for (const r of [P1, ...q]) { cajas(r, '01', 1); cajas(r, '04', 0); }
+    for (const r of q) c.elegirProveedor(r as never, 'normal');
+    const orden = () => c.carrito().grupos.flatMap((g) => g.items.map((i) => i.r.product_id));
+    expect(orden()).toEqual(['q1', 'q2', 'q3', 'p1']);
+    c.capturarCosto(q[0] as never, 9000);
+    expect(orden()).toEqual(['q1', 'q2', 'q3', 'p1']);
+    expect(c.carrito().porCompletar).toBe(2);
+    c.abrirCarrito(); f.detectChanges();
+    const li = () => [...document.querySelectorAll('.pr-cart-i')];
+    expect(li().map((x) => !!x.querySelector('app-pedido-comprar-a'))).toEqual([true, true, true, false]);
+    expect(li()[3].textContent).toMatch(/\$1,200\.00 por \S+ sin impuestos/);
+    c.cambiarProveedor(P1 as never); f.detectChanges();
+    expect(li()[3].querySelector('app-pedido-comprar-a')).not.toBeNull();
+    c.elegirProveedor(P1 as never, 'dos', true); f.detectChanges();
+    expect(document.querySelector('.pr-cart-i [id="cax-p1"]')?.textContent).toContain('cambiar');
+  });
+
+  it('el botón dice cuántos faltan y sólo ofrece generar cuando no falta ninguno', () => {
+    const { c, f, mete, cajas } = montar();
+    mete(P1, P2); for (const r of [P1, P2]) { cajas(r, '01', 1); cajas(r, '04', 0); }
+    c.abrirCarrito(); f.detectChanges();
+    const pie = () => document.querySelector('.pr-cart-foot')?.textContent ?? '';
+    expect(pie()).toContain('Completar productos (1)');
+    expect(pie()).not.toContain('Generar');
+    c.capturarCosto(P2 as never, 1050); f.detectChanges();
+    expect(pie()).toContain('Generar requisición (2)');
+  });
+
+  it('mientras se leen los proveedores no dice que falte completarlos', () => {
+    const { c, mete, cajas } = montar({ extra: { buyFromOptions: () => EMPTY } });
+    mete(P1); cajas(P1, '01', 1);
+    expect(c.carrito()).toMatchObject({ pendientes: 1, porCompletar: 0 });
   });
 });

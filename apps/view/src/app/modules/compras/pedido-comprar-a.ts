@@ -51,6 +51,12 @@ export interface ResumenComprarA {
   /** Por qué se captura el costo. Se conserva ya capturado, para poder corregirlo. */
   motivo: string | null;
 }
+/** «$1,200.00», o de cuánto a cuánto si cambia por sucursal. */
+export function textoCosto({ min, max }: Pick<ResumenComprarA, 'min' | 'max'>): string {
+  const f = (v: number) => v.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
+  if (min == null || max == null) return '—';
+  return max - min < 0.005 ? f(min) : `${f(min)} a ${f(max)}`;
+}
 const PRIMERO: CostoComprarA['estado'][] = ['error', 'cargando', 'sin_proveedor', 'falta', 'ok'];
 
 /** Un producto con varias sucursales, en un renglón: manda lo que falta. */

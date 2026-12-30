@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { SelectModule } from 'primeng/select';
 import { SucursalPipe } from '../../shared/pipes/sucursal.pipe';
-import type { GrupoProveedores, ResumenComprarA } from './pedido-comprar-a';
+import { type GrupoProveedores, type ResumenComprarA, textoCosto } from './pedido-comprar-a';
 
 /** `[PQ.203]` «Se le compra a» de un producto: quién, con qué costo y de qué entrada sale. Sólo presenta. */
 @Component({
@@ -29,6 +29,7 @@ import type { GrupoProveedores, ResumenComprarA } from './pedido-comprar-a';
           <span class="ca-par"><label class="ca-f" [attr.for]="idCampo() + '-c'">Costo por caja sin impuestos</label>
           <p-inputnumber [inputId]="idCampo() + '-c'" mode="currency" currency="MXN" locale="es-MX" [min]="0" [maxFractionDigits]="4"
                          inputmode="decimal" [inputStyle]="estiloCosto" [ngModel]="capturado()" (ngModelChange)="capturar.emit($event)"
+                         (keydown.enter)="siguiente.emit()"
                          [ariaLabel]="'Costo por caja sin impuestos, ' + producto()"></p-inputnumber></span>
           <span [class]="resumen().estado === 'falta' ? 'ca-falta' : 'ca-nota'">
             @if (resumen().estado === 'falta') { <i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Captura el costo: } @else { Capturado: }
@@ -65,13 +66,11 @@ export class PedidoComprarAComponent {
   readonly resumen = input.required<ResumenComprarA>();
   readonly elegir = output<string>();
   readonly capturar = output<number | null>();
+  /** Enter en el costo: ya quedó capturado y sigue el que falte. */
+  readonly siguiente = output<void>();
   readonly reintentar = output<void>();
   /** El campo interno de `p-inputnumber` se estila por su entrada, no con `::ng-deep` (DESIGN §S). */
   readonly estiloCosto = { width: '8rem', 'text-align': 'right', 'font-variant-numeric': 'tabular-nums' };
 
-  costo(): string {
-    const { min, max } = this.resumen(), f = (v: number) => v.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
-    if (min == null || max == null) return '—';
-    return max - min < 0.005 ? f(min) : `${f(min)} a ${f(max)}`;
-  }
+  costo(): string { return textoCosto(this.resumen()); }
 }
