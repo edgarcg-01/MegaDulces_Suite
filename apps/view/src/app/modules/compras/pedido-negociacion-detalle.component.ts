@@ -49,7 +49,7 @@ import { type PedidoNegociacionDto, warehouseName } from '@megadulces/contracts'
             @for (m of mesesDesc(); track m.mes) {
               <tr><td>{{ mes(m.mes) }}</td><td class="r num">{{ cant(m.base) }} {{ ub() }}</td><td class="r num">{{ dinero(m.promedio) }}</td>
                 <td class="r num">{{ dinero(m.min) }}</td><td class="r num">{{ dinero(m.max) }}</td></tr>
-            } @empty { <tr><td colspan="5" class="nd-dim">Sin compras a este proveedor en 12 meses.</td></tr> }
+            } @empty { <tr><td colspan="5" class="nd-dim">Sin compras a {{ d().proveedor?.nombre || 'este proveedor' }} en 12 meses.</td></tr> }
           </tbody>
         </table>
 

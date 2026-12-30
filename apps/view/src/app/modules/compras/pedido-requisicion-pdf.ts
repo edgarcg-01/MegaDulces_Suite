@@ -25,7 +25,7 @@
  *
  * Los modelos los arma el componente; este archivo sólo dibuja.
  */
-import type { HojaProveedor } from './pedido-requisicion-global';
+import type { HojaProveedor, OrigenCosto } from './pedido-requisicion-global';
 import { textoSumaUnidades, textoUnidades } from './pedido-redondeo';
 
 /** `[PQ.166]` La cantidad total de cajas de unos productos: cajas cerradas + piezas sueltas, sin convertir
@@ -57,6 +57,24 @@ export function notaPrecio(datosAl: Date | null): string {
     + 'Si el proveedor cotizó otro precio, corríjalo en Kepler y vuelva a generar esta hoja.';
 }
 
+/**
+ * `[PQ.203]` La nota según de dónde salió cada precio: en una línea encendida no es la ficha de Kepler, y mandar a
+ * corregirla ahí no cambiaría el papel. Con más de un origen en la hoja, cada nota dice de qué códigos habla.
+ */
+export function notasPrecio(datosAl: Date | null, productos: readonly { sku: string; origenes?: readonly OrigenCosto[] }[]): string[] {
+  const TEXTO: Record<OrigenCosto, string> = {
+    ficha: notaPrecio(datosAl),
+    last_receipt: 'Precio = costo de caja, sin impuestos, de la última entrada de este proveedor en Kepler. '
+      + 'Si cotizó otro precio, anótelo en esta hoja: corregir la ficha de costos en Kepler no lo cambia.',
+    captured: 'Precio = costo de caja, sin impuestos, que capturó Compras para este pedido. '
+      + 'Si el proveedor cotizó otro precio, corríjalo en el pedido y vuelva a generar esta hoja.',
+  };
+  const de = (p: { origenes?: readonly OrigenCosto[] }): readonly OrigenCosto[] => (p.origenes?.length ? p.origenes : ['ficha']);
+  const hay = (['ficha', 'last_receipt', 'captured'] as const).filter((o) => productos.some((p) => de(p).includes(o)));
+  if (hay.length < 2) return [TEXTO[hay[0] ?? 'ficha']];
+  return hay.map((o) => `${productos.filter((p) => de(p).includes(o)).map((p) => p.sku).join(', ')}: ${TEXTO[o]}`);
+}
+
 /** Un renglón de la tabla de repartición: a quién le toca, y cómo está esa sucursal hoy. */
 export interface ReqPdfFila {
   qtyTxt: string;              // "148 cj", "5 pz"
@@ -78,6 +96,7 @@ export interface ReqPdfData {
     sku: string; nombre: string; proveedor: string;
     uxc: number; unidad: string;
     transitoTxt: string | null;   // "12 cj" en órdenes abiertas, o null
+    origenes?: OrigenCosto[];     // [PQ.203] de dónde sale el precio; sin él, la ficha de Kepler
   };
   resumen: {
     pedidoTxt: string;        // "293 cj 5 pz"
@@ -199,7 +218,7 @@ export async function generarRequisicionPdf(data: ReqPdfData): Promise<void> {
 
   y = dibujarNotas(doc, y, [
     'Días de inventario = existencia (+ pedido) / (venta 30 d / 30.4). "s/venta" = sin venta en 30 días, no se puede calcular.',
-    notaPrecio(data.datosAl),
+    ...notasPrecio(data.datosAl, [p]),
     ...data.avisos,
   ]);
   dibujarFirmas(doc, y, data.elaboro);
@@ -335,7 +354,7 @@ export async function generarRequisicionGlobalPdf(data: ReqGlobalPdfData): Promi
     }
 
     const notas = [
-      notaPrecio(data.datosAl),
+      ...notasPrecio(data.datosAl, h.productos),
       'Si el costo de caja cambia entre sucursales, el precio es el promedio según las cajas de cada sucursal.',
     ];
     if (h.nTraspasos) notas.push(`Esta requisición genera ${h.nTraspasos} traspaso${h.nTraspasos === 1 ? '' : 's'} CEDIS a sucursal.`);

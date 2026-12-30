@@ -36,7 +36,10 @@ import { UsoService } from '../../../core/services/uso.service';
 import { analizarStack, capturarStack } from '../pedido-recursion';
 import { agruparPorProducto, filtrarPorTipo } from '../pedido-indices';
 import { generarRequisicionGlobalPdf, generarRequisicionPdf, ReqGlobalPdfData, ReqPdfData, ReqPdfFila, ReqPdfGrupo } from '../pedido-requisicion-pdf';
-import { agruparPorProveedor, LineaCompra, precioPorCaja, repartoProducto } from '../pedido-requisicion-global';
+import { type GrupoProveedores, type ProveedorRef, type ResumenComprarA, resumir, textoCosto } from '../pedido-comprar-a';
+import { PedidoComprarAStore } from '../pedido-comprar-a.store';
+import { PedidoComprarAComponent } from '../pedido-comprar-a.component';
+import { agruparPorProveedor, LineaCompra, type OrigenCosto, precioPorCaja, repartoProducto } from '../pedido-requisicion-global';
 import {
   ComprasService, PurchaseSuggestionRow, PurchaseSuggestionResponse, ReplenishmentFilters,
   DeadStockRow, DeudaAcreedor, PostmortemRow, PostmortemVeredicto, SobranteRow, SobranteTramo, CreateRequisitionDto, CreateRequisitionLine, PedidoExportLine, saveXlsxResponse,
@@ -80,6 +83,8 @@ interface URow {
 }
 interface Grp { code: string; name: string; buy: number; tr: number; over: number; buyCj: number; trCj: number; n: number; }
 
+/** `[PQ.203]` En el PDF, que se puede imprimir antes de terminar de elegir. */
+const AVISO_SIN_COMPLETAR = 'Hay productos sin proveedor elegido o sin costo capturado: su importe usa el costo de la línea y puede cambiar.';
 /** `[RA-PERF.7]` La ausencia, con una sola identidad. Ver `trasRows()`. */
 const SIN_FILAS: URow[] = [];
 /** `[PQ.129]` Una cantidad con un decimal, como la pinta la tabla (`number:'1.0-1'`), para los rótulos. */
@@ -179,6 +184,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
   selector: 'app-compras-pedido-real',
   standalone: true,
   imports: [
+    PedidoComprarAComponent,
     PedidoNegociacionPanelComponent,
     PedidoNegociacionDetalleComponent,
     LoPedidoComponent,
@@ -188,7 +194,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
     SucursalPipe, RouterLink,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [MessageService, ConfirmationService],
+  providers: [MessageService, ConfirmationService, PedidoComprarAStore],
   template: `
     <div class="surf-page in pr-page">
       <p-toast></p-toast>
@@ -199,7 +205,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
           <h1 style="display:inline-flex;align-items:center;gap:.4rem">Pedido <app-context-help topic="pedido-compras" /></h1>
           <!-- [RA-UX.7] Era un instructivo de ~70 palabras: si la pantalla necesita explicarse para
                usarse, la explicación va al "?" (diccionario versionado, regla P), no al encabezado. -->
-          <p class="surf-page-sub">Qué pedir, producto por producto. Abre una fila para capturar por sucursal; lo que escribas se agrega a la requisición, que se genera toda junta desde la barra de abajo.</p>
+          <p class="surf-page-sub">Marca lo que vas a pedir; abre un producto sólo para ajustarlo.</p>
           <!-- [PQ.74] La frescura va con el título: era una fila propia antes de las cifras. -->
           @if (mode() !== 'flujo') {
             <div class="pr-fresh">
@@ -525,7 +531,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                   <td><div class="pr-prod"><input type="checkbox" class="pr-chk" [checked]="isSel(r)" [disabled]="!isSel(r) && sumCajas(r) <= 0 && prodTrCajas(r.product_id) <= 0"
                            (click)="$event.stopPropagation()" (change)="toggleSel(r)"
                            [title]="(sumCajas(r) > 0 || prodTrCajas(r.product_id) > 0) ? 'En la requisición en armado (la barra de abajo)' : 'Sin pedido ni traspaso: no hay nada que requerir'"
-                           [attr.aria-label]="'Agregar ' + r.sku + ' a la requisición'" /><i class="pi pr-wb-go" [ngClass]="isOpen(r) ? 'pi-angle-down' : 'pi-angle-right'"></i> {{ r.nombre }}</div><div class="pr-prod-meta">@if (esContable(r)) { <span class="pr-noncom" title="Pseudo-producto contable de Kepler (unidad SER): devoluciones, descuentos a factura, tiempo aire. No es mercancia y no se puede pedir; aparece porque el workbook todavia no los excluye en origen.">contable</span> }<span class="pr-sku">{{ r.sku }}</span> <span class="pr-supp">{{ r.supplier_name || '—' }}</span>@if (r.fuera_calculo) { <span class="pr-bflag pr-bflag-pend">sin existencia en la red · {{ ultimaVentaTexto(r) }}</span> }@if (abcOf(r.product_id); as a) { <p-tag [value]="a" [severity]="abcSev(a)" class="pr-abc"></p-tag> }@for (t of prodTypes(r.product_id); track t) { <p-tag [value]="typeLabel(t)" [severity]="typeSev(t)" class="pr-abc"></p-tag> }@if (unitRefOf(r.product_id); as u) { <button type="button" class="pr-unit-btn" (click)="openUnit(u); $event.stopPropagation()" title="Ajustar la unidad de venta de este producto"><p-tag [value]="unitLabel(u.unit_source)" [severity]="u.unit_source === 'revisar' ? 'warn' : 'contrast'" class="pr-abc"></p-tag></button> }@if (costoFlag(r); as cf) { <span class="pr-bflag" [ngClass]="cf.cls" [title]="margenTitle(r) + ' ' + margenCompraTitle(r)">{{ cf.txt }}</span> }@if (perdida(r); as pd) { <span class="pr-bflag pr-bflag-warn" [title]="perdidaTitle(r)">perdió {{ dineroCorto(pd.total) }}</span> }@if (pendiente(r); as pq) { <span class="pr-bflag pr-bflag-pend" [ngClass]="pq.documentos > 1 ? 'pr-bflag-bad' : ''" [title]="pendienteTitle(r)">ya requisado {{ pq.cajas | number:'1.0-1' }} {{ etOf(r).mayor }}@if (pq.documentos > 1) { · {{ pq.documentos }} veces }</span> }@if (frenoFila(r); as fz) { <span class="pr-bflag" [ngClass]="fz.cls" [title]="fz.title">{{ fz.txt }}</span> }</div></td>
+                           [attr.aria-label]="'Agregar ' + r.sku + ' a la requisición'" /><i class="pi pr-wb-go" [ngClass]="isOpen(r) ? 'pi-angle-down' : 'pi-angle-right'"></i> {{ r.nombre }}</div><div class="pr-prod-meta">@if (esContable(r)) { <span class="pr-noncom" title="Pseudo-producto contable de Kepler (unidad SER): devoluciones, descuentos a factura, tiempo aire. No es mercancia y no se puede pedir; aparece porque el workbook todavia no los excluye en origen.">contable</span> }<span class="pr-sku">{{ r.sku }}</span> <span class="pr-supp">{{ r.supplier_name || '—' }}</span>@if (otroProveedor(r); as op) { <span class="pr-bflag">se le compra a {{ op.name }}</span> }@if (r.fuera_calculo) { <span class="pr-bflag pr-bflag-pend">sin existencia en la red · {{ ultimaVentaTexto(r) }}</span> }@if (abcOf(r.product_id); as a) { <p-tag [value]="a" [severity]="abcSev(a)" class="pr-abc"></p-tag> }@for (t of prodTypes(r.product_id); track t) { <p-tag [value]="typeLabel(t)" [severity]="typeSev(t)" class="pr-abc"></p-tag> }@if (unitRefOf(r.product_id); as u) { <button type="button" class="pr-unit-btn" (click)="openUnit(u); $event.stopPropagation()" title="Ajustar la unidad de venta de este producto"><p-tag [value]="unitLabel(u.unit_source)" [severity]="u.unit_source === 'revisar' ? 'warn' : 'contrast'" class="pr-abc"></p-tag></button> }@if (costoFlag(r); as cf) { <span class="pr-bflag" [ngClass]="cf.cls" [title]="margenTitle(r) + ' ' + margenCompraTitle(r)">{{ cf.txt }}</span> }@if (perdida(r); as pd) { <span class="pr-bflag pr-bflag-warn" [title]="perdidaTitle(r)">perdió {{ dineroCorto(pd.total) }}</span> }@if (pendiente(r); as pq) { <span class="pr-bflag pr-bflag-pend" [ngClass]="pq.documentos > 1 ? 'pr-bflag-bad' : ''" [title]="pendienteTitle(r)">ya requisado {{ pq.cajas | number:'1.0-1' }} {{ etOf(r).mayor }}@if (pq.documentos > 1) { · {{ pq.documentos }} veces }</span> }@if (frenoFila(r); as fz) { <span class="pr-bflag" [ngClass]="fz.cls" [title]="fz.title">{{ fz.txt }}</span> }</div></td>
                   <!-- Los totales son la SUMA VIVA del desglose de abajo: al editar una sucursal
                        se mueven acá. Arrancan en el sugerido del motor, que es lo mismo que
                        publicaba antes la columna por sucursal. -->
@@ -906,6 +912,13 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                               }
                             }
 
+                            <!-- [PQ.203] Sólo en las líneas encendidas: quien la entrega no es la línea. -->
+                            @if (comprarA.abierta(r) && branchBuys(r).length) {
+                              <app-pedido-comprar-a class="pr-ca" [producto]="r.nombre" [idCampo]="'ca-' + r.product_id" [opciones]="opcionesComprarA(r)"
+                                [proveedorId]="comprarA.proveedor(r.product_id)?.id ?? null" [capturado]="comprarA.capturado(r.product_id)"
+                                [resumen]="resumenComprarA(r)" (elegir)="elegirProveedor(r, $event)" (capturar)="capturarCosto(r, $event)"
+                                (reintentar)="comprarA.reintentar()"></app-pedido-comprar-a>
+                            }
                             <!-- El pie: lo que casi nunca se toca, una vez y en gris; la acción, al final de la captura. -->
                             <div class="pr-exp-actions pr-dx-pie">
                               @if (tabOf(r.product_id) === 'buy' && branchBuys(r).length) {
@@ -961,7 +974,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                               @case ('listo') {
                                 <app-pedido-negociacion-panel [d]="negOf(r.product_id)!.d!" [cajas]="sumCajas(r)"
                                   [tipico]="tipicoCorto(r)" [tipicoTitle]="pedidoTipico(r) ? pedidoTipicoTitle(pedidoTipico(r)!) : ''"
-                                  [surte]="r.fill_rate != null ? +r.fill_rate : null" [links]="negLinks()"
+                                  [surte]="r.fill_rate != null ? +r.fill_rate : null" [links]="negLinks()" [compraA]="otroProveedor(r)?.name ?? null"
                                   (abrir)="abrirDetalle(r.product_id, $event)"></app-pedido-negociacion-panel>
                               }
                               @case ('error') {
@@ -1035,7 +1048,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                 </span>
               }
             } @else if (totCajas() > 0) {
-              <span class="pr-bulk-n" title="Suma de los productos de ESTA página, con lo que hayas editado en los desgloses. El KPI «A comprar» de arriba es el total del filtro completo.">En esta página · comprar <strong>{{ money(totBuy()) }}</strong> con impuestos · traspaso <strong>{{ money(totTr()) }}</strong> con impuestos@if (totOver() > 0) { · <span class="pr-gs-over">sobre {{ money(totOver()) }}</span> } · <em>abre un producto y agrégalo a la requisición</em></span>
+              <span class="pr-bulk-n" title="Suma de los productos de ESTA página, con lo que hayas editado en los desgloses. El KPI «A comprar» de arriba es el total del filtro completo.">En esta página · comprar <strong>{{ money(totBuy()) }}</strong> con impuestos · traspaso <strong>{{ money(totTr()) }}</strong> con impuestos@if (totOver() > 0) { · <span class="pr-gs-over">sobre {{ money(totOver()) }}</span> } · <em>marca los productos que vas a pedir, o la casilla junto a «Producto» para todos</em></span>
             } @else {
               <span class="pr-bulk-n">{{ wbTotal() }} productos en la vista</span>
             }
@@ -1093,8 +1106,13 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
             <p-button type="button" [label]="pdfBusy() ? 'Generando…' : (compacto() ? 'PDF' : 'PDF requisición') + ' (' + selCount() + ')'" icon="pi pi-file-pdf" styleClass="p-button-sm p-button-text p-button-secondary"
                       (click)="printReqGlobalPdf()" [disabled]="pdfBusy() || selCount() === 0"
                       title="La requisición en armado en PDF: una hoja por proveedor, con la O. Compra en blanco por punto de entrega. No guarda nada."></p-button>
+            @if (carrito().porCompletar && !saving()) {
+              <p-button type="button" [label]="(compacto() ? 'Completar' : 'Completar productos') + ' (' + carrito().porCompletar + ')'" icon="pi pi-pencil" styleClass="p-button-sm" (click)="irAlQueFalta()"
+                        title="Falta elegir proveedor o capturar el costo. Al terminar se puede generar la requisición."></p-button>
+            } @else {
             <p-button type="button" [label]="saving() ? 'Armando…' : (compacto() ? 'Generar' : 'Generar requisición') + ' (' + carrito().entran + ')'" icon="pi pi-check" styleClass="p-button-sm" (click)="buildReq()" [disabled]="saving() || carrito().entran === 0"
                       title="Revisa y genera la requisición en armado: una por proveedor y punto de entrega, más sus traspasos. Antes de crear nada te muestra el plan."></p-button>
+            }
           </div>
         }
 
@@ -1115,16 +1133,26 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
             <div class="pr-cart-vacio">
               <i class="pi pi-shopping-cart" aria-hidden="true"></i>
               <p>La requisición está vacía.</p>
-              <span>Abre un producto y usa «Agregar a la requisición», o marca su casilla. Escribir una cantidad también lo agrega.</span>
+              <span>Marca la casilla de cada producto, o la que está junto a «Producto» para agregarlos todos.</span>
             </div>
           } @else {
+            <!-- [PQ.203] D57: la orden completa a uno, y abajo se cambia producto por producto. -->
+            @for (l of ordenesCompletas(); track l.id) {
+              <div class="pr-ca-orden">
+                <label [attr.for]="'ca-orden-' + l.id">Comprar todo {{ l.nombre }} ({{ l.productos }}) a</label>
+                <p-select class="pr-dx-sel" [inputId]="'ca-orden-' + l.id" [options]="l.opciones" [group]="true" optionLabel="label" optionValue="value"
+                          optionGroupLabel="label" optionGroupChildren="items" [filter]="true" filterBy="label" appendTo="body"
+                          placeholder="Varios proveedores" emptyFilterMessage="Ningún proveedor con ese nombre"
+                          [ngModel]="l.valor" (ngModelChange)="elegirOrdenCompleta(l.id, $event)" [ariaLabel]="'Comprar todo ' + l.nombre + ' a'"></p-select>
+              </div>
+            }
             @for (g of carrito().grupos; track g.id) {
               <section class="pr-cart-g" [attr.aria-label]="'Proveedor ' + g.nombre">
                 <header class="pr-cart-gh">
                   <strong>{{ g.nombre }}</strong>
-                  <span class="pr-muted">{{ g.items.length }} producto{{ g.items.length === 1 ? '' : 's' }}@if (unidadComun(g.items); as u) { · {{ g.cajas | number:'1.0-1' }} {{ u }} }</span>
+                  <span class="pr-muted">{{ g.items.length }} producto{{ g.items.length === 1 ? '' : 's' }}@if (unidadComun(g.items); as u) { · {{ g.cajas | number:'1.0-1' }} {{ u }} }@if (g.sinCosto && g.sinCosto < g.items.length) { · {{ g.sinCosto }} sin costo }</span>
                   <span class="pr-bulk-sp"></span>
-                  <strong class="pr-cart-m">{{ money(g.valor) }}</strong>
+                  <strong class="pr-cart-m">{{ g.sinCosto === g.items.length ? '—' : money(g.valor) }}</strong>
                 </header>
                 @if (g.minimo) {
                   <p class="pr-cart-min"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ g.minimo }}</p>
@@ -1135,14 +1163,25 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                       <div class="pr-cart-n">
                         <span class="pr-cart-nom">{{ it.r.nombre }}</span>
                         <span class="pr-sku">{{ it.r.sku }}</span>
+                        @if (it.sinConfirmar && !editaProveedor(it.r)) { <span class="pr-bflag pr-bflag-pend">costo sin otra entrada que lo confirme</span> }
                         @if (!it.entra) { <span class="pr-bflag" title="Sin cantidad para pedir ni traspasar: no se genera nada de este producto.">sin cantidad — no entra</span> }
                         @if (pendiente(it.r); as pq) { <span class="pr-bflag pr-bflag-pend" [ngClass]="pq.documentos > 1 ? 'pr-bflag-bad' : ''" [title]="pendienteTitle(it.r)">ya requisado {{ pq.cajas | number:'1.0-1' }} {{ etOf(it.r).mayor }}</span> }
                       </div>
                       <div class="pr-cart-d">
-                        <span class="pr-muted">{{ it.sucursales }} sucursal{{ it.sucursales === 1 ? '' : 'es' }} · {{ it.cajas | number:'1.0-1' }} {{ etOf(it.r).mayor }}@if (it.traspaso > 0) { · traspaso {{ money(it.traspaso) }} }</span>
-                        <strong class="pr-cart-m">{{ money(it.valor) }}</strong>
+                        <span class="pr-muted">{{ it.sucursales }} sucursal{{ it.sucursales === 1 ? '' : 'es' }} · {{ it.cajas | number:'1.0-1' }} {{ etOf(it.r).mayor }}@if (it.costo && !editaProveedor(it.r)) { · {{ it.costo }} por {{ etOf(it.r).mayor }} sin impuestos }@if (it.traspaso > 0) { · traspaso {{ money(it.traspaso) }} }</span>
+                        <strong class="pr-cart-m">{{ it.pendiente ? '—' : money(it.valor) }}</strong>
+                        @if (it.costo && !editaProveedor(it.r)) {
+                          <button type="button" class="pr-zlink" [id]="'cax-' + it.r.product_id" (click)="cambiarProveedor(it.r)" [attr.aria-label]="'Cambiar proveedor de ' + it.r.sku">cambiar</button>
+                        }
                         <button type="button" class="pr-zlink" (click)="quitarDeRequisicion(it.r.product_id)" [attr.aria-label]="'Quitar ' + it.r.sku + ' de la requisición'">quitar</button>
                       </div>
+                      <!-- Lo completo cabe en su renglón; se abre al «cambiar». -->
+                      @if (it.cajas > 0 && comprarA.abierta(it.r) && (!it.costo || editaProveedor(it.r))) {
+                        <app-pedido-comprar-a [producto]="it.r.nombre" [idCampo]="'cax-' + it.r.product_id" [opciones]="opcionesComprarA(it.r)"
+                          [proveedorId]="comprarA.proveedor(it.r.product_id)?.id ?? null" [capturado]="comprarA.capturado(it.r.product_id)"
+                          [resumen]="resumenComprarA(it.r)" (elegir)="elegirProveedor(it.r, $event, true)" (capturar)="capturarCosto(it.r, $event)" (siguiente)="irAlQueFalta(it.r.product_id)"
+                          (reintentar)="comprarA.reintentar()"></app-pedido-comprar-a>
+                      }
                     </li>
                   }
                 </ul>
@@ -1151,8 +1190,12 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
             <div class="pr-cart-foot">
               <button type="button" class="pr-zlink pr-zlink-bad" (click)="pedirVaciar()">Vaciar requisición</button>
               <span class="pr-bulk-sp"></span>
-              <p-button type="button" [label]="'Generar requisición (' + carrito().entran + ')'" icon="pi pi-check" styleClass="p-button-sm"
+              @if (carrito().porCompletar) {
+                <p-button type="button" [label]="'Completar productos (' + carrito().porCompletar + ')'" icon="pi pi-pencil" styleClass="p-button-sm" (click)="irAlQueFalta()"></p-button>
+              } @else {
+              <p-button type="button" class="pr-cart-generar" [label]="'Generar requisición (' + carrito().entran + ')'" icon="pi pi-check" styleClass="p-button-sm"
                         (click)="generarDesdeCarrito()" [disabled]="saving() || carrito().entran === 0"></p-button>
+              }
             </div>
           }
         </app-side-peek>
@@ -2266,6 +2309,9 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
     .pr-cart-vacio { display: grid; justify-items: center; gap: .4rem; padding: 2.5rem 1rem; text-align: center; color: var(--text-muted); }
     .pr-cart-vacio .pi { font-size: var(--fs-xl, 1.5rem); color: var(--text-faint); }
     .pr-cart-vacio p { margin: 0; color: var(--text-main); font-weight: 600; }
+    .pr-ca { margin: var(--sp-2) 0; }
+    .pr-ca-orden { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) 0;
+      border-bottom: 1px solid var(--border-color); font-size: var(--fs-sm); }
     .pr-cart-g { padding: .75rem 0; border-bottom: 1px solid var(--border-color); }
     .pr-cart-gh { display: flex; align-items: baseline; gap: .5rem; font-size: var(--fs-sm); }
     .pr-cart-m { font-variant-numeric: tabular-nums; }
@@ -2276,7 +2322,8 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
     .pr-cart-n { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; font-size: var(--fs-sm); color: var(--text-main); }
     .pr-cart-d { display: flex; align-items: baseline; gap: .5rem; font-size: var(--fs-xs); }
     .pr-cart-d .pr-cart-m { margin-left: auto; font-size: var(--fs-sm); }
-    .pr-cart-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: .5rem; padding: .75rem 0;
+    /* Llega al borde del cajón (su relleno es de 1.25rem): si no, los renglones se asomaban por debajo. */
+    .pr-cart-foot { position: sticky; bottom: -1.25rem; margin-bottom: -1.25rem; z-index: 1; display: flex; align-items: center; gap: .5rem; padding: .75rem 0 1.25rem;
       background: var(--card-bg); border-top: 1px solid var(--border-color); }
     /* control de entrega + selector de CEDIS */
     .pr-ent { white-space: nowrap; }
@@ -2398,6 +2445,8 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
   /** `[NAV.7]` La barra del apartado «Pedido». */
   readonly apartadoTabs = PEDIDO_TABS;
   private readonly api = inject(ComprasService);
+  /** `[PQ.203]` A quién se le compra cada producto de una línea encendida. */
+  readonly comprarA = inject(PedidoComprarAStore);
   private readonly route = inject(ActivatedRoute); // Q.4 — deep-link desde Existencia
   private readonly toast = inject(MessageService);
   private readonly confirm = inject(ConfirmationService);
@@ -2476,7 +2525,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       const sel = [...this.selected()];
       const filas = sel.map((pid) => this.knownRows().get(pid)).filter((r): r is WorkbookRow => !!r);
       localStorage.setItem(k, JSON.stringify({ v: this.BORRADOR_V, at: Date.now(), q, u: this.buyUnit(), d: this.buyDeliver(),
-        sel, qt: [...this.quitados()], rows: filas }));
+        sel, qt: [...this.quitados()], rows: filas, ca: this.comprarA.foto() }));
     } catch { /* cupo lleno o modo privado: el pedido sigue vivo en memoria */ }
   }
 
@@ -2494,6 +2543,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       this.buyQty.set(s.q);
       if (s.u && typeof s.u === 'object') this.buyUnit.set(s.u);
       if (s.d && typeof s.d === 'object') this.buyDeliver.set(s.d);
+      this.comprarA.restaurar(s.ca);
       if (Array.isArray(s.rows)) this.rowCache.update((m) => { const n = new Map(m); for (const r of s.rows as WorkbookRow[]) if (r?.product_id) n.set(r.product_id, r); return n; });
       if (Array.isArray(s.sel)) this.selected.set(new Set(s.sel as string[]));
       if (Array.isArray(s.qt)) this.quitados.set(new Set(s.qt as string[]));
@@ -2526,6 +2576,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     const k = this.bkey();
     try { if (k) localStorage.removeItem(k); } catch { /* idem */ }
     this.buyQty.set({}); this.buyUnit.set({}); this.buyDeliver.set({});
+    this.comprarA.olvidar();
     this.olvidarNorma();
     this.borradorRecuperado.set(null);
     this.dirty.set(false);
@@ -2554,6 +2605,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     this.buyQty.set(fuera(this.buyQty()));
     this.buyUnit.set(fuera(this.buyUnit()));
     this.buyDeliver.set(fuera(this.buyDeliver()));
+    this.comprarA.olvidar(pids);
     const sel = new Set(this.selected());
     for (const p of pids) sel.delete(p);
     this.selected.set(sel);
@@ -2819,7 +2871,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     this.tickN();
     const m = new Map<string, { cajas: number; monto: number; productos: number }>();
     for (const row of this.knownRows().values()) {
-      if (!row.supplier_id) continue;
+      if (!row.supplier_id || !this.vaASuLinea(row)) continue;   // [PQ.203] lo que se compra a otro no cuenta para la línea
       const c = this.sumCajas(row);
       if (!(c > 0)) continue;
       const g = m.get(row.supplier_id) ?? { cajas: 0, monto: 0, productos: 0 };
@@ -2829,7 +2881,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     return m;
   });
   pedidoTipico(r: WorkbookRow): PedidoTipicoEval & { supplierName: string; productos: number } | null {
-    if (!r.supplier_id) return null;
+    if (!r.supplier_id || !this.vaASuLinea(r)) return null;   // [PQ.203] del elegido no se sabe: «sin dato»
     const s = (this.filters()?.suppliers ?? []).find((x) => x.id === r.supplier_id);
     if (!s) return null;
     const g = this.porProveedor().get(r.supplier_id) ?? SIN_PEDIDO;
@@ -3354,9 +3406,9 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
   readonly carrito = computed(() => {
     this.tickN();   // los traspasos editan `URow.qty` en sitio y avisan con tick()
     const minimos = new Map(this.minimosFaltantes().map((m) => [m.id, m]));
-    type Item = { r: WorkbookRow; cajas: number; valor: number; traspaso: number; sucursales: number; entra: boolean };
-    const grupos = new Map<string, { id: string; nombre: string; items: Item[]; cajas: number; valor: number; minimo: string | null }>();
-    let valor = 0, traspaso = 0, entran = 0;
+    type Item = { r: WorkbookRow; cajas: number; valor: number; traspaso: number; sucursales: number; entra: boolean; pendiente: boolean; costo: string | null; sinConfirmar: boolean; seCaptura: boolean };
+    const grupos = new Map<string, { id: string; nombre: string; items: Item[]; cajas: number; valor: number; sinCosto: number; porElegir: boolean; minimo: string | null }>();
+    let valor = 0, traspaso = 0, entran = 0, pendientes = 0, porCompletar = 0;
     const rows = this.selRows();
     for (const r of rows) {
       const cajas = this.sumCajas(r);
@@ -3364,26 +3416,41 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       const tr = this.prodTr(r.product_id);
       const sucursales = this.branchBuys(r).filter((b) => this.qtyOf(r, b) > 0).length;
       const entra = cajas > 0 || tr > 0;
-      const id = r.supplier_id || 'none';
+      // [PQ.203] Sin proveedor o sin costo no hay importe que sumar: se cuenta aparte.
+      const ca = cajas > 0 && this.comprarA.abierta(r) ? this.resumenComprarA(r) : null;
+      const pendiente = !!ca && ca.estado !== 'ok';
+      // Lo que se captura a mano se queda arriba aunque ya tenga su costo: así no brinca al teclearlo y se puede revisar.
+      const seCaptura = !!ca && (pendiente || ca.motivo != null);
+      if (ca?.estado === 'falta' || ca?.estado === 'sin_proveedor') porCompletar++;
+      const prov = this.provDe(r);
+      const id = prov?.id || 'none';
       let g = grupos.get(id);
       if (!g) {
-        const m = r.supplier_id ? minimos.get(r.supplier_id) : undefined;
-        g = { id, nombre: r.supplier_name || 'Sin proveedor', items: [], cajas: 0, valor: 0, minimo: m ? this.textoMinimo(m) : null };
+        const m = minimos.get(id);
+        const porElegir = !prov && this.comprarA.abierta(r);
+        g = { id, nombre: prov?.name || (porElegir ? 'Falta elegir proveedor' : 'Sin proveedor'), items: [], cajas: 0, valor: 0, sinCosto: 0, porElegir, minimo: m ? this.textoMinimo(m) : null };
         grupos.set(id, g);
       }
-      g.items.push({ r, cajas, valor: v, traspaso: tr, sucursales, entra });
-      g.cajas += cajas; g.valor += v;
-      valor += v; traspaso += tr; if (entra) entran++;
+      g.items.push({ r, cajas, valor: v, traspaso: tr, sucursales, entra, pendiente, seCaptura,
+        costo: ca && !seCaptura ? textoCosto(ca) : null, sinConfirmar: !!ca && !seCaptura && !ca.confirmado });
+      g.cajas += cajas;
+      if (pendiente) { pendientes++; g.sinCosto++; } else { g.valor += v; valor += v; }
+      traspaso += tr; if (entra) entran++;
     }
-    const lista = [...grupos.values()].sort((a, b) => b.valor - a.valor);
-    for (const g of lista) g.items.sort((a, b) => b.valor - a.valor);
-    return { grupos: lista, productos: rows.length, proveedores: lista.length, valor, traspaso, entran };
+    // Lo que se captura, primero y por nombre: con el importe, cada costo tecleado movería la lista.
+    const cap = (g: { items: Item[] }) => Number(g.items.some((i) => i.seCaptura));
+    const lista = [...grupos.values()].sort((a, b) => cap(b) - cap(a) || Number(b.porElegir) - Number(a.porElegir)
+      || (cap(a) ? a.nombre.localeCompare(b.nombre) : b.valor - a.valor));
+    for (const g of lista) g.items.sort((a, b) => Number(b.seCaptura) - Number(a.seCaptura)
+      || (a.seCaptura ? a.r.nombre.localeCompare(b.r.nombre) : b.valor - a.valor));
+    return { grupos: lista, productos: rows.length, proveedores: lista.filter((g) => !g.porElegir).length, valor, traspaso, entran, pendientes, porCompletar };
   });
   readonly carritoSub = computed(() => {
     const c = this.carrito();
     if (!c.productos) return null;
     return `${c.productos} producto${c.productos === 1 ? '' : 's'} · ${c.proveedores} proveedor${c.proveedores === 1 ? '' : 'es'} · comprar ${this.money(c.valor)} con impuestos`
-      + (c.traspaso > 0 ? ` · traspaso ${this.money(c.traspaso)} con impuestos` : '');
+      + (c.traspaso > 0 ? ` · traspaso ${this.money(c.traspaso)} con impuestos` : '')
+      + (c.pendientes ? ` · ${c.pendientes} sin proveedor o costo` : '');
   });
 
   /**
@@ -3417,14 +3484,136 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
   // mismo que se va a ordenar. Antes venían del servidor y no se movían al editar.
   sumCajas(r: WorkbookRow): number { return this.branchBuys(r).reduce((s, b) => s + this.qtyOf(r, b), 0); }
   sumPiezas(r: WorkbookRow): number { return this.sumCajas(r) * (Number(r.uxc) || 1); }
-  sumValor(r: WorkbookRow): number { return this.branchBuys(r).reduce((s, b) => s + this.qtyOf(r, b) * b.cc, 0); }
+  sumValor(r: WorkbookRow): number { return this.branchBuys(r).reduce((s, b) => s + this.qtyOf(r, b) * this.ccOf(r, b), 0); }
   /**
    * `[PQ.162]` Lo que se va a PAGAR (Edgar, 2026-11-27: «se paga con impuestos… para no sobrecomprar»):
    * el valor de cada sucursal más el IVA y el IEPS de su ficha en Kepler, con la fórmula con que la OC
    * arma su total. `sumValor` se queda SIN: es lo que se guarda en la requisición, lo que Kepler escribe
    * en el renglón y contra lo que se mide el mínimo del proveedor (capturado sin saber su base).
    */
-  valorCI(r: WorkbookRow, b: BranchBuy): number { return conImpuestos(this.qtyOf(r, b) * b.cc, b.imp); }
+  valorCI(r: WorkbookRow, b: BranchBuy): number { return conImpuestos(this.qtyOf(r, b) * this.ccOf(r, b), b.imp); }
+
+  // ── `[PQ.203]` A QUIÉN SE LE COMPRA (sólo las líneas encendidas) ─────────────
+  /** El costo de caja del renglón, sin impuestos: el del proveedor elegido. Mientras falta, el de la mesa (y no se genera). */
+  ccOf(r: WorkbookRow, b: BranchBuy): number {
+    if (!this.comprarA.abierta(r)) return b.cc;
+    const c = this.comprarA.costo(r.product_id, this.whIdByCode().get(b.code));
+    return c.estado === 'ok' ? c.costo : b.cc;
+  }
+  /** De dónde sale el costo de `ccOf`: lo dice el PDF. */
+  private origenCosto(r: WorkbookRow, b: BranchBuy): OrigenCosto {
+    const c = this.comprarA.abierta(r) ? this.comprarA.costo(r.product_id, this.whIdByCode().get(b.code)) : null;
+    return c?.estado === 'ok' ? c.fuente : 'ficha';
+  }
+  /** A nombre de quién sale la compra. `null` = sin proveedor, o falta elegirlo. */
+  provDe(r: WorkbookRow): ProveedorRef | null {
+    if (this.comprarA.abierta(r)) return this.comprarA.proveedor(r.product_id);
+    return r.supplier_id ? { id: r.supplier_id, name: r.supplier_name || '' } : null;
+  }
+  /** El elegido, cuando no es la línea. */
+  otroProveedor(r: WorkbookRow): ProveedorRef | null {
+    const p = this.comprarA.abierta(r) ? this.comprarA.proveedor(r.product_id) : null;
+    return p && p.id !== r.supplier_id ? p : null;
+  }
+  /** Sin elegir todavía no va a nadie: no cuenta para el pedido típico de la línea. */
+  private vaASuLinea(r: WorkbookRow): boolean { return this.provDe(r)?.id === r.supplier_id; }
+  /** Con cantidad, juzga esas sucursales; sin ella, todas: el costo se puede ver antes de pedir. */
+  resumenComprarA(r: WorkbookRow): ResumenComprarA {
+    const bs = this.branchBuys(r), con = bs.filter((b) => this.qtyOf(r, b) > 0), ids = this.whIdByCode();
+    return resumir((con.length ? con : bs).map((b) => this.comprarA.costo(r.product_id, ids.get(b.code))));
+  }
+  private readonly proveedoresTodos = computed<ProveedorRef[]>(() => (this.filters()?.suppliers ?? []).map((s) => ({ id: s.id, name: s.name })));
+  /** Se arma una vez por lectura: el selector reinicia su lista si recibe otro arreglo en cada vuelta. */
+  private readonly opcionesMap = computed(() => {
+    const m = new Map<string, GrupoProveedores[]>();
+    for (const r of this.filasComprarA()) m.set(r.product_id, this.comprarA.opciones(r, this.proveedoresTodos()));
+    return m;
+  });
+  private readonly sinOpciones: GrupoProveedores[] = [];
+  opcionesComprarA(r: WorkbookRow): GrupoProveedores[] { return this.opcionesMap().get(r.product_id) ?? this.sinOpciones; }
+  /** Los productos de una línea encendida que están abiertos o en la requisición: los únicos de los que se pide el dato. */
+  private readonly filasComprarA = computed(() => {
+    const sel = this.selected(), ab = this.wbOpen();
+    return [...this.knownRows().values()].filter((r) => (sel.has(r.product_id) || ab.has(r.product_id)) && this.comprarA.abierta(r));
+  });
+  private readonly pideComprarA = effect(() => {
+    const ids = this.whIdByCode(), pares: { product_id: string; warehouse_id: string }[] = [];
+    for (const r of this.filasComprarA()) {
+      for (const b of this.branchBuys(r)) { const w = ids.get(b.code); if (w) pares.push({ product_id: r.product_id, warehouse_id: w }); }
+    }
+    if (pares.length) this.comprarA.pedir(pares);
+  });
+
+  private buscarProveedor(grupos: readonly GrupoProveedores[], id: string): ProveedorRef | null {
+    for (const g of grupos) { const x = g.items.find((i) => i.value === id); if (x) return { id, name: x.label }; }
+    return null;
+  }
+  elegirProveedor(r: WorkbookRow, id: string, enRequisicion = false): void {
+    const p = this.buscarProveedor(this.opcionesComprarA(r), id);
+    if (!p) return;
+    this.comprarA.elegir([r.product_id], p);
+    this.cambiando.set(null);
+    this.marcarSucio();
+    // En la requisición el producto se muda al grupo del elegido: el foco se va con él, y si falta el costo, ahí.
+    const costo = this.resumenComprarA(r).estado === 'falta' ? '-c' : '';
+    if (enRequisicion) afterNextRender(() => document.getElementById('cax-' + r.product_id + costo)?.focus(), { injector: this.injector });
+  }
+  /** El producto completo que la persona abrió para cambiarle el proveedor. */
+  private readonly cambiando = signal<string | null>(null);
+  editaProveedor(r: WorkbookRow): boolean { return this.cambiando() === r.product_id; }
+  cambiarProveedor(r: WorkbookRow): void {
+    this.cambiando.set(r.product_id);
+    afterNextRender(() => document.getElementById('cax-' + r.product_id)?.focus(), { injector: this.injector });
+  }
+  /** Lleva al siguiente producto sin proveedor o sin costo; si ya no hay, al botón de generar. */
+  irAlQueFalta(desde?: string): void {
+    if (!this.carritoAbierto()) this.abrirCarrito();
+    // Espera a que se pinte y a que el cajón, al abrirse, termine de tomar el foco.
+    afterNextRender(() => setTimeout(() => {
+      const items = this.carrito().grupos.flatMap((g) => g.items);
+      const i = desde ? items.findIndex((x) => x.r.product_id === desde) : -1;
+      const sig = [...items.slice(i + 1), ...items.slice(0, i + 1)].find((x) => x.pendiente);
+      const id = sig && 'cax-' + sig.r.product_id;
+      const el = sig ? document.getElementById(id + '-c') ?? document.getElementById(id!) : document.querySelector<HTMLElement>('.pr-cart-generar button');
+      el?.focus();
+      el?.scrollIntoView?.({ block: 'center' });
+    }), { injector: this.injector });
+  }
+  capturarCosto(r: WorkbookRow, monto: number | null): void { this.comprarA.capturar(r.product_id, monto); this.marcarSucio(); }
+
+  /** Lo que se está preguntando en «comprar todo a»: si la persona dice que no, el selector regresa a lo que había. */
+  private readonly ordenEnDuda = signal<{ linea: string; id: string } | null>(null);
+  readonly ordenesCompletas = computed(() => {
+    const m = new Map<string, WorkbookRow[]>();
+    for (const r of this.selRows()) if (r.supplier_id && this.comprarA.abierta(r)) (m.get(r.supplier_id) ?? m.set(r.supplier_id, []).get(r.supplier_id)!).push(r);
+    const duda = this.ordenEnDuda();
+    return [...m].map(([id, rs]) => {
+      const provs = new Set(rs.map((r) => this.comprarA.proveedor(r.product_id)?.id ?? null));
+      return {
+        id, nombre: rs[0].supplier_name || '', productos: rs.length, opciones: this.comprarA.opcionesDeLinea(rs[0], this.proveedoresTodos()),
+        valor: duda?.linea === id ? duda.id : provs.size === 1 ? [...provs][0] : null,
+      };
+    });
+  });
+  /** D57 y su escenario 17: reemplazar lo elegido producto por producto se pregunta antes. */
+  elegirOrdenCompleta(linea: string, id: string): void {
+    const o = this.ordenesCompletas().find((x) => x.id === linea);
+    const p = o && this.buscarProveedor(o.opciones, id);
+    if (!p) return;
+    const pids = this.selRows().filter((r) => r.supplier_id === linea).map((r) => r.product_id);
+    const cambia = pids.filter((pid) => { const e = this.comprarA.loEligio(pid); return !!e && e.id !== id; }).length;
+    const aplicar = () => { this.ordenEnDuda.set(null); this.comprarA.elegir(pids, p); this.marcarSucio(); };
+    // Todos al mismo, elegidos juntos: no hay trabajo por producto que perder.
+    if (!cambia || new Set(pids.map((pid) => this.comprarA.loEligio(pid)?.id)).size === 1) { aplicar(); return; }
+    this.ordenEnDuda.set({ linea, id });
+    this.confirm.confirm({
+      header: '¿Cambiar de proveedor todos los productos?',
+      message: `Ya elegiste otro proveedor en ${cambia === 1 ? '1 producto' : cambia + ' productos'}. Se reemplaza por ${p.name}.`,
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Cambiar todos', rejectLabel: 'Dejar como está', rejectButtonStyleClass: 'p-button-text', defaultFocus: 'reject',
+      accept: aplicar, reject: () => this.ordenEnDuda.set(null),
+    });
+  }
   sumValorCI(r: WorkbookRow): number { return this.branchBuys(r).reduce((s, b) => s + this.valorCI(r, b), 0); }
   cajaCI(r: WorkbookRow): number { return conImpuestos(Number(r.caja_cost) || 0, r.imp); }
   /** `[PQ.162]` Alguna sucursal con pedido no tiene tasa en Kepler: su monto va sin impuestos y se dice. */
@@ -3740,7 +3929,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     const catalogo = this.filters()?.suppliers ?? [];
     for (const r of this.selRows()) {
       const cajas = this.sumCajas(r);
-      if (!r.supplier_id || cajas <= 0) continue;
+      if (!r.supplier_id || cajas <= 0 || !this.vaASuLinea(r)) continue;
       const s = catalogo.find((x) => x.id === r.supplier_id);
       const minCajas = Number(s?.min_order_boxes) > 0 ? Number(s?.min_order_boxes) : null;
       const minMonto = Number(s?.min_order_amount) > 0 ? Number(s?.min_order_amount) : null;
@@ -3920,7 +4109,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
 
     const cajas = this.sumCajas(r);
     const importe = this.sumValorCI(r);   // [PQ.164]
-    const costos = new Set(rows.map((b) => Math.round(b.cc * 100)));
+    const costos = new Set(rows.map((b) => Math.round(this.ccOf(r, b) * 100)));
 
     const avisos: string[] = [];
     const sinCalc = this.branchBuys(r).filter((b) => b.rung).length;
@@ -3928,6 +4117,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       avisos.push(`${sinCalc} almacén${sinCalc === 1 ? '' : 'es'} sin pedido calculado: su divisor de cajas `
         + 'no cuadra con lo que se pagó al proveedor. Revisar antes de comprar; el total puede venir corto.');
     }
+    if (this.pendientesComprarA([r]).length) avisos.push(AVISO_SIN_COMPLETAR);
     const tran = Number(r.transito_cajas) || 0;
     if (tran > 0) {
       avisos.push(`Hay ${txt(tran)} en órdenes de compra abiertas que todavía no llegan. Confirmar con el proveedor antes de duplicar el pedido.`);
@@ -3939,13 +4129,13 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       elaboro: this.auth.user()?.username || 'Compras',
       coberturaDias: this.coberturaSucursal ? this.coberturaCorta() : this.coverage,
       producto: {
-        sku: r.sku, nombre: r.nombre, proveedor: r.supplier_name || '',
+        sku: r.sku, nombre: r.nombre, proveedor: this.provDe(r)?.name || '',
         uxc, unidad: this.unidadBase(r),
-        transitoTxt: tran > 0 ? txt(tran) : null,
+        transitoTxt: tran > 0 ? txt(tran) : null, origenes: [...new Set(rows.map((b) => this.origenCosto(r, b)))],
       },
       resumen: {
         pedidoTxt: txt(cajas),
-        precio: precioPorCaja(rows.map((b) => ({ cajas: this.qtyOf(r, b), costoCaja: b.cc }))),   // [PQ.195]
+        precio: precioPorCaja(rows.map((b) => ({ cajas: this.qtyOf(r, b), costoCaja: this.ccOf(r, b) }))),   // [PQ.195]
         precioVaria: costos.size > 1,
         importe,
         entregas: entregas.map((e) => ({ code: e.code, name: e.name })),
@@ -3961,12 +4151,13 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     const lineas: LineaCompra[] = this.buyLines().map((l) => {
       const to = l.toCode ?? l.b.code;
       return {
-        supplierId: l.r.supplier_id, supplierName: l.r.supplier_name || '',
+        supplierId: this.provDe(l.r)?.id ?? null, supplierName: this.provDe(l.r)?.name || (this.comprarA.abierta(l.r) ? 'Falta elegir proveedor' : ''),
         productId: l.r.product_id, sku: l.r.sku, nombre: l.r.nombre,
         uxc: Number(l.r.uxc), unidad: this.unidadBase(l.r), et: this.etOf(l.r),
         branchCode: l.b.code, branchName: l.b.name,
         entregaCode: to, entregaName: l.toCode ? this.nameOf(to) : l.b.name,
-        cajas: l.qty, valor: this.valorCI(l.r, l.b), costoCaja: l.b.cc,   // [PQ.164] · [PQ.195]
+        cajas: l.qty, valor: this.valorCI(l.r, l.b), costoCaja: this.ccOf(l.r, l.b),   // [PQ.164] · [PQ.195]
+        origenCosto: this.origenCosto(l.r, l.b),
       };
     });
     const avisos: string[] = [];
@@ -3975,6 +4166,9 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       avisos.push(`${sinCalc} renglón(es) sucursal-producto sin pedido calculado: su divisor de cajas no cuadra con lo `
         + 'que se pagó al proveedor. Revisar antes de comprar; esos totales pueden venir cortos.');
     }
+    if (this.pendientesComprarA(this.selRows()).length) avisos.push(AVISO_SIN_COMPLETAR);
+    // [PQ.203] Un pedido con productos de otra línea no se compara contra el típico de ese proveedor.
+    const conOtraLinea = new Set(this.selRows().map((r) => this.otroProveedor(r)?.id));
     const n = this.selCount();
     return {
       emitido: new Date(),
@@ -3986,7 +4180,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       hojas: agruparPorProveedor(lineas).map((h) => {
         const s = (this.filters()?.suppliers ?? []).find((x) => x.id === h.supplierId);
         const e = evaluarPedidoTipico(h.cajas, h.valor, s?.min_order_boxes, s?.min_order_amount);
-        return e.nivel === 'sin_dato' ? h : { ...h, tipico: e };
+        return e.nivel === 'sin_dato' || conOtraLinea.has(h.supplierId ?? undefined) ? h : { ...h, tipico: e };
       }),
       avisos,
     };
@@ -5001,6 +5195,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     // cambio de filtro sería un viaje por clic para un dato que se mueve una vez al día.
     this.cargarDeuda();
     this.cargarAvisoCiclo();
+    this.comprarA.cargarLineas();
     this.api.filters().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (f) => this.filters.set(f),
       error: (e) => this.toast.add({
@@ -5422,7 +5617,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     if (el && el.isConnected) setTimeout(() => el.focus(), 0);
   }
   abrirCarrito(): void { this.recordarFoco(); this.carritoAbierto.set(true); }
-  cerrarCarrito(abierto: boolean): void { this.carritoAbierto.set(abierto); if (!abierto) this.volverFoco(); }
+  cerrarCarrito(abierto: boolean): void { this.carritoAbierto.set(abierto); this.cambiando.set(null); if (!abierto) this.volverFoco(); }
 
   /**
    * `[RA-UX.10]` Abrir un producto lo MUESTRA. Medido en vivo: el desglose nacía debajo del borde y
@@ -6348,12 +6543,22 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
         detail: `${sinWh} renglón(es) quedan fuera: no se pudo resolver su almacén. Recarga la página.` });
     }
 
+    // `[PQ.203]` Sin proveedor o sin costo no hay requisición: se completa en el cajón, que los trae primero.
+    const faltan = this.pendientesComprarA([...new Set(buyL.map((l) => l.r))]).length;
+    if (faltan) {
+      this.toast.add({ severity: 'warn', life: 8000, summary: faltan === 1 ? 'Falta completar 1 producto' : `Falta completar ${faltan} productos`,
+        detail: 'Elige a quién se le compra y captura el costo donde se pide.' });
+      this.abrirCarrito();
+      return;
+    }
+    const provId = (r: WorkbookRow) => this.provDe(r)?.id ?? null;
+
     const dtos: CreateRequisitionDto[] = [];
     // RA-PRO.48 — la COMPRA se agrupa por (proveedor × dónde ENTREGA el proveedor), no por la
     // sucursal que la necesita. Consolidar significa exactamente eso: una sola entrega en el CEDIS.
     const buyGroups = new Map<string, typeof buyL>();
     for (const l of buyL) {
-      const k = `${l.r.supplier_id || 'none'}|${l.toWh ?? l.wh}`;
+      const k = `${provId(l.r) || 'none'}|${l.toWh ?? l.wh}`;
       (buyGroups.get(k) ?? buyGroups.set(k, []).get(k)!).push(l);
     }
     // `[RQ.8]` Dónde quedó cada compra dentro de `dtos`, para que su bajada la pueda señalar.
@@ -6365,16 +6570,17 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
         : '';
       idxCompra.set(k, dtos.length);
       dtos.push({
-        warehouse_id: (ls[0].toWh ?? ls[0].wh)!, supplier_id: ls[0].r.supplier_id || null, source_type: 'supplier',
+        warehouse_id: (ls[0].toWh ?? ls[0].wh)!, supplier_id: provId(ls[0].r), source_type: 'supplier',
         notes: `Demand-driven (venta × cobertura ${this.coberturaCorta()}) — por sucursal${nota}`,
         lines: ls.map<CreateRequisitionLine>((l) => ({
-          product_id: l.r.product_id, supplier_id: l.r.supplier_id || null, source_type: 'supplier',
+          product_id: l.r.product_id, supplier_id: provId(l.r), source_type: 'supplier',
           // `[RA-FIX.1]` La sucursal del renglón del desglose — el dato que el comprador capturó
           // y que hasta hoy se tiraba. `l.wh` es quién la NECESITA; el encabezado lleva `toWh`,
           // que es dónde ENTREGA el proveedor. En una compra directa son el mismo almacén; en una
           // consolidada no, y ésa es justamente la que no se podía reconstruir.
           destination_warehouse_id: l.wh ?? null,
-          on_hand: l.b.exis, suggested_qty: l.b.seed, final_qty: l.qty, unit_cost: l.b.cc,
+          on_hand: l.b.exis, suggested_qty: l.b.seed, final_qty: l.qty, unit_cost: this.ccOf(l.r, l.b),
+          ...this.fuenteDelCosto(l.r, l.wh),
         })),
       });
     }
@@ -6397,7 +6603,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       // ahí no hay UNA compra que la origine y apuntar a la primera sería inventar la liga. Se
       // deja `null` y el detalle lo declara. ⛔ La otra salida —partir también la bajada por
       // proveedor— multiplicaría los documentos, que es justo lo que esta fase vino a bajar.
-      const provs = new Set(ls.map((l) => l.r.supplier_id || 'none'));
+      const provs = new Set(ls.map((l) => provId(l.r) || 'none'));
       const compraIdx = provs.size === 1
         ? idxCompra.get(`${[...provs][0]}|${ls[0].toWh}`)
         : undefined;
@@ -6411,7 +6617,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
           // la columna significa lo mismo en los dos tipos — "quién necesita esta cantidad" — y
           // una columna que sólo se llena a veces obliga a un `CASE` en cada consulta.
           destination_warehouse_id: l.wh ?? null,
-          suggested_qty: l.qty, final_qty: l.qty, unit_cost: l.b.cc,
+          suggested_qty: l.qty, final_qty: l.qty, unit_cost: this.ccOf(l.r, l.b),
           // `[PQ.197]` La bajada sale en la unidad del renglón de «Pedir», que es donde se capturó.
           ...this.enQueSeLevanto(levantadaEnMesa(l.qty, this.unitOfBranch(l.r, l.b), this.escOf(l.r),
             { mayor: Number(l.r.uxc) || 1, cajaDestino: Number(l.r.uxc) || 1 })),
@@ -6443,6 +6649,15 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     this.recordarFoco();
     this.plan.set(dtos);
     this.planVisible = true;
+  }
+
+  /** `[PQ.203]` Los que se piden y todavía no tienen proveedor o costo. */
+  private pendientesComprarA(rs: readonly WorkbookRow[]): WorkbookRow[] {
+    return rs.filter((r) => this.comprarA.abierta(r) && this.sumCajas(r) > 0 && this.resumenComprarA(r).estado !== 'ok');
+  }
+  private fuenteDelCosto(r: WorkbookRow, wh: string | undefined): Pick<CreateRequisitionLine, 'supplier_cost_source'> {
+    const c = this.comprarA.abierta(r) ? this.comprarA.costo(r.product_id, wh) : null;
+    return c?.estado === 'ok' ? { supplier_cost_source: c.fuente } : {};
   }
 
   /** `[RQ.8]` Lo que el próximo clic va a crear. Vacío = no hay nada en vuelo. */
@@ -6678,6 +6893,8 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
           this.repetido.set(String(e.error.message || 'Este lote repite lo que ya generaste hace poco.'));
           return;
         }
+        // [PQ.203] Un costo o una línea que cambió con la pantalla abierta: se vuelve a leer para el siguiente intento.
+        if (e?.status === 400) this.comprarA.refrescar();
         // No se cierra el diálogo: lo que se intentó sigue a la vista para poder reintentar.
         this.toast.add({
           severity: 'error', life: 15000, summary: 'No se creó NINGUNA requisición',
@@ -6756,13 +6973,13 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     if (!buyL.length && !tr.length) { this.toast.add({ severity: 'warn', summary: 'Nada que exportar' }); return; }
     const lines: PedidoExportLine[] = [
       ...buyL.map<PedidoExportLine>((l) => ({
-        warehouse_code: l.b.code, supplier_name: l.r.supplier_name,
+        warehouse_code: l.b.code, supplier_name: this.provDe(l.r)?.name ?? null,
         // RA-PRO.48 — el XLSX tiene que decir dónde entregar, que es media instrucción al proveedor.
         deliver_to: l.toCode,
         sku: l.r.sku, nombre: l.r.nombre, abc_class: this.abcOf(l.r.product_id),
         sell_daily: l.b.vta / 30.4, days_cover: this.diasInv(l.r, l.b),
         on_hand: l.b.exis, in_transit: l.r.transito_cajas ?? undefined, suggested_qty: l.b.seed,
-        uxc: l.r.uxc, cajas: l.qty, piezas: piezasDeCajas(l.qty, l.r.uxc), unit_cost: l.b.cc, line_cost: l.qty * l.b.cc,
+        uxc: l.r.uxc, cajas: l.qty, piezas: piezasDeCajas(l.qty, l.r.uxc), unit_cost: this.ccOf(l.r, l.b), line_cost: l.qty * this.ccOf(l.r, l.b),
       })),
       ...tr.map<PedidoExportLine>((r) => ({
         warehouse_code: r.warehouse_code, supplier_name: `TRASPASO desde ${this.sucNom(r.from_code)}`,

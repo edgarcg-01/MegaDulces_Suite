@@ -40,6 +40,10 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
         @if (d().proveedor) { <button type="button" class="ng-lnk" (click)="abrir.emit('descuentos')">Descuentos ›</button> }
       </div>
 
+      @if (compraA(); as otro) {
+        <!-- [PQ.203] Lo pagado y las condiciones son de la línea, no de a quien se le compra. -->
+        <p class="ng-faint ng-decl">Lo pagado y las condiciones son de {{ d().proveedor?.nombre || 'la línea' }}, no de {{ otro }}.</p>
+      }
       <div class="ng-cifras">
         <div><div class="ng-k">Costo hoy</div><div class="ng-v num">{{ dinero(cajaHoy()) }}</div>
           <div class="ng-s">{{ porBase(d().costo.reposicion_base) }}</div></div>
@@ -73,7 +77,7 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
           }
         </div>
       } @else {
-        <div class="ng-faint ng-decl">Sin compras a este proveedor en 12 meses: no hay lo pagado contra qué negociar.</div>
+        <div class="ng-faint ng-decl">Sin compras a {{ d().proveedor?.nombre || 'este proveedor' }} en 12 meses: no hay lo pagado contra qué negociar.</div>
       }
 
       <div class="ng-calc">
@@ -186,6 +190,8 @@ export class PedidoNegociacionPanelComponent {
   readonly tipicoTitle = input('');
   /** Surtido del proveedor (0–1), el mismo de la fila. */
   readonly surte = input<number | null>(null);
+  /** `[PQ.203]` A quién se le compra, cuando no es la línea: el panel sigue hablando de la línea y lo dice. */
+  readonly compraA = input<string | null>(null);
   readonly links = input<EnlacesNegociacion>({ costos: false, descuentos: false, proveedores: false });
   /** `[RA-NEG.3]` Qué detalle abrir en el panel lateral del pedido. */
   readonly abrir = output<'historial' | 'descuentos'>();
