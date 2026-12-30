@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, linkedSignal, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
@@ -19,6 +19,8 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { isoLocalDate, makeDebouncedSearch, makeLazyLoad } from '../../../shared/util';
+import { AuthService } from '../../../core/services/auth.service';
+import { Permission } from '../../../core/constants/permissions';
 import { PreciosService } from '../precios.service';
 import { NOMBRE_ORDEN, generarPdfPrecios } from '../precios-lista-pdf';
 import { ComprasPreciosHistoriaComponent } from './compras-precios-historia.component';
@@ -41,7 +43,7 @@ const ORDENES: OrdenListaPrecios[] = ['articulo', 'linea', 'tipo', 'grupo'];
 @Component({
   selector: 'app-compras-catalogo-precios',
   standalone: true,
-  imports: [
+  imports: [RouterLink, 
     FormsModule, TableModule, SelectModule, CheckboxModule, DatePickerModule, ButtonModule, TooltipModule, ToastModule,
     CatalogoMenuComponent, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SidePeekComponent,
     ContextHelpComponent, ComprasPreciosHistoriaComponent,
@@ -195,7 +197,12 @@ const ORDENES: OrdenListaPrecios[] = ['articulo', 'linea', 'tipo', 'grupo'];
               </tr>
               <tr class="lp-auto">
                 <td></td>
-                <td class="lp-auto-k">Cambio automático</td>
+                <td class="lp-auto-k">Cambio automático
+                  @if (puedeProponer()) {
+                    <a class="lp-proponer" routerLink="/compras/catalogo/cambios/nuevo" [queryParams]="{ sku: f.sku, cambia: 'volumen' }"
+                       [attr.aria-label]="'Proponer precio por volumen de ' + f.nombre">Proponer cambio</a>
+                  }
+                </td>
                 @for (n of [1, 2, 3]; track n) {
                   <td class="comm-num lp-mono">
                     @if (unidad(f, n); as u) {
@@ -271,6 +278,7 @@ const ORDENES: OrdenListaPrecios[] = ['articulo', 'linea', 'tipo', 'grupo'];
     .lp-cambio.is-sube { color: var(--c-text-1); }
     .lp-auto > td { font-size: var(--fs-xs); color: var(--c-text-2); padding-top: 0; }
     .lp-auto-k { font-style: italic; }
+    .lp-proponer { margin-left: var(--sp-2); font-style: normal; }
     .lp-tenue { color: var(--c-text-3); }
     .lp-vacio { text-align: center; padding: 1.5rem; color: var(--c-text-2); }
     .lp-notas { margin-top: 1rem; font-size: var(--fs-xs); color: var(--c-text-2); line-height: 1.5; }
@@ -286,6 +294,8 @@ export class ComprasCatalogoPreciosComponent {
   readonly hoyComoFecha = new Date();
   readonly opcionesOrden = ORDENES.map((o) => ({ label: `Por ${NOMBRE_ORDEN[o]}`, value: o }));
   private readonly api = inject(PreciosService);
+  private readonly auth = inject(AuthService);
+  readonly puedeProponer = computed(() => this.auth.user()?.permissions?.[Permission.COMMERCIAL_PRICE_CHANGE_PROPONER] === true);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly toast = inject(MessageService);
