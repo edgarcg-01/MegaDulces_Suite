@@ -1480,6 +1480,25 @@ crédito llegan sin factura viva que cubrir (anticipo de verdad, o una factura q
 **✅ Respuesta de Edgar (2026-12-30): sí a D23, primero la medición.** Con la cifra se decide, junto con quien lleva lo fiscal. Hasta entonces
 el anticipo se sigue capturando en Kepler, como hoy.
 
+**Medido el 2026-12-30** (lectura de producción autorizada por Francisco, sólo lectura, del 1 de enero al 29 de diciembre de 2026):
+
+- **En todo el año hay 3 `U-A-40`, los tres en CEDIS** (febrero, mayo y julio; el de mayo, cancelado). Ninguno en Padre Hidalgo, Canindo
+  ni Morelia Abastos, las tres que dan crédito, y ninguno desde julio.
+- **No se timbran:** los dos vivos no tienen ficha de CFDI (`kdfe33m1`).
+- **No se aplican:** los dos siguen sin aplicar a ningún documento (`kdm5`), así que no hay tiempo de aplicación que medir.
+- **Control:** la misma consulta con el tipo `7` encuentra los cobros `U-A-7` de diciembre en las tres sucursales de crédito; el cero de
+  anticipos no es el filtro.
+- **Los depósitos de clientes** (la lectura del 28-dic, del 1 al 24 de diciembre): de 88 que CAU reconoce por clave o RFC, 75 ya tienen su
+  `U-A-7` aplicado a facturas, 8 traen la clave y no tienen cobro ni una factura que cuadre sola, y 5 no se identifican.
+
+**Qué quiere decir.** En Kepler el anticipo de cliente casi no se usa: proponerlo desde la bandeja no traduce algo que la gente ya hace, abre
+una práctica nueva y fiscal (el anticipo lleva su CFDI y otro documento para aplicarlo). Los 8 sin cobro parecen más un pago que cubre
+varias facturas (lo reparte CAU.4.5) o un cobro que todavía no se captura que un anticipo. **No medido:** los cobros `U-A-7` vivos sin
+aplicar, el dinero que el cliente dejó a favor («anticipo de hecho»); sale de otra lectura.
+
+⬜ **Propuesta de Francisco con esta cifra (2026-12-30), falta decidirla con Edgar y con quien lleva lo fiscal: no abrir R4b por ahora.** Lo
+que queda va a R4a y a «Por decidir»; si Contabilidad quiere empezar a usar el anticipo, se decide aparte con ella.
+
 Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada ficha pasa por una crítica de Codex en sólo lectura.
 
 ## Bitácora
@@ -1587,3 +1606,7 @@ Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada fic
   desde el 29-dic las ocho tiendas anotan `SSMMDDV`. Comprobado con el código de `main` y un renglón armado: en ventanilla de BBVA el número
   va pegado al folio y esa pantalla no lo ve; en Practicaja, que lo separa, sí. Esta bandeja lo lee en los dos. Es sólo lectura y es de
   Edgar, no de Francisco: `[CB.132.5]`. Mientras, un «sin referencia» de BBVA ahí no prueba que la tienda no la puso.
+- **2026-12-30 (R4b medido)** — Con lectura de producción autorizada por Francisco: en todo 2026 hay tres anticipos de cliente (`U-A-40`),
+  los tres en CEDIS, sin timbrar y sin aplicar; ninguno en las sucursales de crédito. La propuesta para D23 es no abrir R4b por ahora; se
+  decide con Edgar y con quien lleva lo fiscal. Lección: la pregunta «¿cómo lo capturan hoy?» se contesta antes de diseñar; aquí la
+  respuesta fue que casi nadie lo hace.
