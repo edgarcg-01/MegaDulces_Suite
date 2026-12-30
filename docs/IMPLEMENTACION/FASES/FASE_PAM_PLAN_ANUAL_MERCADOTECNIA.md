@@ -22,7 +22,7 @@ MÉTRICA:  acciones del año con su impacto medido — HOY: 0 (prod, 2026-12-16,
 CAPA TOPE: C4
 ÁREA:      Trade
 DUEÑO:     Francisco (R0–R4); valida Edgar
-ESTADO:    🔨 — R0 en curso; R1.1, el calendario del mes, en prod con #868 (2026-12-23); R1.2, el acuerdo nace en el calendario, en prod con #885 (2026-12-23), con su migración aplicada; R1.3, el plan del proveedor, con su ficha firmada: Edgar dio su «sí» el 2026-12-23; C0, la base, en prod con #902 (2026-12-24); C1, las reglas y el avance, en prod con #912 (2026-12-24); C2a, el servicio del plan, en prod con #916 (2026-12-24); C2b, la liga dentro de Acuerdos, en prod con #928 (2026-12-28); C3a, las pantallas Planes del año y Plan del proveedor, en prod con #930 (2026-12-29); C3b, lo de Acuerdos, en prod con #934 (2026-12-29); C4, carreras, escala y alto contraste medidos en una copia local (2026-12-29); faltan la llave en prod, el uso con su papel y el ensayo de enero
+ESTADO:    🔨 — R0 en curso; R1.1, el calendario del mes, en prod con #868 (2026-12-23); R1.2, el acuerdo nace en el calendario, en prod con #885 (2026-12-23), con su migración aplicada; R1.3, el plan del proveedor, con su ficha firmada: Edgar dio su «sí» el 2026-12-23; C0, la base, en prod con #902 (2026-12-24); C1, las reglas y el avance, en prod con #912 (2026-12-24); C2a, el servicio del plan, en prod con #916 (2026-12-24); C2b, la liga dentro de Acuerdos, en prod con #928 (2026-12-28); C3a, las pantallas Planes del año y Plan del proveedor, en prod con #930 (2026-12-29); C3b, lo de Acuerdos, en prod con #934 (2026-12-29); C4, carreras, escala y alto contraste medidos en una copia local (2026-12-29); faltan la llave en prod, el uso con su papel y el ensayo de enero; R1.4, TOP 52 y folleto, con su ficha en la fase (2026-12-29): Francisco contestó D53 a D62 y espera el «sí» de Edgar con D63 a D67
 ```
 
 **Qué es y qué no.** El calendario es la columna vertebral de la gestión mercadológica: el termómetro de
@@ -121,7 +121,7 @@ el siguiente. Francisco pidió empezar por la plataforma de trabajo del jefe de 
 | **R1.1 · Calendario del mes** | Ver en un mes qué corre, qué arranca y qué espera mano, sobre las temporadas de Compras | No |
 | R1.2 · El acuerdo nace en el calendario | Abrir un acuerdo desde un día, con su campaña u oportunidad, actividad, medio y *push*/*pull* | Sí, columnas nuevas en el acuerdo (PAM.1.1) |
 | R1.3 · Plan del proveedor | Cargar el plan de febrero a enero y ver lo comprometido, lo firmado y lo cumplido; en prod antes de que lleguen los planes, a fines de enero de 2027 | Sí, tablas nuevas y la liga en el acuerdo (PAM.1.7) |
-| R1.4 · TOP 52 y folleto | Apartar lugares con su cupo, y que dos personas no tomen el último (PAM.1.4) | Sí |
+| R1.4 · TOP 52 y folleto | Apartar lugares con su cupo, y que dos personas no tomen el último; en prod antes del lunes 1 de febrero, por la feria | Sí, tablas nuevas de lugares, reglas y excepciones, y la llave de la jefatura para autorizar (PAM.1.8) |
 | R1.5 · Aviso a sucursales | Armar el aviso desde el acuerdo, que hoy se escribe en Excel | Sí |
 
 #### R1.1 · Calendario del mes — la ficha
@@ -463,17 +463,226 @@ De proceso en C3b, anunciadas:
   autorizado y lo vigente, que incluye lo que espera al proveedor. Cada uno dice qué cuenta. En el teléfono la tabla se
   apila y esconde su pie, así que el mismo total va debajo de ella.
 
+#### R1.4 · TOP 52 y folleto — la ficha
+
+| | |
+|---|---|
+| **Acto** | Apartar un lugar del TOP 52 (un producto del lugar 1 al 300 en una semana) o del folleto (un contrato de 24, 12 o 6 ediciones), cada uno con su MKTN001, sin pasar del cupo y sin que dos personas se queden con el mismo lugar. |
+| **Quién** | Las auxiliares (`marketing`) apartan y capturan. La jefatura (`jefe_marketing`) autoriza, captura las reglas del año (cupos, inversión mínima y cuotas) y es la única que decide sobre lo ya autorizado: aceptar menos de la lista, liberar, mover o cancelar (D63). Compras y Dirección consultan. En computadora, en la oficina y en la feria. |
+| **Cuándo** | Los contratos del folleto se firman en enero y el TOP corre desde la semana del lunes 4 de enero. Hasta que R1.4 llegue, se capturan en Acuerdos con «TOP 52» o «Folleto: N ediciones» en Conceptos, como dice R0. En la feria del 8 al 12 de febrero los proveedores escogen semanas y ediciones, y varias personas apartan a la vez. **Tiene que estar en prod antes del lunes 1 de febrero** (D66). |
+| **Tamaño** | **Grande** por la cuenta (§A.5): lo usan dos papeles y Dirección lo consulta; escribe y maneja dinero (la inversión del TOP y la cuota del folleto); cambia el acuerdo, que ya leen el calendario, la bandeja, el expediente, el Ranking y el avance del plan; son dos pantallas nuevas; y en la feria la usan varias personas a la vez, así que lleva veda (D66). No escribe en Kepler. Por ser grande, todas sus decisiones se firman antes del código y se simula a escala del año. |
+| **Datos** | **Ya existe:** el acuerdo (`commercial.promo_agreements`) trae su proveedor del catálogo, que es opcional (`supplier_id`); sus fechas; si es abierto, topado o por volumen (`presupuesto_tipo`: si la pantalla no lo manda, el servidor pone «topado»); el monto antes de IVA, que puede ir vacío (D41); y sus códigos de producto (`promo_agreement_codes`), **cada uno con sus propias fechas**, que el Ranking prefiere a las del acuerdo. Desde R1.2 trae la activación («TOP 52» y «Folleto» ya están en la lista), el medio («Flyer del TOP» y «Folleto») y el «mueve»; desde R1.3, la liga a un renglón del plan. Sus estados: borrador, autorizado, vigente (heredado), cerrado, no cumplió y cancelado; no hay cierre automático. **Hoy autorizar y cancelar piden la misma llave que tienen las auxiliares.** La venta por producto y mes de toda la empresa (Kepler y Wincaja, cada sucursal con su fecha de corte) está en `analytics.mv_sellout_monthly`, que se refresca de noche y marca los códigos de promoción. ⚠️ En ella Wincaja va sin impuestos y Kepler con impuestos (AUD-DAT.33); los impuestos de Wincaja que ya usa Presupuesto (`analytics.mv_wincaja_tax_daily`) están por día, sucursal y canal, **sin producto**, y en 2026 cuatro sucursales todavía vendían en Wincaja (D57). El proveedor de cada producto según Kepler está en `analytics.v_product_supplier`, que distingue «ligado», «sin liga» y otros dos casos. Medido en prod el 2026-12-20: cero acuerdos de Mercadotecnia. **Nuevo:** los lugares del TOP y del folleto, las reglas con vigencia, el lugar del producto por trimestre, la llave de la jefatura y la excepción a la lista. |
+| **Heredado** | La alta, el expediente y la bandeja de Acuerdos; la clasificación de R1.2; el plan del proveedor de R1.3, con su liga y su candado (un acuerdo de TOP o de folleto puede ir a cuenta de su plan, como cualquier otro); el calendario del mes (R1.1); el candado por transacción que ya usan el folio y el plan; la llave de idempotencia del ajuste del plan. |
+| **Decisiones** | De negocio: D53 a D62, contestadas por Francisco el 2026-12-29 con la recomendación. De Edgar, con su «sí» a R1.4: D63 a D67 (§4). De proceso, anunciadas: abajo. |
+| **Pruebas** | Abajo. Lo esperado sale de casos armados a mano, del lugar en el negocio medido aparte el 2026-12-17 y de los contratos del folleto 2026 que lleva Marketing. |
+
+**Lo nuevo**
+
+- **El lugar del TOP:** la semana, de lunes a domingo y nombrada por su lunes (D53: 2027 tiene 52, del 4 de enero al
+  27 de diciembre); el proveedor y el producto, los dos del catálogo; el lugar del producto en el negocio, con el
+  trimestre y el corte con que se midió, que se fijan al apartar; el acuerdo; su número de plaza; quién lo apartó y
+  cuándo. Un lugar por proveedor y semana, y un producto una sola vez por semana. El producto del TOP es el del lugar;
+  los códigos del acuerdo pueden ser más, para medir.
+- **El lugar del folleto:** el año y la edición, de la 1 a la 24 (del 1 al 15 y del 16 a fin de mes; año de
+  calendario, D55); el contrato, que es el acuerdo; el proveedor; su número de plaza; y el producto o la descripción de
+  lo que sale (D56). Un contrato no toma dos veces la misma edición.
+- **El contrato del folleto:** un MKTN001 por contrato de 24, 12 o 6 ediciones distintas del mismo año (D54). La
+  pantalla propone el bloque y, si una edición está llena, se escoge otra del mismo año. Un proveedor puede tener dos
+  contratos.
+- **La plaza:** cada semana y cada edición tienen tantas plazas como su cupo; cada lugar vivo ocupa una. La base no deja
+  dos lugares vivos en la misma plaza ni una plaza más allá del cupo de la regla que aplica (D64).
+- **Las reglas del año:** el cupo del TOP por semana, el cupo del folleto por edición, la inversión mínima del TOP y la
+  cuota de cada contrato del folleto, todo antes de IVA y con vigencia (D60). Las captura la jefatura en la Suite; la
+  migración no las siembra, porque el repo es público.
+- **La excepción a la lista:** la regla que aplicó, el importe de lista, el importe aceptado, el motivo, quién y cuándo.
+  Se pierde si cambian el monto, el producto o el tipo de contrato (D62).
+- **El lugar tiene su propia máquina, muy chica:** apartado → liberado, en el mapa compartido de estados, como el plan y
+  su renglón. Un lugar liberado no vuelve: mover es liberar uno y apartar otro. Guarda quién, cuándo y por qué.
+- **El lugar del producto en el negocio:** los doce meses cerrados antes del trimestre en que se aparta, de toda la
+  empresa, sin códigos de promoción y con las devoluciones restadas, en una sola base con impuestos: a lo vendido en
+  Wincaja se le suman su IVA y su IEPS renglón por renglón, con los cortes y filtros de Presupuesto (D57). Uno por
+  producto, con desempate fijo, así que el corte es exacto en 300. Se calcula antes de tomar el candado, no dentro.
+- **En la base:** las tablas llevan `tenant_id`, auditoría y RLS, con GRANT a `app_runtime`; los índices únicos van con
+  `tenant_id`; la llave de idempotencia es única en la base; la migración se genera y es idempotente paso por paso.
+
+**Qué frena y qué avisa**
+
+| Caso | Qué hace |
+|---|---|
+| El producto está después del lugar 300, o no vendió en esos doce meses | **Frena** y dice en qué lugar está |
+| El producto no tiene clave del catálogo, o es un código de promoción | **Frena**: se elige del catálogo |
+| El proveedor ya tiene un lugar esa semana, o el producto ya está en ella | **Frena** y dice cuál |
+| La semana o la edición ya está llena | **Frena**; en un contrato, pide escoger otra edición del mismo año |
+| Dos personas apartan el último lugar | **Entra una**; la otra ve quién lo tomó |
+| La jefatura cambia el cupo mientras alguien aparta | Se ordenan: una regla a la vez; un cupo nuevo no puede quedar debajo de lo ya apartado en sus fechas |
+| TOP o folleto sin monto al autorizar | **Frena** (D62) |
+| El monto queda debajo de la lista vigente | **Frena**, salvo la excepción de la jefatura (D62) |
+| El TOP sin «abierto» o «topado» elegido | **Frena**: el servidor no pone «topado» por su cuenta en un TOP (D62) |
+| No hay reglas capturadas para esa fecha | **Frena** con «Falta capturar las reglas de 2027» (D60) |
+| Faltan menos de 14 días para la semana o para el cierre de la edición | **Avisa** y el lugar se aparta igual |
+| La semana o la edición ya pasó | **Avisa** y se registra, para lo que se firmó en enero antes de R1.4 |
+| Kepler liga el producto a otro proveedor | **Avisa** y pide confirmar; si Kepler no lo liga a nadie, lo dice aparte (D59) |
+| A 14 días de su semana o de su edición, el acuerdo del lugar sigue sin autorizar | **Avisa** en la pantalla; el lugar no se libera solo (D58) |
+| Un lugar del folleto llega al cierre sin producto ni descripción | **Avisa** (D56) |
+
+**Quién puede qué (D63)**
+
+| Acto | Auxiliar | Jefatura |
+|---|---|---|
+| Apartar, liberar o mover un lugar de un borrador | Sí | Sí |
+| Poner el producto del folleto antes del cierre | Sí | Sí |
+| Autorizar el acuerdo | No | Sí |
+| Aceptar menos de la lista | No | Sí |
+| Liberar o mover un lugar de un acuerdo autorizado | No | Sí |
+| Cancelar un acuerdo autorizado | No | Sí |
+| Cambiar el producto del folleto después del cierre | No | Sí |
+| Capturar las reglas del año | No | Sí |
+
+Se revisa en el servidor, con el acuerdo ya bajo candado, no sólo en la pantalla.
+
+**Por dónde pasa cada camino que escribe**
+
+El orden de los candados es uno solo para todo Acuerdos: proveedor y año del plan → plan → renglón → reglas → semanas y
+ediciones, por fecha → acuerdo → lugares → folio. Primero se lee sin candado qué hay que tomar, después se toman los
+candados en ese orden y se vuelve a leer; si algo cambió entre la lectura y el candado, el servidor contesta 409
+«recarga», como ya hace la liga del plan. Los caminos que hoy toman primero la fila del acuerdo (cancelar, editar,
+autorizar) pasan a este orden cuando el acuerdo tiene lugares. Toda alta nueva corre en una sola transacción: el
+borrador, su clasificación, medios, códigos, la liga al plan y los lugares, todo o nada.
+
+| Camino | Qué hace |
+|---|---|
+| `apartarTop` (nuevo) | Crea el borrador del MKTN001 ya clasificado (TOP 52, flyer del TOP, *pull*, las fechas de la semana, el producto en sus códigos, abierto o topado elegido) y su lugar. Si nace del plan del proveedor, pasa por la misma revisión de liga que la alta de hoy |
+| `nuevoContratoFolleto` (nuevo) | Crea el borrador del contrato y sus 24, 12 o 6 lugares, todo o nada |
+| `asignarLugares` (nuevo) | A un acuerdo que ya existe y no está cerrado, cancelado ni en «no cumplió»: lo capturado en R0 o un borrador. Pide el proveedor del catálogo y la activación TOP 52 o Folleto; si el acuerdo ya está autorizado, sólo la jefatura |
+| `liberar` (nuevo) | Con motivo; según la tabla de arriba |
+| `cambiarSemana` (nuevo) | Sólo en borrador: mueve el lugar, las fechas del acuerdo y las de sus códigos en la misma transacción, y vuelve a revisar la liga al plan (el año sale de la fecha de inicio). Un TOP autorizado no cambia de semana: se sustituye (D61) |
+| `sustituirTop` (nuevo) | La jefatura cancela el TOP autorizado con motivo y nace el borrador de la otra semana, que dice a quién sustituye, en un solo paso (D61) |
+| `cambiarEdicion` (nuevo) | Mueve un lugar del contrato a otra edición del mismo año, dentro de la vigencia del contrato; en un contrato autorizado, sólo la jefatura. El acuerdo no cambia |
+| `ponerProducto` (nuevo) | El producto o la descripción de un lugar del folleto, con la versión del lugar para que la segunda persona no pise a la primera; hasta el cierre, quien gestiona Acuerdos; después, la jefatura |
+| `crear` (alta ordinaria) | No ofrece TOP 52 ni Folleto: nacen en sus pantallas |
+| `editarBorrador` | Si el acuerdo tiene lugares: no cambia proveedor ni activación, y sus fechas siguen cubriendo su semana o sus ediciones. Cambiar el monto o el tipo de contrato quita la excepción |
+| `clasificar` (R1.2) | Puede dejar un acuerdo de R0 como TOP 52 o Folleto; queda «sin lugar» y la pantalla ofrece asignarlo |
+| `agregarCodigo` | No cambia el producto del TOP: los códigos de más son para medir |
+| `autorizar` | El TOP, con su lugar, monto y abierto o topado; el folleto, con tantos lugares como su contrato; el monto contra la lista o con su excepción vigente; con la llave de la jefatura |
+| Cancelar | Libera los lugares en la misma transacción, sólo en la rama que cancela; con lugares y autorizado, sólo la jefatura |
+| `descartarBorrador` | Libera los lugares y guarda quién; hoy no recibe a la persona, así que se le agrega |
+| `cerrar`, «no cumplió» | Los lugares se quedan: son historia |
+| `fijarCanales`, `ligarAlPlan`, `corregirLiga` | No tocan los lugares |
+| Reglas del año (nuevo) | La jefatura abre una vigencia nueva; una con lugares apartados no se edita, se cierra y se abre otra |
+
+Todos los caminos nuevos llevan llave de idempotencia: repetir con la misma llave devuelve lo que ya se hizo, y la
+misma llave con otros datos es un choque. La unicidad de proveedor por semana no la sustituye: un proveedor sí puede
+tener dos contratos del folleto.
+
+**Ficha de pantalla**
+
+*TOP 52* (`/mkt/top`, tipo `bandeja`). La pregunta: «¿qué semanas del TOP tienen lugar libre o esperan su acuerdo?».
+
+1. **Ve, en orden:** la tira (lugares apartados del trimestre, cuántos autorizados y cuántos sin autorizar a menos de
+   14 días); las semanas que necesitan mano, la más cercana arriba; después, las semanas del trimestre, cada una con
+   sus lugares (proveedor, producto, lugar en el negocio y estado del acuerdo) y los libres con «Apartar».
+2. **No ve:** lo vendido ni si la oferta corrió en caja (R2); el estado de inversión del proveedor (R4); montos, si sólo
+   tiene la llave de ver.
+3. **Alcance:** el trimestre y el año en la dirección; búsqueda por proveedor o producto; cada lugar abre su acuerdo;
+   se recorre con teclado.
+4. **Ligas:** «Apartar» abre el diálogo con la semana puesta y la lista de los 300 con su lugar; cada lugar abre el
+   expediente; el proveedor abre su plan.
+5. **Le toca:** sí.
+
+*Folleto* (`/mkt/folleto`, tipo `bandeja`). La pregunta: «¿qué ediciones del folleto necesitan mano?».
+
+1. **Ve, en orden:** la tira (contratos del año por tipo, lugares ocupados del año y ediciones llenas); las ediciones
+   que cierran en los próximos 14 días con lugares sin producto ni descripción, o sin autorizar; las 24 ediciones con su
+   cupo, sus fechas y su cierre.
+2. **No ve:** si la cuota alcanza para imprimir, porque falta el costo de impresión de cada edición (NO MEDIDO); el
+   diseño.
+3. **Alcance:** cada edición abre sus lugares; los contratos, a un clic; búsqueda; total al pie.
+4. **Ligas:** «Nuevo contrato» abre el diálogo, que propone el bloque de ediciones y deja cambiar una llena; cada lugar
+   abre su acuerdo.
+5. **Le toca:** sí.
+
+**En otras pantallas:** el expediente lleva un bloque «Espacios» (la semana, el producto y su lugar; o las ediciones
+del contrato), con liberar, mover y sustituir según la llave; la alta ordinaria ya no ofrece TOP 52 ni Folleto; la
+bandeja de Acuerdos no cambia; el calendario del mes marca el TOP y el folleto (anunciada); Roles muestra la llave
+nueva; «Reglas del año» es un diálogo de la jefatura que se abre desde las dos pantallas.
+
+**Pruebas**
+
+- *Dominio (unitarias):* frenan un producto en el lugar 301, sin venta o con código de promoción; un segundo lugar del
+  proveedor o del producto en la semana; una plaza de más; la misma edición dos veces en un contrato; un contrato que no
+  cabe en el año; un TOP sin monto o sin abierto o topado; un monto debajo de la lista sin excepción; una excepción
+  después de cambiar el monto; apartar sin reglas vigentes. Los productos 299, 300 y 301 se ordenan con su impuesto y el
+  desempate es siempre el mismo. Un lugar apartado en enero para mayo usa el lugar del primer trimestre. La regla que
+  aplica es la de la fecha de la semana o de la primera edición. La edición 1 va del 1 al 15 de enero y la 24 del 16 al
+  31 de diciembre. Avisan los 14 días, la semana pasada, el producto de otro proveedor y el que Kepler no liga.
+- *Contra base real, con el rol de la app y lo que manda la pantalla (ley 6), con dos conexiones:* dos auxiliares por el
+  último lugar del TOP y del folleto: entra una; el mismo producto de dos proveedores en una semana: entra uno; dos
+  contratos del mismo proveedor a la vez: entran los dos si hay cupo; la jefatura cambia el cupo mientras alguien aparta;
+  cambiar de semana mientras otra persona cancela: ni se traban ni queda un lugar huérfano; autorizar mientras otra
+  persona libera; una auxiliar que cancela un TOP autorizado: rechazado; un contrato de 24 que falla en la edición 23: no
+  queda nada; la respuesta que se pierde después de confirmar: el reintento devuelve lo mismo; mover de diciembre a enero:
+  lugar, acuerdo, códigos y plan quedan de acuerdo; cerrar y «no cumplió» conservan los lugares; otro tenant no ve nada;
+  correr la migración dos veces deja lo mismo.
+- *Cuadre (ley 4):* los lugares ocupados de cada semana y de cada edición son la suma de sus lugares vivos y lo que dice
+  la pantalla; los lugares de un contrato son su tipo. Testigos: el lugar en el negocio, contra el ranking medido aparte
+  el 2026-12-17, diciendo cuántos productos cambian de lado del 300 al poner una sola base; el impuesto de Wincaja por
+  producto, contra el total que ya usa Presupuesto; los contratos del folleto 2026, capturados en una copia local, contra
+  el registro de Marketing.
+- *Escala:* las 52 semanas y las 24 ediciones llenas en una copia local; se mide el tiempo de las dos pantallas y del
+  cálculo del lugar en el negocio, también con varias personas apartando a la vez como en la feria (tope: 500 ms).
+- *Las pruebas que ya existen:* las de Acuerdos de `main` que esperen que una auxiliar autorice o cancele cambian sólo
+  con permiso explícito, al llegar al código.
+- *Pantalla:* con la cuenta de una auxiliar y la de la jefatura, a 1440, en el Fold y a 390 px, en claro, en oscuro y
+  en alto contraste.
+- *Simulacro (grande con veda, D66):* antes de la feria, la jefatura y una auxiliar apartan a la vez el último lugar de
+  una semana en una copia, con sus cuentas; Edgar lo aprueba por escrito a más tardar el viernes 5 de febrero.
+- *Ensayo:* una auxiliar captura de punta a punta el primer contrato real del folleto y la jefatura lo autoriza.
+
+**De proceso, anunciadas:** el orden de los candados y el «leer, tomar, volver a leer» de arriba; la llave de
+idempotencia se fija al abrir el diálogo y es única en la base; el lugar en el negocio se guarda en el apartado con su
+trimestre y su corte, porque es un hecho del acto y no una copia del ranking; se registran lugares de semanas y
+ediciones que ya pasaron, con su aviso, para que los contratos firmados en enero tengan sus primeras ediciones; quien
+aparta una edición que ya cerró pone el producto o la descripción en el mismo paso; el calendario del mes marca, sólo
+leyendo, cada lunes con «TOP: N de M» y la franja de cada edición con su día de cierre.
+
+**Archivos (estimado):** una migración generada e idempotente (lugares del TOP y del folleto con su plaza, reglas con
+vigencia, la excepción, la máquina del lugar en el mapa compartido, la función del lugar en el negocio y la llave nueva
+repartida a `jefe_marketing`) · en `libs/commercial`, una carpeta de espacios con sus reglas puras y su prueba, un
+servicio y un controlador con prueba contra base real, y los cambios en `promo-agreements.service.ts` y su controlador
+(la llave de autorizar y cancelar, editar, clasificar, descartar con la persona, el orden de candados, las operaciones
+internas que reciben la misma transacción) · el contrato en `libs/contracts` · en la vista, las pantallas TOP 52 y
+Folleto, el diálogo de reglas, el bloque del expediente, la alta sin TOP ni Folleto, las marcas del calendario, la ruta,
+el menú, el árbol de permisos y el tipo de pantalla, con pruebas aparte.
+
+**Deuda con nombre:** diseñar el flyer o el folleto, y publicarlos; avisar cuando el descuento alcanza la inversión del
+proveedor, o cuando la oferta arrancó y el precio sigue igual (R2, porque lee la venta); la lista del TOP y del folleto
+en el estado de inversión del proveedor (R4); si la cuota del folleto cubre la impresión, porque falta el costo de cada
+edición; el aviso a sucursales (R1.5).
+
+**Revisión del plan:** Codex la criticó en sólo lectura el 2026-12-29 (quince hallazgos). Sostiene el acuerdo como
+documento, los lugares aparte, la liberación con historia y que nada se libere solo por fecha. Catorce se comprobaron en
+`origin/main` y cambiaron la ficha: autorizar y cancelar piden hoy la llave de las auxiliares; los códigos del acuerdo
+traen sus propias fechas, que el Ranking prefiere, así que mover una semana tiene que moverlas; el servidor pone
+«topado» si la pantalla no lo manda; el impuesto de Wincaja que ya existe no trae producto; descartar un borrador no
+recibe a la persona; el orden de los candados estaba incompleto; faltaban la alta ordinaria, la edición, clasificar y
+agregar código; la excepción a la lista tiene que perderse si cambia el monto; el cupo necesita su propio freno en la
+base y un orden con el cambio de reglas; un contrato de 12 no puede ser a la vez «seguido» y «cambiar la llena». Uno no
+se sostuvo: Codex leyó una copia atrasada y dijo que la liga al plan no estaba en Acuerdos; en `origin/main` sí está,
+desde #928. El borrador con las respuestas vive en un Claude Doc privado:
+<https://claude.ai/artifact/SV8QNmQe7VxxnmNEC7hTEy>.
+
 #### R1 completo
 
 | Capa | # | Item | Estado |
 |---|---|---|---|
-| C0 | PAM.1.1 | El acuerdo guarda tipo de actividad, *push*/*pull*, medio, lugar del TOP, edición del folleto, anticipación y resultado. La temporada no se guarda: sale de las fechas (R1.2). Se extiende la tabla que existe (sin copias; migración generada e idempotente) | 🔨 R1.2 (nace de, activación, mueve y medios) en prod con #885 (2026-12-23), migración aplicada; falta el ensayo con una auxiliar |
-| C1 | PAM.1.2 | Reglas que frenan o avisan: TOP sólo del lugar 1 al 300 del negocio y sin repetir proveedor en la semana; cupo de lugares del TOP por semana y de la edición del folleto; menos de 14 días de anticipación avisa; no se autoriza sin MKTN001 ni con un producto sin clave; cancelada sin motivo y cerrada sin resultado no pasan | ⬜ |
-| C1 | PAM.1.3 | **Quién autoriza.** Hoy las auxiliares también tienen `MKT_AGREEMENTS_GESTIONAR` (levanta, edita, autoriza y cierra); la ficha dice que autoriza la jefatura. Propuesta: una llave aparte para autorizar (ley 8, una llave por acto), repartida sólo a la jefatura | ⬜ |
-| C2 | PAM.1.4 | Apartar un lugar del TOP o del folleto es completo o no ocurre: dos personas por el último lugar, entra una (ley 6) | ⬜ |
-| C3 | PAM.1.5 | Pantallas Año, TOP 52 y Folleto, y los dos bloques nuevos del expediente (maqueta, pantallas 1 a 4). El mes es R1.1 | 🔨 R1.1 en prod (#868, 2026-12-23); Año, TOP 52 y Folleto ⬜ |
+| C0 | PAM.1.1 | El acuerdo guarda tipo de actividad, *push*/*pull*, medio, lugar del TOP, edición del folleto, anticipación y resultado. La temporada no se guarda: sale de las fechas (R1.2). Se extiende la tabla que existe (sin copias; migración generada e idempotente) | 🔨 R1.2 (nace de, activación, mueve y medios) en prod con #885 (2026-12-23), migración aplicada; falta el ensayo con una auxiliar. El lugar del TOP y la edición del folleto no van en columnas del acuerdo: van en tablas propias, con R1.4, si Edgar firma D64 (PAM.1.8) |
+| C1 | PAM.1.2 | Reglas que frenan o avisan: TOP sólo del lugar 1 al 300 del negocio y sin repetir proveedor en la semana; cupo de lugares del TOP por semana y de la edición del folleto; menos de 14 días de anticipación avisa; no se autoriza sin MKTN001 ni con un producto sin clave; cancelada sin motivo y cerrada sin resultado no pasan | ⬜ Lo del TOP y el folleto va en R1.4 (PAM.1.8) |
+| C1 | PAM.1.3 | **Quién autoriza.** Hoy las auxiliares también tienen `MKT_AGREEMENTS_GESTIONAR` (levanta, edita, autoriza y cierra); la ficha dice que autoriza la jefatura. Propuesta: una llave aparte para autorizar (ley 8, una llave por acto), repartida sólo a la jefatura | ⬜ R1.4 la adelanta con D63, que espera a Edgar (PAM.1.8) |
+| C2 | PAM.1.4 | Apartar un lugar del TOP o del folleto es completo o no ocurre: dos personas por el último lugar, entra una (ley 6) | ⬜ Va en R1.4 (PAM.1.8) |
+| C3 | PAM.1.5 | Pantallas Año, TOP 52 y Folleto, y los dos bloques nuevos del expediente (maqueta, pantallas 1 a 4). El mes es R1.1 | 🔨 R1.1 en prod (#868, 2026-12-23); TOP 52 y Folleto van en R1.4 (PAM.1.8); Año ⬜ |
 | C4 | PAM.1.6 | Migración una por una fuera de horario hábil; la llave nueva repartida en prod; la jefatura la usa con un mes real | ⬜ |
 | C0–C4 | PAM.1.7 | R1.3, el plan del proveedor: plan y renglones en tabla propia, la liga del acuerdo a un renglón, el avance y la llave de la jefatura (ficha arriba) | 🔨 C0, la base, en prod con #902 (`/api/health` sirve `e28f74df3` el 2026-12-24; el vigía no despliega con una migración pendiente, así que `20261223193928` está aplicada). C1, las reglas y el avance, en prod con #912 (`/api/health` sirve `12732f66a` el 2026-12-24), con 66 pruebas armadas a mano. C2a, el servicio y la API del plan, en prod con #916 (`/api/health` sirve `29e4fdb55`, que lo contiene, el 2026-12-28), con 13 pruebas contra Postgres real y 13 mutantes rojos. C2b, la liga dentro de Acuerdos (alta, edición, clasificar, autorizar, «ligar al plan» y «corregir la liga»), en prod con #928 (`/api/health` sirve `ae3836d50`, que lo contiene, el 2026-12-28), con 10 pruebas contra Postgres real y 9 mutantes rojos. C3a, las pantallas «Planes del año» y «Plan del proveedor», en prod con #930 (`/api/health` sirve `099321081`, que lo contiene, el 2026-12-29), con 50 pruebas de la vista y una contra Postgres real, y miradas en la pantalla con la API simulada. C3b, lo de Acuerdos (la alta, el expediente, «Clasificar», «Nuevo acuerdo» desde el plan y «Firmado»), en prod con #934 (`/api/health` sirve `bddb61b9d`, que lo contiene, el 2026-12-29), con 45 pruebas nuevas de la vista, seis mutantes rojos y miradas con la API simulada. C4, lo que se mide sin personas, el 2026-12-29 en una copia local: las tres carreras con dos conexiones y la escala de setenta planes de treinta y seis renglones, que cuadra y contesta en 30 ms la bandeja y en 15 ms el detalle, con cinco mutantes rojos; y las pantallas en alto contraste. Faltan el testigo del cuadre (un plan real del año anterior), la llave repartida en prod, el uso con su papel y el ensayo de enero |
+| C0–C4 | PAM.1.8 | R1.4, TOP 52 y folleto: los lugares en tabla propia con su plaza numerada, las reglas del año con vigencia, la excepción a la lista, el lugar del producto en el negocio y la llave de la jefatura para autorizar (ficha arriba) | ⬜ Ficha en la fase; Francisco contestó D53 a D62 el 2026-12-29 con la recomendación; espera el «sí» de Edgar con D63 a D67. Grande con veda: en prod antes del lunes 1 de febrero, por la feria del 8 al 12 |
 
 ### R2 · Impacto
 
@@ -529,7 +738,7 @@ Se escriben antes que el código y el valor esperado sale de un caso armado a ma
 
 ## 4. Decisiones
 
-D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edgar a la ficha: 2026-12-17; al cambio «todo converge en el calendario», 2026-12-20. D33 a D39 son de R1.2, y D40 a D52 de R1.3; sus fichas están en §3.
+D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edgar a la ficha: 2026-12-17; al cambio «todo converge en el calendario», 2026-12-20. D33 a D39 son de R1.2, D40 a D52 de R1.3 y D53 a D67 de R1.4; sus fichas están en §3.
 
 | # | De qué tratan | Estado |
 |---|---|---|
@@ -544,6 +753,8 @@ D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edga
 | D37–D39 | R1.2: no se autoriza un borrador sin clasificar; «Clasificar» se usa una sola vez en lo ya autorizado, cerrado o no cumplido, sin tocar lo pactado; las listas no se editan desde la Suite hasta PAM.1.3 | Firmadas: Edgar, con su «sí» a R1.2 (2026-12-23) |
 | D42–D47, D50–D52 | R1.3: lo que el proveedor da en especie se valora a su costo de compra o al valor de su factura, y el producto se describe con su valor; ligar el acuerdo a un renglón es obligatorio si hay plan comprometido; «Plan 2027» va de febrero a enero; los canales del renglón; un plan comprometido no se edita, se ajusta; el acuerdo del plan trae el proveedor del catálogo y va completo a un renglón; el ajuste pide motivo, y el correo del proveedor sólo al comprometer | Contestadas por Francisco el 2026-12-23, con la recomendación |
 | D40, D48, D49 | R1.3: el plan lleva tabla propia de Mercadotecnia y no extiende el Plan de trabajo de Compras; una llave nueva, sólo para la jefatura, compromete, ajusta, cierra y cancela el plan; el avance muestra comprometido, firmado y cumplido, con «no cumplió» aparte (lo ejecutado llega en R2 y lo cobrado en R4) | Firmadas: Edgar, con su «sí» a R1.3 (2026-12-23), con la recomendación |
+| D53–D62 | R1.4: la semana del TOP va de lunes a domingo y se nombra por su lunes; un contrato de 12 o de 6 son ediciones distintas del mismo año, y la llena se cambia por otra; el folleto va en año de calendario; el producto del folleto se pone antes del cierre y después lo cambia la jefatura; el lugar 1 al 300 se cuenta en una sola base con impuestos; un lugar sin autorizar no se libera solo; el producto de otro proveedor avisa, no frena; cupos, inversión mínima y cuotas en una lista con vigencia que captura la jefatura; un TOP se mueve sólo en borrador y el autorizado se sustituye; el monto es obligatorio al autorizar, el TOP es abierto o topado elegido, y aceptar menos de la lista deja quién y por qué | Contestadas por Francisco el 2026-12-29, con la recomendación |
+| D63–D67 | R1.4, para Edgar: una llave nueva, «Autorizar acuerdos», sólo para `jefe_marketing`, que adelanta PAM.1.3 (D63); los lugares en tablas propias con su plaza numerada, que corrige PAM.1.1 (D64); el código en paralelo, sin soltarlo a prod antes de que la jefatura use R1.3 en el ensayo de enero (D65); la feria es un evento con veda: nada nuevo desde el lunes 1 de febrero y el simulacro aprobado a más tardar el viernes 5 (D66); una vista materializada chica del IVA y el IEPS de Wincaja por producto y mes, sólo si C0 mide más de 500 ms (D67) | Esperan el «sí» de Edgar a R1.4 |
 
 ---
 
@@ -556,6 +767,8 @@ D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edga
 | Los documentos de MKT no dicen lo que hay en prod | Francisco | David dejó el proyecto el 2026-12-18 | PAM.0.5 |
 | Temporadas 2027 en prod | Compras | R3 las lee (D20) | Que Compras las cargue |
 | Sin tarjeta en el Tablero PM, y las de G y MKT con el dueño anterior | Francisco con Edgar | 🔨 pide dueño y cierre comprometido | Tarjeta de PAM con dueño y la fecha de cierre de R0; Francisco como dueño en las de G y MKT |
+| R1.4 en prod antes del lunes 1 de febrero | Francisco con Edgar | La feria del 8 al 12 de febrero la usan varias personas a la vez (veda, D66), y D65 no suelta R1.4 antes de que la jefatura use R1.3 | El «sí» de Edgar a D63–D67, el ensayo de R1.3 en la primera quincena de enero y el simulacro aprobado a más tardar el viernes 5 de febrero |
+| Las reglas 2027 del TOP y del folleto (cupos, inversión mínima y cuotas) | Francisco | R1.4 no deja apartar sin ellas (D60) y el repo no las siembra | Que la jefatura las capture en la Suite en cuanto llegue R1.4 |
 
 ---
 
@@ -598,6 +811,7 @@ D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edga
 | 2026-12-28 | R1.3 C3a, las pantallas «Planes del año» (`/mkt/planes`, bandeja) y «Plan del proveedor» (`/mkt/planes/:id`, detalle), en código, con la ruta, el menú, la llave de la jefatura en Roles y el tipo de cada pantalla. C3 se parte en dos; C3b es lo de Acuerdos (§3). La revisión de diseño del plan dejó trece observaciones (§8): C3a cumple doce en el código y la del rótulo de Acuerdos espera a C3b; mirarla en la pantalla sumó una catorce, la captura en el Fold, que queda como deuda. Miré las dos pantallas con la API simulada en siete casos (1440, Fold y 390 px; claro y oscuro; jefatura, auxiliar y quien sólo ve) y corregí siete defectos que sólo se veían ahí (§8). Pruebas: 23 de las funciones puras y 27 de las dos pantallas, con lo esperado armado a mano; una contra Postgres real con el rol de la app para la lista de acuerdos sin renglón; cinco mutantes rojos. La prueba nueva contra base real cede cuando se cruza con otra que aparta las mismas tablas: sin eso, junto a base y servicio, trababa la base local 3 de 3 veces; con eso, 26 de 26 tres veces. Hallazgo fuera de C3a: las cinco pruebas que ya apartan esas tablas se traban entre sí cuando corren a la vez en la base local (18 fallas por corrida, iguales con y sin la nueva); en el CI pasan por tiempo. La de Acuerdos falla 17 de 20 también sola, por la sucursal «01», como en el CI de `main`. NO MEDIDO: la pantalla con la cuenta real de una auxiliar, `forced-colors`, dos personas a la vez y la escala de setenta planes, que van con C4 | Claude |
 | 2026-12-28 | R1.3 C3b, lo de Acuerdos: la alta y «Clasificar» piden el renglón del plan del proveedor; el expediente dice «A cuenta de su plan» y lleva al plan, con «Ligar al plan» y, para la jefatura, «Corregir la liga»; «Nuevo acuerdo» sale de un renglón comprometido con el proveedor, el origen y el renglón puestos; la bandeja de Acuerdos dice «Firmado», con su monto ordenable y su total. Lo anunciado de proceso está en §3. Con permiso de Francisco, la prueba de la bandeja de Acuerdos espera «Firmado» en vez de «Comprometido»; ningún otro caso cambia. Pruebas: 45 nuevas, de las funciones puras y de las pantallas, con lo esperado armado a mano; seis mutantes rojos (enero cuenta en el plan del año anterior, el plan cerrado no obliga, no se manda cualquier renglón, la respuesta vieja no pisa a la nueva, corregir sin la llave de la jefatura, corregir sin motivo). Miré las pantallas con la API simulada en cuatro casos y corregí tres defectos del teléfono que sólo se veían ahí (§8). NO MEDIDO: la pantalla con la cuenta real de una auxiliar, `forced-colors`, dos personas a la vez y la escala de setenta planes, que van con C4 | Francisco y Claude |
 | 2026-12-29 | R1.3 C4, lo que se mide sin personas, en una copia local de la base de desarrollo con la migración de R1.3 (`supplier-plans.simulacion.it.spec.ts`: escribe y confirma, por eso corre sólo con `TP_SIM_DB` y no en el CI). Tres carreras con dos conexiones de verdad, con el orden de llegada forzado por una tercera que retiene una tabla: dos personas que abren el plan del mismo proveedor y año reciben el mismo; ligar mientras se cancela el renglón no deja un firmado a cuenta de un renglón cancelado, y cancelar mientras se liga un firmado no cancela; comprometer mientras se autoriza un acuerdo sin renglón no lo firma sin renglón. En las cuatro, quien llega segundo espera en el candado del plan y decide con lo que dejó el primero. Escala: setenta planes de treinta y seis renglones y 980 acuerdos; la bandeja contesta en 30 ms y el detalle en 15 ms (diecinueve de cada veinte veces; el tope es 500 ms), y cada plan y la tira del año cuadran con lo sembrado, sumado aparte del código. Cinco mutantes rojos: sin el candado, abrir a la vez le da un error a la segunda persona; ligar deja un firmado a cuenta de un renglón cancelado (la base no lo frena, porque revisa antes de que la cancelación se confirme); cancelar le da un error a quien liga; autorizar firma sin renglón en un plan ya comprometido; y un avance que cuente «no cumplió» como firmado no cuadra. Las pantallas de C3a y C3b, en alto contraste: cada control lleva su anillo de foco, y la pestaña elegida, los estados y los totales se leen sin color. NO MEDIDO: el testigo del cuadre (un plan real del año anterior, capturado en una copia local y sumado a mano), la pantalla con la cuenta real de una auxiliar y de la jefatura, el lector de pantalla, la llave repartida en prod y el ensayo de enero | Claude |
+| 2026-12-29 | Ficha de R1.4, TOP 52 y folleto, escrita y criticada por Codex en sólo lectura: quince hallazgos, catorce comprobados en `origin/main` y uno que no se sostuvo, porque Codex leyó una copia atrasada. Francisco acepta las recomendaciones de D53 a D62 y la ficha pasa a la fase (PAM.1.8); espera el «sí» de Edgar con D63 a D67 | Francisco y Claude |
 
 ---
 
