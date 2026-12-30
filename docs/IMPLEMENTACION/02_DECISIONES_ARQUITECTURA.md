@@ -5547,8 +5547,8 @@ vivir independiente»*) · **Item:** `[RD.CAJA.9]` · **Cambia:** ADR-005, sólo
 
 ## ADR-140 — La Suite escribe costo, markup, precio y volumen del producto en Kepler, directo en cada sucursal y sin pasar por el Concentrador
 
-**Fecha:** 2026-12-30 · **Estado:** ⏳ propuesto; Edgar contestó ese día las decisiones que lo forman (D28 a D31 y D35) y
-falta su firma a este texto · **Fase:** CPK ([plan](FASES/FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md) §4.9, §4.16 y §5.2) ·
+**Fecha:** 2026-12-30 · **Estado:** ✅ firmado por Edgar el 2026-12-30, con las decisiones que lo forman (D28 a D36; D33 con
+una condición, §5.2 del plan). Sin código; encender en vivo se firma aparte · **Fase:** CPK ([plan](FASES/FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md) §4.9, §4.16 y §5.2) ·
 **Items:** `[CPK.2.1]` a `[CPK.2.7]` · **Se apoya en:** ADR-117 (corregir en su lugar con el valor leído), ADR-126 (un catálogo
 de Kepler administrado desde la Suite) y ADR-138 D4 · **Acota:** ADR-092 y ADR-135
 
