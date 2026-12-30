@@ -8,7 +8,7 @@ import {
   sucursalesEncendidas, ticketsEnConversion, type Quien,
 } from './factura-global.bitacora';
 import { parametrosFacturaGlobal, type HechosTicketFacturaGlobal } from './factura-global';
-import { motivoDelPeriodo, primerDiaTimbrable, type PeriodoGlobal } from './factura-global-docnew.armador';
+import { motivoDelPeriodo, primerCierreDeSemanaTimbrable, primerDiaTimbrable, type PeriodoGlobal } from './factura-global-docnew.armador';
 import { encabezadoFacturaGlobal, SQL_ENCABEZADO_FACTURA_GLOBAL } from './factura-global.encabezado';
 import { ticketsDeLaGlobal } from './factura-global.escritor';
 import { FacturaGlobalKeplerAdapter } from './factura-global.kepler';
@@ -75,7 +75,7 @@ export class FacturaGlobalPedidosService {
     const { from, to } = this.global.periodo(q);
     const tenantId = this.tenantCtx.requireTenantId();
     const hoy = todayMx();
-    const r: PedidosFacturaGlobalDto = { sucursales: [], desde: primerDiaTimbrable(hoy), pedidos: [] };
+    const r: PedidosFacturaGlobalDto = { sucursales: [], desde: primerDiaTimbrable(hoy), desde_semana: primerCierreDeSemanaTimbrable(hoy), pedidos: [] };
     const visibles = await this.global.sucursalesVisibles();
     const alcance = await this.scope.current('finanzas');
     return this.tk.run(tenantId, async (trx) => {
@@ -84,7 +84,8 @@ export class FacturaGlobalPedidosService {
         const c = await configuracionDeLaSucursal(trx, tenantId, s, hoy, []);
         r.sucursales.push({ codigo: s, puede: this.scope.canWrite(alcance, 'warehouse', s), tope_lleno: c.tope_lleno });
       }
-      r.pedidos = ultimoPorDia(await leerPedidos(trx, tenantId, { sucursales: visibles, desde: from, hasta: to, sinTickets: true })).map(pedidoDto);
+      // `[CSU.GL.6.3]` Los que tocan algún día del rango: el de una semana que empezó antes, o que cierra después, también.
+      r.pedidos = ultimoPorDia(await leerPedidos(trx, tenantId, { sucursales: visibles, traslapa: { desde: from, hasta: to }, sinTickets: true })).map(pedidoDto);
       return r;
     });
   }

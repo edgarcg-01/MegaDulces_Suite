@@ -1558,6 +1558,25 @@ puede timbrar el lunes.
   antes que el código.
 - **R6c — la pestaña y el control (C3).** La semana con sus días, una «semana abierta» en lugar de «por timbrar», y el botón cuando
   cierra. El control `csugl1` juzga por periodo.
+
+  **Hecho, en local (2026-12-29), 🧪.** La lista lee la periodicidad de cada sucursal (`leerVigencias`, con RLS) y, en la semanal, arma
+  un renglón por semana: su fecha es el domingo (o el fin de mes) si ya cerró, y ayer si no. Mientras no cierra y no tiene global, su
+  estado es `semana_abierta`; una global la gana y lo demás queda de menos (D21). Lo pedido se lee a semanas enteras hasta ayer, una
+  lectura por cada rango distinto; la sucursal diaria se lee como antes. El panel de una semana trae sus días (también los que no
+  vendieron) y cada ticket y caja con su día; el turno se distingue por día. La pestaña dice «Semana abierta» y desde cuándo se timbra,
+  su total es «hasta ahora» y tiene filtro y cifra propios; el renglón va del lunes al domingo; el panel cambia «Por caja» por «Por día»;
+  la pregunta al timbrar y los avisos nombran la semana, y una liga con un día a media semana abre su semana. Una semana se pide hasta 2
+  días después de su cierre aunque ya sea el mes siguiente (`desde_semana`). Las piezas del periodo pasaron a
+  `factura-global.periodo.ts`, sin dependencias, para que el control las cargue. El control `csugl1` junta por periodo y, con
+  `--semanal=SUC:LUNES`, ensaya una sucursal como semanal sin escribir nada. Probado: 18 pruebas de unidad del servidor, una contra un
+  Postgres 18 desechable con el rol de la app (la pestaña decide cada día igual que la base), y 18 de la pantalla; dos mutaciones ponen
+  cada una su prueba en rojo. En prod, sólo lectura: las diarias dan bien los cinco controles, igual que antes; con las dos sucursales
+  que timbraron la semana del 21 de diciembre ensayadas como semanales, cada semana cuadra con sus globales, y el control pedido desde el
+  miércoles lee las semanas enteras y da lo mismo. Leídas por día, esas mismas globales salían «difiere» todos los días: es lo que este
+  tramo arregla. Una prueba de antes cambia, con el visto del dev en turno (ley 16): contaba dos lecturas de la base y ahora son tres,
+  porque también se lee la periodicidad, del mismo alcance. ⚠️ **NO MEDIDO:** la pantalla con la cuenta de Finanzas operativo y en su
+  equipo (la mira el piloto), y una semana cortada en fin de mes con datos reales (la primera del piloto es la del lunes 29 al miércoles 31 de marzo). Lo que pide
+  al soltar: R6b antes, con su migración.
 - **R6d — el piloto (C4).** Yurécuaro. Finanzas operativo pide desde la Suite la semana del 4 al 10 de enero el lunes 11. Contabilidad revisa la póliza y el CFDI (también la fecha de la póliza, que el
   formulario solo no prueba), y el control dice «Cuadra». Para subir a la siguiente sucursal hace falta medir el alta real: cuánto tardó,
   su respuesta y la recuperación ante una desconexión. Luego la escalera; las tres grandes, después de su ensayo en seco y de D18.

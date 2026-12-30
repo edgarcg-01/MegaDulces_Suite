@@ -5,9 +5,10 @@ import type { CortesAlcance, DiaFacturaGlobalDetalleDto, FacturaGlobalDto } from
 
 import { CortesSucursalesService } from './cortes-sucursales.service';
 import {
-  armarCajas, armarDias, parametrosFacturaGlobal, parametrosGlobales, ticketFacturaGlobal, type GlobalCruda, type HechosFacturaGlobal,
-  type HechosTicketFacturaGlobal,
+  armarCajas, armarDias, diasDeLaSemana, lecturasPorPeriodo, parametrosFacturaGlobal, parametrosGlobales, periodoDelDia, ticketFacturaGlobal, tocaElRango,
+  type GlobalCruda, type HechosFacturaGlobal, type HechosTicketFacturaGlobal, type PorPeriodo, type VigenciaPeriodicidad,
 } from './factura-global';
+import { leerVigencias } from './factura-global.bitacora';
 import { SQL_GLOBALES, SQL_GRUPOS_FACTURA_GLOBAL, SQL_TICKETS_FACTURA_GLOBAL, SQL_XML_DEL_PEDIDO, SQL_XML_GLOBAL } from './factura-global.sql';
 
 const SUCURSAL = /^0[1-9]$/;
@@ -17,6 +18,9 @@ const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const fechaReal = (f: string): boolean => FECHA.test(f) && !Number.isNaN(Date.parse(`${f}T12:00:00Z`))
   && new Date(`${f}T12:00:00Z`).toISOString().slice(0, 10) === f;
 const restarDias = (f: string, n: number): string => new Date(Date.parse(`${f}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+
+/** `[CSU.GL.6.3]` Cómo junta la lista los días de cada sucursal: por su periodicidad en ese día. */
+const porPeriodo = (vigencias: readonly VigenciaPeriodicidad[], hoy: string): PorPeriodo => ({ periodo: (s, f) => periodoDelDia(vigencias, s, f), hoy });
 
 /** Un mes de las 8 sucursales son 14 s de lectura (medido el 2026-12-15): de ahí no pasa. */
 export const DIAS_MAXIMOS = 31;
@@ -58,16 +62,27 @@ export class FacturaGlobalService {
     return a.todas ? [...SUCURSALES] : a.sucursales.map((s) => s.codigo).filter((c) => SUCURSALES.includes(c));
   }
 
+  /**
+   * `[CSU.GL.6.3]` Por periodo: la sucursal que timbra por semana sale con un renglón por semana, leída completa aunque el rango
+   * empiece o acabe a media semana (`lecturasPorPeriodo`). Las demás, como antes: una consulta para todas.
+   */
   async lista(q: { from?: string; to?: string }): Promise<FacturaGlobalDto> {
     const tenantId = this.tenantCtx.requireTenantId();
     const periodo = this.periodo(q);
     const alcance = await this.cortes.alcance();
     const sucursales = this.visibles(alcance);
     if (!sucursales.length) return { alcance, periodo, dias: [] };
-    const dias = await this.tk.run(tenantId, async (trx) => armarDias(
-      (await trx.raw(SQL_GRUPOS_FACTURA_GLOBAL, parametrosFacturaGlobal(sucursales, periodo.from, periodo.to) as never)).rows as HechosFacturaGlobal[],
-      (await trx.raw(SQL_GLOBALES, parametrosGlobales(sucursales, periodo.from, periodo.to) as never)).rows as GlobalCruda[],
-    ));
+    const hoy = todayMx();
+    const dias = await this.tk.run(tenantId, async (trx) => {
+      const vigencias = await leerVigencias(trx, sucursales);
+      const grupos: HechosFacturaGlobal[] = [];
+      const globales: GlobalCruda[] = [];
+      for (const l of lecturasPorPeriodo(sucursales, periodo.from, periodo.to, vigencias, restarDias(hoy, 1))) {
+        grupos.push(...(await trx.raw(SQL_GRUPOS_FACTURA_GLOBAL, parametrosFacturaGlobal(l.sucursales, l.desde, l.hasta) as never)).rows as HechosFacturaGlobal[]);
+        globales.push(...(await trx.raw(SQL_GLOBALES, parametrosGlobales(l.sucursales, l.desde, l.hasta) as never)).rows as GlobalCruda[]);
+      }
+      return armarDias(grupos, globales, porPeriodo(vigencias, hoy)).filter((d) => tocaElRango(d, periodo.from, periodo.to));
+    });
     return { alcance, periodo, dias };
   }
 
@@ -86,15 +101,25 @@ export class FacturaGlobalService {
     return { sucursal, fecha };
   }
 
+  /** `[CSU.GL.6.3]` En una sucursal que timbra por semana, la semana de ese día, hasta ayer, con sus días. */
   async dia(q: { sucursal?: string; fecha?: string }): Promise<DiaFacturaGlobalDetalleDto> {
     const tenantId = this.tenantCtx.requireTenantId();
     const { sucursal: s, fecha } = await this.diaPermitido(q.sucursal, q.fecha);
+    const hoy = todayMx();
+    const ayer = restarDias(hoy, 1);
     return this.tk.run(tenantId, async (trx) => {
-      const tickets = (await trx.raw(SQL_TICKETS_FACTURA_GLOBAL, parametrosFacturaGlobal([s], fecha, fecha) as never)).rows as HechosTicketFacturaGlobal[];
-      const globales = (await trx.raw(SQL_GLOBALES, parametrosGlobales([s], fecha, fecha) as never)).rows as GlobalCruda[];
-      const dia = armarDias(tickets, globales)[0] ?? null;
+      const vigencias = await leerVigencias(trx, [s]);
+      const p = periodoDelDia(vigencias, s, fecha);
+      const semana = p.periodicidad === 'semanal';
+      const hasta = p.hasta < ayer ? p.hasta : ayer;
+      const tickets = (await trx.raw(SQL_TICKETS_FACTURA_GLOBAL, parametrosFacturaGlobal([s], p.desde, hasta) as never)).rows as HechosTicketFacturaGlobal[];
+      const globales = (await trx.raw(SQL_GLOBALES, parametrosGlobales([s], p.desde, hasta) as never)).rows as GlobalCruda[];
+      const dia = armarDias(tickets, globales, porPeriodo(vigencias, hoy))[0] ?? null;
       const hayGlobal = !!dia && dia.tomados.tickets > 0;
-      return { nombre: branchName(s), dia, cajas: armarCajas(tickets), tickets: tickets.map((t) => ticketFacturaGlobal(t, hayGlobal)) };
+      return {
+        nombre: branchName(s), dia, cajas: armarCajas(tickets, semana), tickets: tickets.map((t) => ticketFacturaGlobal(t, hayGlobal, semana)),
+        ...(semana ? { dias: diasDeLaSemana(tickets, p, ayer) } : {}),
+      };
     });
   }
 
