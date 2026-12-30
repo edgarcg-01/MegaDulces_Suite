@@ -16,6 +16,12 @@ import { KeplerParadasComponent } from '../components/kepler-paradas.component';
  */
 export const SE_CAPTURA_EN_GUIAS = 'Se captura en Guías';
 export const SE_CALCULA_EN_GUIAS = 'Se calculan en Guías';
+/**
+ * `[EMB.SIN-TRIPULACION]` Dónde se guarda la tripulación AL SALIR: el embarque nace sin ella, y en Guías
+ * «Completar» pide salida y llegada (cierra la guía). Sin liga: aquí todavía no se crea el embarque y salir
+ * de la hoja perdería lo capturado.
+ */
+export const TRIPULACION_AL_SALIR = 'Al salir, guarda al chofer y a los ayudantes en Embarques › Cerrar viajes, aunque todavía no haya horario.';
 
 export interface CapturaEmbarque {
   delivery_type: 'route' | 'long_trip' | null;
@@ -142,6 +148,8 @@ export function cuerpoDeToma(c: CapturaEmbarque): TomaKeplerBody {
               <dl class="hj-f"><dt>Chofer</dt><dd class="hj-lock hj-guias">{{ enGuias }}</dd></dl>
               <dl class="hj-f"><dt>Ayudantes</dt><dd class="hj-lock hj-guias">{{ enGuias }}</dd></dl>
             </div>
+            <!-- [EMB.SIN-TRIPULACION] Al salir todavía no hay horario: sin esto, «Se captura en Guías» manda a un Completar que pide salida y llegada. -->
+            <p class="hj-nota" role="note">{{ tripulacionAlSalir }}</p>
           </section>
 
           <section class="hj-sec" aria-labelledby="hj-s-car">
@@ -242,6 +250,7 @@ export function cuerpoDeToma(c: CapturaEmbarque): TomaKeplerBody {
     .hj-lock, .hj-txt, .hj-f select, .hj-f textarea { min-height: 2.25rem; box-sizing: border-box; padding: .4rem .6rem; border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm); color: var(--c-text-1); }
     .hj-lock { background: var(--c-surface-2); border: 1px solid transparent; overflow-wrap: anywhere; }
     .hj-lock.hj-guias { color: var(--c-text-2); }
+    .hj-nota { margin: 0; font-size: var(--fs-xs); color: var(--c-text-2); }
     .hj-txt, .hj-f select, .hj-f textarea { width: 100%; background: var(--c-surface-1); border: 1px solid var(--c-divider); }
     .hj-txt:disabled, .hj-f select:disabled { opacity: .55; }
     .hj-txt:focus-visible, .hj-f select:focus-visible, .hj-f textarea:focus-visible,
@@ -277,6 +286,7 @@ export class LogisticaNuevoEmbarqueFormComponent implements OnInit {
   readonly hoja = signal<NuevoEmbarqueHoja | null>(null);
   readonly enGuias = SE_CAPTURA_EN_GUIAS;
   readonly calculaEnGuias = SE_CALCULA_EN_GUIAS;
+  readonly tripulacionAlSalir = TRIPULACION_AL_SALIR;
   /** Señal de «algo cambió en la captura»: los computed de abajo dependen de ella. */
   private readonly version = signal(0);
 

@@ -30,7 +30,7 @@ import { CierreViajeComponent } from '../components/cierre-viaje.component';
 import type { AltaRapidaResultado, RevisionGps } from '@megadulces/contracts';
 import type { TarifaDeRuta, TarifasViatico } from '@megadulces/contracts';
 import {
-  comisionesDeLaGuia, erroresDeTarifa, erroresDeTarifaDeRuta, erroresDeTripulacion, erroresDeViaticos,
+  comisionesDeLaGuia, corteDe, erroresDeTarifa, erroresDeTarifaDeRuta, erroresDeTripulacion, erroresDeViaticos, esFecha,
   pendientesDeLaGuia, tarifasDeViatico, viaticosDeLaGuia,
 } from '@megadulces/contracts';
 import { forkJoin, startWith } from 'rxjs';
@@ -223,6 +223,7 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
                     Elige chofer, ayudantes y horario: la comisión y los viáticos se calculan solos.
                   } @else {
                     La guía nace al tomar el viaje de Kepler. Lo que Kepler no tiene (ayudantes, horario) se completa aquí; el chofer también se elige aquí.
+                    Al salir, aunque todavía no haya horario, guarda al chofer y a los ayudantes en <a routerLink="/logistica/shipments" [queryParams]="ligaCierre()" class="shd-liga-cierre">Embarques › Cerrar viajes</a>.
                   }
                 </span>
                 <div class="shd-cta-actions">
@@ -734,6 +735,18 @@ export class LogisticaShipmentDetailComponent {
     return this.drivers()
       .filter((d) => d.active && (d.roles?.includes('chofer') || d.id === actual))
       .map((d) => ({ label: d.full_name, value: d.id }));
+  });
+  /**
+   * `[EMB.SIN-TRIPULACION]` Embarques › Cerrar viajes con este viaje abierto, en su catorcena: ahí se guarda la
+   * tripulación AL SALIR, sin horario. Aquí, «Completar» pide salida y llegada y con eso cierra la guía.
+   */
+  readonly ligaCierre = computed((): Record<string, string> => {
+    const s = this.shipment();
+    const op: Record<string, string> = s?.kepler_sucursal && s?.kepler_guia ? { op: `${s.kepler_sucursal}|${s.kepler_guia}` } : {};
+    const fecha = String(s?.shipment_date ?? '').slice(0, 10);
+    if (!esFecha(fecha)) return { vista: 'cerrar', ...op };
+    const c = corteDe(fecha);
+    return { vista: 'cerrar', ...op, desde: c.desde, hasta: c.hasta };
   });
   /** Ayudantes y cargadores, sin el chofer elegido (no puede ir dos veces). */
   readonly ayudanteOptions = computed(() => {
