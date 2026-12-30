@@ -56,7 +56,7 @@ export interface PriceNoticeRunResult {
  * Juntos cubren todo el día sin hueco: lo de la noche cae en el corte de la mañana siguiente.
  *
  * ── De dónde sale lo que cuenta ────────────────────────────────────────────────────────────
- * De la MISMA bitácora, el MISMO filtro y la MISMA regla de agrupado que la pantalla
+ * De la MISMA consulta (la bitácora y, desde `[CPK.1.7.6]`, los precios por volumen ya vistos en Kepler), el MISMO filtro y la MISMA regla de agrupado que la pantalla
  * (`CommercialLabelsService.filasDelDia` + `resumirCambios` del contrato). Si el aviso dijera
  * 14 y la lista mostrara 12 nadie volvería a creerle a ninguno de los dos.
  *
@@ -162,15 +162,17 @@ export class PriceChangeNoticesService {
       r.plazas = plazas.length;
 
       for (const p of plazas) {
-        // Sin dato NO es cero: si la bitácora de la plaza no llega a ese día no se sabe si hubo cambios.
-        if (p.ultimo_dia < fecha) { r.sin_dato.push(p.sucursal); continue; }
+        // Sin dato NO es cero: si la bitácora de la plaza no llega a ese día no se sabe si hubo cambios. Se declara
+        // siempre, pero un precio por volumen ya visto en Kepler se avisa igual (`[CPK.1.7.6]`): no depende de ella.
+        const sinBitacora = p.ultimo_dia < fecha;
+        if (sinBitacora) r.sin_dato.push(p.sucursal);
         try {
           // Un SAVEPOINT por plaza: si una falla, la transacción no queda abortada para las demás.
           await trx.raw('SAVEPOINT pcn_plaza');
           const filas = await this.labels.filasDelDia(trx, p.sucursal, fecha);
           const res = resumirCambios(filas);
           if (res.productos < 1) {
-            r.sin_cambios++;
+            if (!sinBitacora) r.sin_cambios++;
           } else {
             const { rows } = await trx.raw(
               `INSERT INTO commercial.price_change_notices
@@ -361,11 +363,10 @@ export class PriceChangeNoticesService {
         const permitida = PLAZA.test(plaza) && plaza !== '00' && !!info && (alcance === null || alcance.includes(plaza));
         const destinatarios = dest.get(plaza) ?? 0;
         if (!permitida) { out.push({ plaza, estado: 'plaza_invalida', productos: 0, destinatarios: 0, id: null }); continue; }
-        // Sin dato NO es cero.
-        if (info!.ultimo_dia < fecha) { out.push({ plaza, estado: 'sin_dato', productos: 0, destinatarios, id: null }); continue; }
-
         const res = resumirCambios(await this.labels.filasDelDia(trx, plaza, fecha));
-        if (res.productos < 1) { out.push({ plaza, estado: 'sin_cambios', productos: 0, destinatarios, id: null }); continue; }
+        // Sin dato NO es cero; un precio por volumen ya visto en Kepler sí se puede avisar sin bitácora (`[CPK.1.7.6]`).
+        const vacio = info!.ultimo_dia < fecha ? 'sin_dato' : 'sin_cambios';
+        if (res.productos < 1) { out.push({ plaza, estado: vacio, productos: 0, destinatarios, id: null }); continue; }
 
         const { rows: yaMando } = await trx.raw(
           `SELECT 1 FROM commercial.price_change_notices

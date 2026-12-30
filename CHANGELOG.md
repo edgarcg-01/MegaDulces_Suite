@@ -12,6 +12,16 @@
 
 ### Fixed — Calendario de pagos: la lista vuelve a abrir rápido (PGP.266 · 2026-12-29)
 - Desde que el Calendario dejó de ofrecer lo que Caja General ya pagó en efectivo, la lista de facturas tardaba unos 10 segundos en abrir y en cada búsqueda. Se corrigió la consulta; las facturas y los importes son los mismos.
+### Fixed — Costos y precios: lo que encontró el ensayo del precio por volumen (CPK.1.7.7 · 2026-12-29)
+- Si se tecleaban muy seguido la cantidad y el markup de un nivel, la propuesta podía guardar sólo el último aunque el campo enseñara los dos. Ya guarda los dos.
+- Si en Kepler se cambia la cantidad sin volver a teclear el porcentaje, el precio se queda como estaba. Ahora el detalle del cambio lo dice: qué precio quedó, cuál se aprobó y qué hacer.
+- Sin migración.
+
+### Added — Etiquetas › Cambios de precio: la tienda se entera de un precio por volumen (CPK.1.7.6 · 2026-12-29)
+- Cuando la Suite ve en Kepler un precio por volumen aprobado, la sucursal recibe el aviso y el producto sale en su lista para reimprimir, con la cantidad y el precio: «3+ $9.00».
+- Avisa sólo lo que cambia la etiqueta: el primer nivel de cada presentación. Si se mueve un nivel de más arriba, no avisa.
+- Si los demás cambios de ese día todavía no llegan de la sucursal, la lista dice que no está completa.
+- En el celular, cada presentación ocupa su renglón y el precio ya no se corta.
 - Sin migración.
 
 ### Fixed — Caja General: el pago que llega de Kepler ya no se captura dos veces (PGP.266 · 2026-12-29)

@@ -201,6 +201,17 @@ export function agruparNiveles(servers: ProductPriceServerPlanDto[]): RenglonDel
 /** Todas las unidades de la sucursal van igual: se nombra una vez, sin unidad. */
 const TODAS = '';
 
+/** `[CPK.1.7.7]` Lo tecleado quedó igual a lo aprobado y el precio no: Kepler sólo lo recalcula al teclear el porcentaje. */
+export function precioQueQuedo(servers: ProductPriceServerPlanDto[]): string | null {
+  const dichos = new Set<string>();
+  for (const s of servers) for (const x of nivelesDelPlan(s)) {
+    const { c4, c5, c6, c7 } = x.casillas;
+    if (c7?.result !== 'different' || c7.observed_value == null || ![c4, c5, c6].every((f) => f?.result === 'equal')) continue;
+    dichos.add(`${unidadTexto(x.unidad)}, ${pesos(c7.observed_value)} en lugar de ${pesos(c7.new_value)}`);
+  }
+  return dichos.size ? `En Kepler quedó otro precio: ${[...dichos].join('; ')}. Vuelve a teclear ahí el porcentaje de cada renglón.` : null;
+}
+
 /**
  * Un precio por volumen aprobado que ya empezó a verse en Kepler, por sucursal y, si el cambio trae varias, por unidad.
  * Una escala incompleta no se cierra ni se vence sola: se dice qué hacer. `null` = todavía no se ve en ninguna.

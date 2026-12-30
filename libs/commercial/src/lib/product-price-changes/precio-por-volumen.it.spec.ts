@@ -99,6 +99,12 @@ suite('[CPK.1.7.3] el precio por volumen (Postgres real, transacción revertida)
     await migUp(MIG('20261220214656_cpk_1_1_propuesta_de_costo_y_precio.js'), trx);
     await migUp(MIG('20261221125544_cpk_1_3_llaves_proponer_y_aprobar.js'), trx);
     await migUp(MIG('20261229180500_cpk_1_7_1_precio_por_volumen.js'), trx);
+    // La base del CI no llega a la versión vigente de `product_volume_tiers` (le falta la vista del costo): aquí se
+    // completa, con el costo de la ficha, y se corre su última migración. Sin eso el caso 6 compara contra la vista vieja.
+    if (!(await trx.raw(`SELECT to_regclass('analytics.v_kepler_standard_cost') AS v`)).rows[0].v) {
+      await trx.raw(`CREATE VIEW analytics.v_kepler_standard_cost AS SELECT sucursal, c1 AS sku, NULLIF(c77::text, '')::numeric AS costo_estandar FROM kepler_ods.kdii`);
+      await migUp(MIG('20261106144119_product_volume_tiers_costo_materializado.js'), trx);
+    }
 
     // Las bases esperadas: las que ya tenga la base de prueba, y si no hay dos, dos de mentira.
     servidores = ((await trx.raw(`SELECT DISTINCT kepler_code AS s FROM commercial.warehouses WHERE deleted_at IS NULL AND kepler_code ~ '^[0-9]{2}$' ORDER BY 1`)).rows as { s: string }[]).map((r) => r.s);
@@ -107,6 +113,8 @@ suite('[CPK.1.7.3] el precio por volumen (Postgres real, transacción revertida)
       await trx('commercial.warehouses').insert({ tenant_id: M, code: `CPKIT-${s}`, name: `CPK.1.3 ${s}`, kepler_code: s });
       servidores.push(s);
     }
+    // La base del CI no trae este puesto, y sin él las personas de la prueba no entran (`fk_users_tenant_role`).
+    await trx.raw(`INSERT INTO identity.role_permissions (tenant_id, role_name, permissions) VALUES (?, 'auxiliar_compras', '{}'::jsonb) ON CONFLICT (tenant_id, role_name) DO NOTHING`, [M]);
     for (const p of ['compras', 'jefa', 'otro']) {
       const [u] = await trx('identity.users').insert({ tenant_id: M, username: `cpkit_${p}_${clave().toLowerCase()}`, nombre: `CPK ${p}`, password_hash: 'x', role_name: 'auxiliar_compras' }).returning('id');
       U[p] = u.id;
