@@ -49,7 +49,7 @@ import {
   type LineaDelResumen,
   type RenglonDelPlan,
 } from '../cambios-precio';
-import { agruparNiveles, avanceDeVolumen, markupPorTeclear, publicadoTexto } from '../precio-por-volumen';
+import { agruparNiveles, avanceDeVolumen, markupPorTeclear, precioQueQuedo, publicadoTexto } from '../precio-por-volumen';
 
 type Nota = { accion: 'rechazar' | 'cancelar'; texto: string } | null;
 /** Cuántos cambios trae la lista de una vez (el tope del servidor). Si hay más, la pantalla lo dice: «Por aprobar» trae los más antiguos; lo demás, los más recientes. */
@@ -173,6 +173,7 @@ const TOPE_DE_LA_LISTA = 200;
                 <span class="cpc-sub" id="cpc-comparacion">{{ t }}@if (c.captured_at) { · desde {{ fechaMx(c.captured_at) }} }</span>
               }
               @if (avance(); as a) { <span class="cpc-sub" id="cpc-avance">{{ a }}</span> }
+              @if (otroPrecio(); as t) { <p class="cpc-aviso cpc-error" id="cpc-otro-precio"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ t }}</p> }
             </section>
 
             <dl class="cpc-datos">
@@ -470,6 +471,8 @@ export class ComprasCambiosPrecioComponent implements OnInit {
     if (c?.status !== 'approved') return null;
     return c.kind === 'volume' ? avanceDeVolumen(c.servers) : avanceEnKepler(c.servers);
   });
+  /** Capturaron lo aprobado sin volver a teclear el porcentaje: Kepler dejó el precio anterior. */
+  readonly otroPrecio = computed(() => { const c = this.sel(); return c?.kind === 'volume' ? precioQueQuedo(c.servers) : null; });
   readonly esVolumen = computed(() => this.sel()?.kind === 'volume');
   /** `[CPK.1.7.5]` La escala para capturarla, sólo cuando ya se puede capturar. */
   readonly porTeclear = computed(() => { const c = this.sel(); return c?.status === 'approved' ? c.volume?.scales ?? [] : []; });
