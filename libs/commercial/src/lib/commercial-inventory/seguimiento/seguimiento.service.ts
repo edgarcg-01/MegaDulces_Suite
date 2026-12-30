@@ -94,15 +94,7 @@ const datosDelTelefono = (filtro: string) => `
                ELSE round(abs(CASE WHEN t.close_counted_qty IS NOT NULL THEN t.close_counted_qty
                                    WHEN t.close_class::text IN ('D', 'DV') THEN 0::numeric
                                    WHEN t.adjustment_action = 'ajusta' THEN t.final_qty
-                                   ELSE t.count_1 END - coalesce(t.expected_qty, 0::numeric)) * t.unit_cost, 2) END)::float8 AS variance_value,
-         -- La existencia que el inventario dio por buena al cerrar, en la unidad base de la ficha. Sale de la
-         -- MISMA expresión que el valor de la diferencia de arriba: calculada aparte, las dos columnas podrían
-         -- dejar de cuadrar entre sí, que es justo lo que la ley de los tres controles existe para evitar.
-         (CASE WHEN t.close_class::text IN ('U', 'N') THEN NULL
-               WHEN t.close_counted_qty IS NOT NULL THEN t.close_counted_qty
-               WHEN t.close_class::text IN ('D', 'DV') THEN 0::numeric
-               WHEN t.adjustment_action = 'ajusta' THEN t.final_qty
-               ELSE t.count_1 END)::float8 AS final_qty
+                                   ELSE t.count_1 END - coalesce(t.expected_qty, 0::numeric)) * t.unit_cost, 2) END)::float8 AS variance_value
     FROM tarea t
     LEFT JOIN catalog.products p ON p.id = t.product_id AND p.tenant_id = t.tenant_id
     LEFT JOIN capturas k ON k.count_id = t.count_id AND k.item_id = t.item_id
@@ -585,7 +577,16 @@ export class SeguimientoService {
       `SELECT v.item_id::text AS item_id, v.product_id::text AS product_id, v.sku, v.product_name, v.abc_class, v.close_class,
               v.follow_up, v.follow_up_group, v.expected_qty::float8 AS expected_qty, v.counted_qty::float8 AS counted_qty,
               v.counted_source, v.variance_qty::float8 AS variance_qty, v.unit_cost::float8 AS unit_cost,
-              v.variance_value::float8 AS variance_value, v.final_qty::float8 AS final_qty,
+              v.variance_value::float8 AS variance_value,
+              -- La existencia con la que el inventario cerró, en la unidad base. Se deriva acá, del renglón
+              -- del folio, y NO de la vista: la vista no trae close_counted_qty ni count_1, y agregárselos
+              -- costaría recrearla (un DROP se lleva sus GRANT). Es la MISMA expresión que variance_value
+              -- de arriba, para que las dos columnas no se puedan separar.
+              (CASE WHEN i.close_class::text IN ('U', 'N') THEN NULL
+                    WHEN i.close_counted_qty IS NOT NULL THEN i.close_counted_qty
+                    WHEN i.close_class::text IN ('D', 'DV') THEN 0::numeric
+                    WHEN i.adjustment_action = 'ajusta' THEN i.final_qty
+                    ELSE i.count_1 END)::float8 AS final_qty,
               v.counted_by::text[] AS counted_by, v.counted_bins, v.map_bins,
               r.id::text AS task_id, r.status, r.taken_by::text AS taken_by, r.quantity::float8 AS quantity,
               r.qty_unit, r.qty_factor::float8 AS qty_factor, r.qty_factor_source, r.recounted_by::text AS recounted_by,
@@ -595,6 +596,7 @@ export class SeguimientoService {
               lb.documento AS rectified_document, lb.estado AS rectified_batch_status, lb.kepler_folio AS rectified_kepler_folio
          FROM ${VISTA} v
          JOIN ${RECUENTOS} r ON r.id = v.followup_task_id
+         JOIN commercial.inventory_count_items i ON i.id = v.item_id AND i.count_id = v.count_id
          LEFT JOIN commercial.warehouse_bins b ON b.id = r.bin_id
          LEFT JOIN ${LOTES} lb ON lb.id = r.rectified_batch_id
         WHERE v.count_id = ? AND v.follow_up IN ('buscar', 'recontar') AND (?::uuid IS NULL OR v.item_id = ?::uuid)`,
