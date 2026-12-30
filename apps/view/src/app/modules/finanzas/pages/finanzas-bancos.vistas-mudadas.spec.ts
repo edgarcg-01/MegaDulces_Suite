@@ -31,7 +31,7 @@ function montar(query: Record<string, string>) {
       { provide: BankService, useValue: api },
       { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: q }, queryParamMap: of(q) } },
       { provide: Router, useValue: { navigate: (ruta: unknown[], extras: Record<string, unknown>) => { navegaciones.push({ ruta, extras }); return Promise.resolve(true); }, events: new Subject() } },
-      { provide: BancosSocketService, useValue: { connected: signal(false), connect() {}, disconnect() {}, change$: new Subject(), job$: new Subject() } },
+      { provide: BancosSocketService, useValue: { connected: signal(false), connect: () => undefined, disconnect: () => undefined, change$: new Subject(), job$: new Subject() } },
       { provide: FinanceJobsClient, useValue: { watch: () => new Subject() } },
       { provide: AuthService, useValue: { user: () => ({ username: 'prueba' }), hasPermission: () => true, can: () => true } },
     ],
