@@ -1450,6 +1450,8 @@ a la tasa que el propio C0 mide —3 de 3,510, o 0.085 %—, en una muestra de 1
 de 87 % de probabilidad de ver cero aunque la regla falle exactamente a esa tasa. El número que sostiene la conclusión es
 el 3 de 3,510, medido sobre una población 21 veces mayor. La regla se firma igual porque D25 resuelve el caso fuera de
 zona por el orden de los pasos —«Kepler ya tiene el cobro» corre antes que la zona—, no por la estadística.
+Con esto **C1 puede empezar**. Sigue en pie que la migración se coordina con
+él antes de fusionar, porque una sin aplicar detiene el despliegue de todos.
 
 **La crítica de Codex (2026-12-29, sólo lectura)** cambió la primera versión de esta ficha en cinco puntos, comprobados en el código
 antes de escribirlos: la unicidad de la cuenta y del cobro (la función de CAU devuelve el primero; en los depósitos a mano, CAU no
@@ -1650,5 +1652,5 @@ Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada fic
   respuesta fue que casi nadie lo hace.
 - **2026-12-30 (C0 de R1.2)** — Con lectura de producción autorizada por Francisco: la regla de zona acierta en los 166 depósitos con clave
   de crédito que tienen su cobro en Kepler, y sólo 3 de 3,510 cobros del año están fuera de su zona; la cartera de CEDIS sí lo está, pero ahí
-  no se aplica ningún depósito. Se paró antes de C1, como pidió Edgar, y se le proponen D24 a D26. Lección: la cartera y el dinero no viven
+  no se aplica ningún depósito. Se paró antes de C1, como pidió Edgar, y se le propusieron D24 a D26, que firmó ese mismo día. Lección: la cartera y el dinero no viven
   en el mismo lugar; CEDIS tiene la cuarta parte de las facturas de crédito y ninguno de sus cobros.
