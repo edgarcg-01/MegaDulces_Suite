@@ -155,12 +155,12 @@ siguiente regla a probar. **NO MEDIDA** hoy.
 
 | # | Decisión | Opciones | Recomendación |
 |---|---|---|---|
-| D1 | ¿Dónde vive? | (a) dentro de Cortes / Sucursales, pestaña nueva en «Cortes y arqueos» · (b) módulo aparte | ✅ **(a)**, elegida por Francisco el 2026-11-26 (falta ratificación de Edgar): la cadena corte → cobro → cuenta ya vive ahí y su paso 3 está vacío esperando esto; un segundo módulo sería un segundo primitivo del mismo hecho (ADR-056) |
-| D2 | ¿Quién lo construye? | (a) Edgar · (b) Francisco con Claude, completo · (c) partido por capas | ✅ **(b)**, elegida por Francisco el 2026-11-26 (falta ratificación de Edgar). Se recomendaba (c) por el componente compartido: C0–C2 van en archivos nuevos, y antes de tocar `finanzas-cortes-sucursales.component.ts` se mira `origin/main` |
+| D1 | ¿Dónde vive? | (a) dentro de Cortes / Sucursales, pestaña nueva en «Cortes y arqueos» · (b) módulo aparte | ✅ **(a)**, elegida por Francisco el 2026-11-26 y ratificada por Edgar el 2026-12-30: la cadena corte → cobro → cuenta ya vive ahí y su paso 3 está vacío esperando esto; un segundo módulo sería un segundo primitivo del mismo hecho (ADR-056) |
+| D2 | ¿Quién lo construye? | (a) Edgar · (b) Francisco con Claude, completo · (c) partido por capas | ✅ **(b)**, elegida por Francisco el 2026-11-26 y ratificada por Edgar el 2026-12-30. Se recomendaba (c) por el componente compartido: C0–C2 van en archivos nuevos, y antes de tocar `finanzas-cortes-sucursales.component.ts` se mira `origin/main` |
 | D3 | Unidad de la pestaña | facturas · tickets | **Facturas** (lo pedido). Los tickets sin factura se ven sólo dentro de su corte |
 | D4 | Nombre del hallazgo | «Corte distinto» · «Venta sin forma de pago» | **«Venta sin forma de pago»** cuando el corte pasa lo cobrado según la caja; sigue contando en «Sin cuadrar» (CSU.21) |
 | D5 | ¿Desde cuántos días «sin depósito» es alerta? | sin alerta · N días | Que lo diga Tesorería. Visto en Morelia Abastos: depósitos aplicados hasta 7 días después del corte (`0000161`: del 3 al 9-nov). La distribución en la red, medida el 2026-12-15 (§16). ✅ **5 días hábiles, como Bancos**: propuesta de Francisco, firmada por Edgar el 2026-12-15 |
-| D6 | CSU.5 «cobro sin corte» | mostrar · no | Sigue pendiente desde octubre; no bloquea este anexo |
+| D6 | CSU.5 «cobro sin corte» | mostrar · no | Pendiente desde octubre; no bloquea este anexo. ⬜ **Propuesta de Claude (2026-12-30), falta el «sí» de Edgar: no se muestra por ahora** y CSU.5 queda ⏸️. Es un cobro aplicado a otro documento, no un faltante del corte, y no se ha vuelto a medir desde octubre. Se reabre si Finanzas lo pide, empezando por medirlo |
 
 ## 5. Qué NO incluye
 
@@ -1128,7 +1128,7 @@ R3 y R5 ya tienen dibujo, hecho con un día real: [lienzo privado](https://claud
 | Viernes 18-dic | Respuesta de Tesorería: para qué más usa el libro. La firma de Edgar llegó el 16 |
 | Martes 22-dic | R1 en uso |
 | 23 al 30-dic | **En paralelo**: se identifica en la Suite y el libro se sigue llenando (5 días hábiles) |
-| Jueves 31-dic | Se revisa la compuerta y Edgar decide |
+| Jueves 31-dic | Se revisa la compuerta y Edgar decide. **Edgar, 2026-12-30:** Francisco trae la medición de las cuatro condiciones; si una no pasa o no se midió, aplica D15 (el libro sigue una semana más) y se dice qué faltó. No se adelanta R1.2 para que pase |
 | 1-ene | Ya no se llena el libro |
 
 **La compuerta para dejarlo**, medida en esos cinco días: (1) todos los depósitos del libro están en la Suite; (2) lo que la
@@ -1231,6 +1231,7 @@ se podía deshacer al recargar, y un reparto escrito que se borraba al marcar ot
 - ⚠️ **Se aparta de D10 en dos cosas, y Edgar tiene que saberlo.** Los clientes de telemarketing los identifica Crédito y Cobranza:
   telemarketing no captura ningún cobro en Kepler. Y el resto lo lleva `finanzas`, porque `tesoreria` casi no
   llega a quien hoy trabaja con Bancos. Los roles `telemarketing` y `tesoreria` conservan lo que les da la migración.
+  **✅ Edgar, 2026-12-30: de acuerdo con las dos y con la tabla de arriba.**
 - **La lista de sucursales es una sola para las tres zonas.** Cada quien la separa con el filtro por cuenta que la pantalla ya tiene: ocho cuentas
   son casi de una sola zona y dos reciben de dos zonas. Si dos personas contestan el mismo, gana la primera y se avisa. No se
   da a más personal de tienda.
@@ -1266,6 +1267,8 @@ las sucursales revueltas, la 2 da 39 %; con el nombre del cliente de otro depós
   media jornada. Faltan de verdad 17: 13 de la cuenta de inversión de BanBajío, 3 de Banamex de un mismo día y un ajuste de centavos.
 - ⚠️ **La ficha decía que R1 traía la cuenta de inversión de BanBajío, y no la trae:** la Suite no tiene ninguno de sus movimientos. Son
   rendimientos de todos los días, no venta. Decide Edgar: se sube su estado de cuenta o sale de la compuerta.
+  ⬜ **Propuesta de Claude (2026-12-30), falta el «sí» de Edgar: sale de la compuerta**, con nombre, y no como depósito que falta: no hay
+  nada que identificar en ella. Su estado de cuenta se sube aparte, para Bancos, sin detener lo del libro.
 - **Para que la condición 1 pueda pasar, Tesorería sube cada día del paralelo todas las cuentas completas.** Con una cuenta un día
   atrás, la condición falla aunque la Suite esté bien.
 - **Cómo escribe el libro en diciembre**, que el guion tuvo que aprender: la columna de clave de sucursal casi no se llena y la tienda va
@@ -1310,7 +1313,7 @@ Capturas en escritorio, Fold y celular, claro y oscuro: la frase va en la línea
 tardó de 1.1 a 1.5 s ya caliente (la primera, 3.5 s), pidiendo desde la PC de Francisco a la base de `md` por la red. **NO MEDIDO:**
 cuánto suma R1.1 por sí solo (no se aisló de lo que ya tardaba R1) y el tiempo dentro del servidor de producción; se mide al soltarlo.
 
-### R1.2 — la clave de crédito dice la sucursal, y lo que Kepler ya cobró sale resuelto (⬜ ficha del 2026-12-29, espera el «sí» de Edgar)
+### R1.2 — la clave de crédito dice la sucursal, y lo que Kepler ya cobró sale resuelto (✅ ficha del 2026-12-29, firmada por Edgar el 2026-12-30; sin código)
 
 **Pedido de Francisco (2026-12-29), con una captura de «Lo demás»:** un depósito en efectivo con la referencia `C3xxx` espera a
 Tesorería, y la tarjeta ofrece al mismo cliente en cinco sucursales o más. *«Cuando las referencias comienzan con C1, C2, C3 sólo
@@ -1402,6 +1405,16 @@ conteste nada cambia en la bandeja.
 | **D18** | ¿`CR####` y la zona se leen sólo en la bandeja, y CAU sigue igual hasta R4a? | **Sí.** En CAU, leerlas registraría cobros solos en Kepler: eso se decide con R4a |
 | **D19** | La lectura de cobros U-A-7 vive dentro de la consulta de CAU. ¿Se saca a una función compartida, sin cambiar lo que CAU lee? | **Sí.** Así la bandeja no carga la de CAU entera (facturas, aplicaciones, cartera) ni escribe una segunda lectura (ley 9). Es código de CAU: se pide aquí |
 
+**✅ Firma de Edgar (2026-12-30): sí a la ficha de R1.2 y a D16, D17, D18 y D19, como están recomendadas.** Se puede escribir el código,
+en el orden de la ficha y con esto claro:
+
+1. **Primero C0.** Si la medición encuentra crédito fuera de zona, se para y se trae la cifra antes de seguir con C1.
+2. **CAU no cambia** (D18 y D19): sus pruebas quedan como están y tienen que pasar sin tocarlas.
+3. **La migración se coordina antes de fusionar.** Mientras esté pendiente frena el despliegue de todos, y Francisco no tiene la llave
+   de `md`: avisa a Edgar con el PR listo, y Edgar la aplica al fusionar.
+4. **Después de la migración**, Edgar asigna a Francisco las tres definiciones en la Suite (antes no existen) y Francisco las contesta
+   con la fecha desde la que rigen. Hasta entonces nada cambia en la bandeja.
+
 **La crítica de Codex (2026-12-29, sólo lectura)** cambió la primera versión de esta ficha en cinco puntos, comprobados en el código
 antes de escribirlos: la unicidad de la cuenta y del cobro (la función de CAU devuelve el primero; en los depósitos a mano, CAU no
 aparta los cobros ya usados); la ventana fija de los dos lados; el testigo representado aparte de la conciliación; el lector propio
@@ -1426,7 +1439,7 @@ que también decide qué fichas se cargan; y la vigencia a la fecha del depósit
 - **Tiempo:** la bandeja hoy tarda de 1 a 2.6 s; se mide antes y después, la consulta y el armado por separado. Si sube, la lectura
   de cobros se acota a las cuentas e importes del rango.
 
-### R4a y R4b — el cobro y el anticipo desde la identificación (propuesta del 2026-12-29; GRANDE, sin ficha firmada)
+### R4a y R4b — el cobro y el anticipo desde la identificación (propuesta del 2026-12-29; D20–D23 contestadas el 2026-12-30; GRANDE, sin ficha firmada)
 
 **Pedido de Francisco (2026-12-29):** al escoger al cliente, ver sus documentos por cobrar y escoger a cuál se abona; si no tiene a
 cuál, que se proponga un anticipo; y que el cobro o el anticipo queden en Kepler desde la identificación.
@@ -1446,6 +1459,15 @@ una persona en esta bandeja no lo lee CAU (CAU reconoce al cliente sólo por cla
 | **D21** | ¿Dónde escoge la persona el documento: en la tarjeta de esta bandeja, montando la pieza de reparto de CAU, o en «Por decidir»? | **En la tarjeta, con la misma pieza de CAU**, sólo para quien tiene la llave de registrar (Crédito y Tesorería); «Por decidir» la reutiliza después. Una pieza, dos lugares (ley 9) |
 | **D22** | Con esa llave, ¿la tarjeta muestra los saldos del cliente? | **Sí, sólo con esa llave.** Telemarketing identifica sin ver saldos, como hoy |
 
+**✅ Respuesta de Edgar (2026-12-30): sí a D20, D21 y D22, como base de la ficha de R4a.** No autoriza código: R4a es grande, escribe en
+Kepler y espera su propia ficha firmada, con la crítica de Codex. La ficha tiene que traer:
+
+- **Un interruptor propio, por sucursal, que nace apagado** (leyes 7 y 15), y empieza en Canindo (D12). CAU ya registra y reparte sin
+  clic en las ocho sucursales: sin él, el primer día una identificación equivocada saldría timbrada en cualquiera.
+- **Qué pasa si la persona se equivocó** y el cobro ya quedó en Kepler: quién lo cancela, dónde y con qué documento (ley 3).
+- **El cambio a la promesa de R1** («la pantalla nunca trae saldos»), con su prueba: quien no tiene la llave no los recibe del servidor,
+  no sólo no los ve.
+
 **R4b — el anticipo.** Kepler lo registra como `U-A-40`; CAU lo dejó fuera a propósito («Anticipos … siguen igual en Kepler»). Un
 anticipo lleva su CFDI y después se aplica a la factura con otro documento, así que antes de proponer nada hay que medir: cuántos
 `U-A-40` hay en 2026 por sucursal, si se timbran, cuánto tardan en aplicarse y con qué documento, y cuántos depósitos de clientes de
@@ -1454,6 +1476,9 @@ crédito llegan sin factura viva que cubrir (anticipo de verdad, o una factura q
 | # | Decisión | Recomendación |
 |---|---|---|
 | **D23** | ¿Se abre el anticipo como rebanada de CSU.51, aunque cambia el alcance de CAU? | **Primero la medición** (lectura de producción, autorizada por Francisco) y la decisión con la cifra, revisada con quien lleva lo fiscal. Ni código ni ficha completa antes |
+
+**✅ Respuesta de Edgar (2026-12-30): sí a D23, primero la medición.** Con la cifra se decide, junto con quien lleva lo fiscal. Hasta entonces
+el anticipo se sigue capturando en Kepler, como hoy.
 
 Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada ficha pasa por una crítica de Codex en sólo lectura.
 
@@ -1532,7 +1557,7 @@ Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada fic
   depósitos de ventanilla, y de los 151 con documento en Kepler los 151 son cobro de un cliente. En los cobros de Canindo, los que
   traen clave pasan de 10 a 44 de 411. ⚠️ **Pendiente de Edgar:** Cobros de clientes (CAU, timbra ante el SAT) y la `SSMMDD` de la
   sucursal (CB.132) siguen sin leerla; una `SSMMDD` depositada en ventanilla de BBVA hoy no se reconoce. La pieza que la separa
-  ya existe (`referenciaDelDepositante`) y falta decidir si esos dos la usan.
+  ya existe (`referenciaDelDepositante`) y falta decidir si esos dos la usan. **Contestado el 2026-12-30, abajo.**
 - **2026-12-16 (cierre de R1)** — Francisco dio el visto al dibujo y R1 queda 🧪: el servidor en `6a91f65c3` y las dos pantallas en el
   commit de este renglón. Lo que cambió contra el dibujo y lo que encontró la revisión independiente están en «R1 — cómo quedó». Sigue soltarla:
   migraciones, permisos, y el uso con Tesorería y la gestora antes del 22.
@@ -1554,3 +1579,11 @@ Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada fic
   pieza nueva se buscó en CAU, y ya registraba, repartía y leía la cartera; lo que faltaba era la liga entre las dos bandejas. La
   crítica de Codex cambió la ficha en cinco puntos (unicidad de cuenta y de cobro, ventana fija, testigo aparte de la conciliación,
   lector propio, vigencia a la fecha del depósito), comprobados en el código antes de escribirlos.
+- **2026-12-30 (respuestas de Edgar)** — Firmada la ficha de R1.2 con D16 a D19. D20 a D22, sí como base de la ficha de R4a; D23, primero la
+  medición. Ratificadas D1 y D2, y el reparto de las listas que se apartaba de D10. El 31-dic se decide con la medición, y si algo no pasa
+  aplica D15. Quedan con propuesta y sin firma: D6 y la cuenta de inversión de BanBajío.
+- **2026-12-30 (la referencia de BBVA, el pendiente del 16-dic)** — **Cobros de clientes (CAU) no la lee todavía:** leerla registraría cobros
+  solos en Kepler, así que se decide en la ficha de R4a, igual que `CR####` (D18). **«Efectivo de tienda» (CB.132) sí la necesita, y ya:**
+  desde el 29-dic las ocho tiendas anotan `SSMMDDV`. Comprobado con el código de `main` y un renglón armado: en ventanilla de BBVA el número
+  va pegado al folio y esa pantalla no lo ve; en Practicaja, que lo separa, sí. Esta bandeja lo lee en los dos. Es sólo lectura y es de
+  Edgar, no de Francisco: `[CB.132.5]`. Mientras, un «sin referencia» de BBVA ahí no prueba que la tienda no la puso.
