@@ -652,7 +652,8 @@ en el banco** (76.8 %, placebo 0.1 %) y el 23.2 % restante se arma con IVA 0 **y
 Va **al final** a propósito: para cuando llegue, los cuatro anteriores ya probaron el camino.
 
 > **Ficha de la mitad «venta diaria» — escrita el 2026-12-29.** Visto de Francisco a D1–D8 el mismo día.
-> ⛔ **Firma de Edgar: pendiente; sin su «sí» no se escribe código.** El repo es público: los importes, el
+> ✅ **FIRMADA por Edgar el 2026-12-30: «sí» a D1–D8** (D3 con el ajuste de las dos globales). ⛔ **Sin código hasta que pase
+> R0**, y D4, D5 y D8 esperan el visto de Contabilidad. El repo es público: los importes, el
 > ejemplo renglón por renglón, los días por revisar y el mapa de cuentas están en el documento privado de la
 > ficha, que tiene Francisco. La **cobranza** queda fuera y lleva ficha propia.
 
@@ -688,18 +689,20 @@ Va **al final** a propósito: para cuando llegue, los cuatro anteriores ya proba
 |---|---|---|
 | D1 | ¿Se construye copiar y pegar? | Sí, empezando por Morelia Abastos, que cuadró los 30 días de noviembre |
 | D2 | ¿Cómo se escribe después en ContPAQi? | Archivo que Contabilidad importa; si no alcanza, SDK. ⛔ Nunca directo a la base (ADR-040) |
-| D3 | ¿Qué días se ofrecen para copiar? | Sólo los completos: global timbrada, cuentas en el mapa y cargos = abonos. Los demás se ven con su motivo |
+| D3 | ¿Qué días se ofrecen para copiar? | Sólo los completos: global timbrada, cuentas en el mapa y cargos = abonos. Los demás se ven con su motivo. Dos globales con la misma fecha sólo avisan, si no comparten tickets |
 | D4 | ¿Canceladas en Kepler que aún no constan ante el SAT? | Fuera de la póliza y listadas junto a ella |
 | D5 | ¿El día ya tiene póliza? | No se ofrece copiar; se compara con la calculada y se avisa si parece provisional |
 | D6 | ¿Dónde vive? | En «Mi cierre», sin módulo nuevo y con los permisos que existen |
 | D7 | ¿Entran las rutas 23 y 25? | Sí, en R2 |
 | D8 | ¿La global semanal (`[CSU.GL.6]`, piloto Yurécuaro)? | En la fecha de la global; entre semana, sólo mostrador y «semana abierta» |
 
-D4, D5 y D8 se confirman con Contabilidad antes de construir.
+D4, D5 y D8 se confirman con Contabilidad antes de construir. ⚠️ D5 choca con el piloto (Edgar, 2026-12-30): la 08 trae
+póliza, al parecer provisional, casi todos los días desde el 16-dic, y así R1 casi nunca ofrecería copiar. En R0 se
+acuerda con Contabilidad qué se hace con la provisional.
 
 | Rebanada | Entrega | Pasa cuando |
 |---|---|---|
-| R0 | Prueba de 5 minutos de pegado y mapa de cuentas (`[CPA.4]`) firmado por Contabilidad | se sabe dónde pega y el mapa está firmado |
+| R0 | Prueba de 5 minutos de pegado, mapa de cuentas (`[CPA.4]`) firmado por Contabilidad y acuerdo sobre las provisionales | se sabe dónde pega, el mapa está firmado y D4, D5 y D8 tienen el visto de Contabilidad |
 | R1 | Un punto: ver el día, sus facturas y avisos, y copiar | 5 días seguidos usada sin corregir renglones |
 | R2 | Los 11 puntos y las 2 rutas | un mes completo contra lo capturado |
 | R3 | La misma póliza en archivo importable | `[CPA.3]` sale bien, primero sin afectar saldos |
@@ -708,9 +711,11 @@ D4, D5 y D8 se confirman con Contabilidad antes de construir.
 ⚠️ **NO MEDIDO: que la captura de ContPAQi acepte pegar varios renglones.** Es R0 y es un alto: si no acepta, se prueba
 la Hoja Electrónica de ContPAQi antes de escribir código.
 
-**Pruebas:** noviembre completo y el día de control contra lo capturado. No ofrece copiar si falta la global, hay dos del
-mismo día, falta una cuenta, no cuadra o ya hay póliza. Avisa si una factura se cancela después de copiar. Simulacro:
-la persona de Contabilidad copia, pega y revisa un día real en su equipo, sin afectar saldos.
+**Pruebas:** noviembre completo y el día de control contra lo capturado. No ofrece copiar si falta la global, dos
+globales comparten tickets, falta una cuenta, no cuadra o ya hay póliza. Avisa, sin bloquear, si hay dos globales con la
+misma fecha, y muestra qué día de venta cubre cada una: medido en la 08, una global de diciembre se canceló y la que la
+repuso salió con fecha de tres días después, junto a la de ese día. Avisa si una factura se cancela después de copiar.
+Simulacro: la persona de Contabilidad copia, pega y revisa un día real en su equipo, sin afectar saldos.
 
 #### `[CPA.10]` La bandeja «Mi cierre» 🔨 EN CÓDIGO 2026-10-12 — *la mitad que faltaba: la adopción*
 
