@@ -423,7 +423,7 @@ const TOPE_DE_LA_LISTA = 200;
     .cpc-medias { font-size: var(--fs-sm); }
     .cpc-medias .pi, .cpc-avisos .pi { color: var(--warn-fg); }
     .cpc-avisos { list-style: none; margin: var(--sp-2) 0; padding: 0; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
-    .cpc-pasos { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-4); }
+    .cpc-pasos { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-4); list-style: decimal; }
     .cpc-pasos > li::marker { font-weight: 600; }
     .cpc-doble { grid-column: span 2; }
     .cpc-listo { color: var(--ok-fg); }
@@ -535,7 +535,7 @@ export class ComprasCambiosPrecioComponent implements OnInit {
     return c.kind === 'volume' ? avanceDeVolumen(c.servers) : avanceEnKepler(c.servers);
   });
   /** Capturaron lo aprobado sin volver a teclear el porcentaje: Kepler dejó el precio anterior. */
-  readonly otroPrecio = computed(() => { const c = this.sel(); return c?.kind === 'volume' ? precioQueQuedo(c.servers) : null; });
+  readonly otroPrecio = computed(() => { const c = this.sel(); return c?.kind === 'volume' || c?.kind === 'price_sheet' ? precioQueQuedo(c.servers) : null; });
   readonly esVolumen = computed(() => this.sel()?.kind === 'volume');
   /** `[CPK.1.7.5]` La escala para capturarla, sólo cuando ya se puede capturar. */
   readonly porTeclear = computed(() => { const c = this.sel(); return c?.status === 'approved' && c.kind === 'volume' ? c.volume?.scales ?? [] : []; });

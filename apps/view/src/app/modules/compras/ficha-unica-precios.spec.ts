@@ -1,6 +1,6 @@
 import { warehouseName, type ProductPriceServerStateDto, type ProductPriceSheetDto, type ProductPriceSheetPriceDto } from '@megadulces/contracts';
 import {
-  aMediasTexto, bloquesDeLaCaptura, bloquesDelCambio, detalleDelPlan, fichaPorProponer, hastaDelNivel, masCaros, pasosDeCaptura, porPieza,
+  aMediasTexto, bloquesDeLaCaptura, bloquesDelCambio, detalleDelPlan, fichaPorProponer, hastaDelNivel, masCaros, pasosDeCaptura, ponerAlDia, porPieza,
   tambienCambia, tocada, unidadesDeHoy, type UnidadDeFicha,
 } from './ficha-unica-precios';
 
@@ -139,6 +139,33 @@ describe('[CPK.1.8.5] la captura en Kepler', () => {
   it('un nivel más caro que el normal se dice con la sucursal y qué hacer', () => {
     expect(masCaros({ steps: [], dearer: [{ server: '01', unit: 'PZA', from: '3', level_price: '48', normal_price: '47.5' }] }))
       .toEqual([`${warehouseName('01')}: pieza desde 3 cuesta $48.00, más que el precio normal de $47.50. Captura ahí lo que falta.`]);
+  });
+
+  it('lo mismo en varias sucursales se dice una vez; si es distinto, aparte', () => {
+    const caro = (server: string, normal_price = '47.5') => ({ server, unit: 'PZA', from: '3', level_price: '48', normal_price });
+    const pasos = (ss: string[]) => [{ what: 'sheet' as const, unit: null, servers: ss.map((server) => ({ server, state: 'seen' as const })) }];
+    const dice = (n: string) => `pieza desde 3 cuesta $48.00, más que el precio normal de $${n}. Captura ahí lo que falta.`;
+    expect(masCaros({ steps: pasos(['00', '01', '02']), dearer: ['00', '01', '02'].map((s) => caro(s)) })).toEqual([`En las 3 sucursales: ${dice('47.50')}`]);
+    expect(masCaros({ steps: pasos(['00', '01', '02']), dearer: [caro('00'), caro('01'), caro('02', '47')] }))
+      .toEqual([`${warehouseName('00')}, ${warehouseName('01')}: ${dice('47.50')}`, `${warehouseName('02')}: ${dice('47.00')}`]);
+  });
+
+  it('si Kepler cambió, «Hoy» se pone al día y lo tecleado se queda', () => {
+    const antes = hoy(), nuevo = ESTADO('00', '12'); nuevo.markups = ['24', '16', '16']; nuevo.prices = ['49.60', '1113.60', '1113.60'];
+    nuevo.tiers = nuevo.tiers.map((x) => (x.from === '3' ? { ...x, markup: '16', price: '46.40' } : x));
+    const ahora = unidadesDeHoy([nuevo]);
+    const [pza, cja] = antes;
+    const tecleado: UnidadDeFicha = { ...pza, normal: { campo: 'markup', valor: '18' } };
+    const r = ponerAlDia([tecleado, cja], antes, ahora);
+    expect(r[0]).toMatchObject({ hoy: { markup: '24', precio: '49.60' }, normal: { campo: 'markup', valor: '18' } });
+    expect(r[0].niveles).toBe(ahora[0].niveles);
+    expect(r[1]).toBe(ahora[1]);
+    // El nivel de 10 ya no existe en Kepler: queda como nuevo, con lo tecleado, y ningún renglón repite su identidad.
+    const conNivel: UnidadDeFicha = { ...pza, niveles: pza.niveles.map((x) => (x.desde === '10' ? { ...x, tecleado: { campo: 'precio', valor: '44' } } : x)) };
+    const s = ponerAlDia([conNivel, cja], antes, ahora)[0].niveles;
+    expect(s.map((x) => [x.desde, x.hoy?.desde ?? null, x.tecleado?.valor ?? null])).toEqual([['3', '3', null], ['10', null, '44']]);
+    expect(s[0].hoy).toEqual({ desde: '3', markup: '16', precio: '46.40' });
+    expect(new Set(s.map((x) => x.clave)).size).toBe(2);
   });
 
   it('a medias se marca sólo si pasa de un día', () => {

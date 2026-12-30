@@ -89,6 +89,23 @@ export const tocoNiveles = (u: UnidadDeFicha, deHoy: UnidadDeFicha | undefined):
   u.niveles.length !== (deHoy?.niveles.length ?? 0) || u.niveles.some((x) => !x.hoy || escrito(x.tecleado) || x.desde.trim() !== x.hoy.desde);
 export const tocada = (u: UnidadDeFicha, deHoy: UnidadDeFicha | undefined): boolean => escrito(u.normal) || u.redondear || tocoNiveles(u, deHoy);
 
+/**
+ * `[CPK.1.8.6]` Kepler cambió mientras se capturaba: «Hoy» pasa a lo recién leído y lo tecleado se queda. Un nivel que ya
+ * no está en Kepler queda como nuevo: si no trae markup ni precio, la pantalla lo pide.
+ */
+export function ponerAlDia(hojas: UnidadDeFicha[], antes: UnidadDeFicha[], ahora: UnidadDeFicha[]): UnidadDeFicha[] {
+  let libre = 1 + Math.max(-1, ...[...hojas, ...ahora].flatMap((u) => u.niveles.map((x) => x.clave)));
+  return ahora.map((nueva) => {
+    const u = hojas.find((x) => x.unidad === nueva.unidad), previa = antes.find((x) => x.unidad === nueva.unidad);
+    if (!u || !tocada(u, previa)) return nueva;
+    const niveles = !tocoNiveles(u, previa) ? nueva.niveles : u.niveles.map((x) => {
+      const suyo = x.hoy && nueva.niveles.find((y) => y.hoy?.desde === x.hoy?.desde);
+      return suyo ? { ...x, clave: suyo.clave, hoy: suyo.hoy } : { ...x, clave: libre++, hoy: null };
+    });
+    return { ...nueva, normal: u.normal, redondear: u.redondear, niveles };
+  });
+}
+
 /** Hasta dónde llega un nivel: uno menos que el siguiente «desde». `null` = es el último. */
 export function hastaDelNivel(niveles: NivelDeFicha[], x: NivelDeFicha): number | null {
   const d = cantidad(x.desde);
@@ -312,9 +329,16 @@ export function pasosDeCaptura(sheet: ProductPriceSheetDto | null | undefined, v
   return pasos.map((p, i) => ({ ...p, espera: !p.completo && i < pasos.length - 1 }));
 }
 
-/** Dónde quedó un nivel más caro que el normal porque falta una captura. */
-export const masCaros = (capture: ProductPriceCaptureDto | null | undefined): string[] => (capture?.dearer ?? []).map((d) =>
-  `${warehouseName(d.server)}: ${unidadTexto(d.unit)} desde ${sinCeros(d.from)} cuesta ${pesos(d.level_price)}, más que el precio normal de ${pesos(d.normal_price)}. Captura ahí lo que falta.`);
+/** Dónde quedó un nivel más caro que el normal porque falta una captura. Lo mismo en varias sucursales se dice una vez. */
+export function masCaros(capture: ProductPriceCaptureDto | null | undefined): string[] {
+  const donde = new Map<string, Set<string>>();
+  for (const d of capture?.dearer ?? []) {
+    const que = `${unidadTexto(d.unit)} desde ${sinCeros(d.from)} cuesta ${pesos(d.level_price)}, más que el precio normal de ${pesos(d.normal_price)}. Captura ahí lo que falta.`;
+    donde.set(que, (donde.get(que) ?? new Set()).add(d.server));
+  }
+  const todas = new Set((capture?.steps ?? []).flatMap((p) => p.servers.map((s) => s.server))).size;
+  return [...donde].map(([que, en]) => `${en.size > 1 && en.size === todas ? `En las ${todas} sucursales` : [...en].map(warehouseName).join(', ')}: ${que}`);
+}
 
 /** Lo que lleva más de un día capturado a medias. `null` = nada, o es de hoy. */
 export function aMediasTexto(desde: string | null | undefined, ahora: number = Date.now()): string | null {

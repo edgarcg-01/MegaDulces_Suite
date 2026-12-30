@@ -59,7 +59,7 @@ import {
   type RenglonDelPlan,
 } from '../cambios-precio';
 import { publicadoTexto } from '../precio-por-volumen';
-import { detalleDelPlan, fichaPorProponer, redondeoApagado, tocada, unidadesDeHoy, type UnidadDeFicha } from '../ficha-unica-precios';
+import { detalleDelPlan, fichaPorProponer, redondeoApagado, ponerAlDia, tocada, unidadesDeHoy, type UnidadDeFicha } from '../ficha-unica-precios';
 import { ComprasFichaPreciosComponent } from '../components/compras-ficha-precios.component';
 
 /** El texto con que el servidor dice que falta el motivo: aquí el motivo tiene su propio campo. */
@@ -759,10 +759,25 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
       },
       error: (e) => {
         this.enviando.set(false);
-        // Los precios cambiaron: se piden de nuevo y lo tecleado se queda.
-        if ((e as { error?: { code?: string } })?.error?.code === 'VISTA_PREVIA_VIEJA') { this.pedida.set(''); this.pedirPlan(); }
+        if ((e as { error?: { code?: string } })?.error?.code === 'VISTA_PREVIA_VIEJA') this.releer(p.product_code);
         this.toast.add({ severity: 'error', summary: 'No se propuso el cambio', detail: motivoDelCambio(e, 'proponer cambios de precio') });
       },
+    });
+  }
+
+  /** Los precios cambiaron: se lee otra vez el producto y se piden de nuevo; lo tecleado se queda. Si no se puede leer, al menos se recalcula. */
+  private releer(codigo: string): void {
+    this.pedida.set('');
+    this.svc.estado(codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (st) => {
+        if (this.estado()?.product_code !== codigo) return; // ya se buscó otro
+        const hoy = unidadesDeHoy(st.servers);
+        this.hojas.set(ponerAlDia(this.hojas(), this.deHoy(), hoy));
+        this.deHoy.set(hoy);
+        this.estado.set(st);
+        this.pedirPlan();
+      },
+      error: () => this.pedirPlan(),
     });
   }
 
