@@ -10,6 +10,10 @@
 
 ## [Unreleased]
 
+### Fixed — Calendario de pagos: la lista vuelve a abrir rápido (PGP.266 · 2026-12-29)
+- Desde que el Calendario dejó de ofrecer lo que Caja General ya pagó en efectivo, la lista de facturas tardaba unos 10 segundos en abrir y en cada búsqueda. Se corrigió la consulta; las facturas y los importes son los mismos.
+- Sin migración.
+
 ### Fixed — Caja General: el pago que llega de Kepler ya no se captura dos veces (PGP.266 · 2026-12-29)
 - Si Caja ya registró el pago de una compra o un gasto y después llega de Kepler su X-D-26 por el mismo importe, ese pago ya no sale como pendiente en la bandeja, en el aviso ni en «Mi trabajo».
 - Si el importe no coincide, o el pago cubre además otro documento que Caja no registró, se queda en la lista como «por confirmar», con el folio del egreso para comparar.

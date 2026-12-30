@@ -1130,6 +1130,8 @@ export class PaymentCalendarService {
     // `analytics.*`, que **no tiene RLS** — su alcance lo da este filtro explícito y nada más.
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) => {
+      // `[PGP.266]` Sin JIT: Postgres estima cara esta consulta y tardaba más en compilarla (7.3 s) que en correrla (0.2 s). Como `[NP.13]`.
+      await trx.raw('SET LOCAL jit = off');
       const cols = [
         'obligation_source', 'obligation_id', 'beneficiary', 'concept', 'classification', 'subtype',
         'area_code', 'original_due_date', 'negotiated_date', 'original_amount', 'reserved_amount',
