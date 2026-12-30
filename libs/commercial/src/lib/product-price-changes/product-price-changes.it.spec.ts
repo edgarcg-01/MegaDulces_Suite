@@ -115,6 +115,8 @@ suite('[CPK.1.3] el cambio de costo y precio (Postgres real, transacción revert
       await trx('commercial.warehouses').insert({ tenant_id: M, code: `CPKIT-${s}`, name: `CPK.1.3 ${s}`, kepler_code: s });
       servidores.push(s);
     }
+    // La base del CI no trae este puesto, y sin él las personas de la prueba no entran (`fk_users_tenant_role`).
+    await trx.raw(`INSERT INTO identity.role_permissions (tenant_id, role_name, permissions) VALUES (?, 'auxiliar_compras', '{}'::jsonb) ON CONFLICT (tenant_id, role_name) DO NOTHING`, [M]);
     for (const p of ['compras', 'jefa', 'otro']) {
       const [u] = await trx('identity.users').insert({ tenant_id: M, username: `cpkit_${p}_${clave().toLowerCase()}`, nombre: `CPK ${p}`, password_hash: 'x', role_name: 'auxiliar_compras' }).returning('id');
       U[p] = u.id;

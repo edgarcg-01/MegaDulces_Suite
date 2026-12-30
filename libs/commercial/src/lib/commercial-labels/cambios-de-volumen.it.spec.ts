@@ -115,6 +115,8 @@ suite('[CPK.1.7.6] el precio por volumen llega a la tienda (Postgres real, trans
     }
     plaza = servidores.filter((s) => s !== '00')[0];
     hoy = (await trx.raw(`SELECT (now() AT TIME ZONE 'America/Mexico_City')::date::text AS d`)).rows[0].d;
+    // La base del CI no trae este puesto, y sin él las personas de la prueba no entran (`fk_users_tenant_role`).
+    await trx.raw(`INSERT INTO identity.role_permissions (tenant_id, role_name, permissions) VALUES (?, 'auxiliar_compras', '{}'::jsonb) ON CONFLICT (tenant_id, role_name) DO NOTHING`, [M]);
     for (const p of ['compras', 'jefa']) {
       const [u] = await trx('identity.users').insert({ tenant_id: M, username: `cpkav_${p}_${clave().toLowerCase()}`, nombre: `CPK ${p}`, password_hash: 'x', role_name: 'auxiliar_compras' }).returning('id');
       U[p] = u.id;
