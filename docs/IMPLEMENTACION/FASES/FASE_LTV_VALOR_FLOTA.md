@@ -334,6 +334,97 @@ tipos nuevos.
 
 ---
 
+## LTV.20 — Dónde se hizo cada venta de la camioneta, con la hora de su ticket de Kepler
+
+> Pedido de Francisco, 2026-12-30: *«ligar las ubicaciones de las rutas de detalle con la hora y fecha de sus tickets de
+> venta de Kepler»*. Sólo camionetas (21 a 28 y 501 a 505). ⬜ **Sin código. Espera el «sí» de Edgar a D1–D4.**
+
+**Por qué.** El Mapa de rutas ya ubica cada venta en el punto del GPS más cercano a su hora (LTV.18b), pero sólo lee ventas de
+Wincaja, que se retiró. Para las camionetas en Kepler dice «Sin hora de venta para ubicar»: su envío manda folio, fecha, cliente,
+producto e importe, y no la hora. LTV.18b dejó ese hueco anotado; esta ficha lo cierra.
+
+| | |
+|---|---|
+| **1. Acto** | Ver en el mapa dónde estaba la camioneta cuando hizo cada ticket |
+| **2. Quién** | Quien supervisa las rutas, en computadora, con la llave que ya abre la pantalla (`RUTAS_VER`). Cuántas personas la tienen: no medido. El vendedor no hace nada nuevo |
+| **3. Cuándo** | Uso diario, al día siguiente de la ruta: la camioneta manda su venta al volver a la red. No es un evento. Sin fecha comprometida |
+| **4. Tamaño** | **Mediano**: agrega un dato a la venta de camionetas, que ya leen Comisiones, Incentivos y Ventas por ruta. No escribe en Kepler, no mueve importes y no abre módulo ni pantalla |
+| **5. Datos** | Hora: `kdm1.c62` del Kepler de la camioneta, en hora y minuto. Lugar: `logistics.vehicle_positions`, que la Suite consulta cada minuto. Liga: número de ruta del rastreador. **Las tres cosas están sin medir en camionetas: es R0** |
+| **6. Heredado** | El envío de la camioneta, la mezcla en el servidor de ingesta, `import-route-push-lines.js`, `analytics.route_push_lines`, `RouteAdherenceService` y la pantalla. No nace importer, tabla ni pantalla |
+| **7. Decisiones** | D1–D4, abajo |
+| **8. Rebanadas** | R0 medir · R1 la ruta 21 completa, hasta que alguien la use · R2 las otras 10 |
+| **9. Pruebas** | Ocho escenarios, abajo. No lleva simulacro con gente; sí una persona de supervisión que lo use con datos reales antes de anunciarlo |
+
+```
+MÉTRICA:  tickets de camioneta con ubicación confiable ÷ tickets de camioneta del día
+          HOY: 0 en las rutas de Kepler (el código no las lee)  →  META propuesta: 90 %, a confirmar con R0
+```
+
+### Decisiones de Edgar
+
+| # | Pregunta | Recomendación |
+|---|---|---|
+| **D1** | ¿Se hace, y con qué prioridad? | Sí a R0 ya, porque sólo lee. R1 sólo si R0 sale bien |
+| **D2** | ¿Para qué se puede usar la ubicación de una venta? | Para revisar la ruta y preguntar. No para descontar, sancionar ni pagar comisión de forma automática: es una aproximación, y ADR-020 ya pide que lo de fraude pase por una persona |
+| **D3** | ¿Quién la ve? | Los mismos que hoy ven el Mapa de rutas. En R0 se saca la lista de papeles para que la confirmes |
+| **D4** | ¿Quién cambia el archivo de envío en las 11 camionetas? | Quien ya les da mantenimiento, primero la 21 y las demás una por una. Hay que nombrarlo |
+
+**Lo que decide quien construye, y se anuncia:** 5 minutos como distancia máxima entre el ticket y el GPS, a revisar con R0; más
+allá, la venta sale «sin ubicación confiable». La hora se guarda por ticket y no cambia ningún importe. El mapa lee
+`route_push_lines` directamente, sin tocar `v_route_sales_lines`, que es la que usan Comisiones e Incentivos.
+
+### Qué se mide antes de escribir código (R0)
+
+| Pregunta | Cómo | Sigue si… |
+|---|---|---|
+| ¿El ticket trae hora? | Diagnóstico de sólo lectura en la 21 y en una de Canindo | 9 de cada 10 tickets la traen |
+| ¿Es la hora de la venta? | El mismo diagnóstico: horas repartidas en la jornada | No vienen amontonadas al final del día |
+| ¿El reloj de la laptop está bien? | Comparado con un celular | La diferencia no pasa de 2 minutos |
+| ¿El GPS alcanza? | Consulta en producción: cada cuánto reporta cada camioneta | El hueco normal es de 5 minutos o menos |
+| ¿Cada ruta tiene su rastreador? | La misma consulta | Las que no, se nombran y quedan fuera hasta corregirse |
+
+⛔ **Si los tickets se capturan todos al volver, la fase se detiene ahí:** la hora diría dónde se capturó, no dónde se vendió.
+
+### Cómo se construye R1, en orden
+
+1. **Servidor de ingesta:** una columna de hora, que puede ir vacía, en la mesa de entrada y en `mart.ventas`. La mezcla y
+   `mart.ventas_enriched` la pasan. Las camionetas sin cambiar siguen mandando igual, porque el envío nombra sus columnas.
+2. **Suite:** migración que agrega `sale_time`, vacía por omisión, a `analytics.route_push_lines`; el importer que ya existe la
+   llena. Volver a cargar un día sin hora no borra la que ya estaba.
+3. **Camioneta 21:** se cambia el generador del archivo de envío (`armar-push-camioneta.js`) y su verificador exige la hora. Se
+   guarda el archivo anterior: regresar es volver a ponerlo.
+4. **API y pantalla:** el cruce lee estas ventas y aplica el tope de 5 minutos. Hoy no tiene tope: una venta a horas del último
+   punto se cuenta como «ubicada»; el arreglo vale también para lo de Wincaja. El mapa muestra folio, hora, cliente, importe,
+   lugar y minutos de diferencia con el GPS.
+
+Al cambiar una camioneta llegan también sus últimos 15 días, que es lo que reenvía cada vez. Lo anterior queda sin hora y se dice.
+
+⚠️ **El riesgo es la venta, no el mapa.** Por ese archivo viaja la venta con la que se pagan comisiones. Por eso va primero una
+sola camioneta, fuera de su horario y de cualquier veda, y se compara su venta de los 15 días antes y después: mismos tickets y
+mismo importe, al centavo. Si no cuadra, se regresa el archivo.
+
+### Escenarios
+
+| Escenario | Respuesta |
+|---|---|
+| Día normal: hora y GPS a menos de 5 minutos | Ubica (control) |
+| Ticket sin hora, o con texto que no es hora | Avisa: «sin hora». La venta entra igual |
+| Sin punto del GPS a 5 minutos o menos | Avisa: «sin ubicación confiable» |
+| Capturado (`c68`) en una fecha distinta a la del ticket (`c9`) | La camioneta lo manda sin hora, y sale «sin hora» |
+| Camioneta con el archivo anterior | Avisa: «sin hora». Su venta no cambia |
+| El mismo día se manda dos veces | No duplica ni borra la hora |
+| Dos rastreadores en la misma camioneta | Ubica con el punto más cercano en el tiempo |
+| Reloj de la laptop desviado, o rastreador ligado a otra camioneta | **No cubre**: saldría un lugar equivocado sin aviso. R0 lo revisa una vez; vigilarlo a diario sería otra rebanada |
+
+### Lo que no resuelve
+
+- **No es el lugar exacto del cliente:** es el de la camioneta, con el error del GPS y de una hora sin segundos.
+- **La tienda cercana sólo sale si está registrada** y la camioneta paró ahí 5 minutos o más, a menos de 200 m.
+- **Las rutas vecinales quedan fuera:** su ticket se hace en la caja de la tienda. Ahí sirve la ubicación de la visita.
+- **La caja de Ruta Directa (`[RD.CAJA]`) no se toca.** Si llega a cobrar en real, su venta debe traer la hora desde el origen.
+
+---
+
 ## Orden sugerido de construcción (por valor × dependencia)
 
 ```
