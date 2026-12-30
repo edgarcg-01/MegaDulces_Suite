@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import type { Knex } from 'knex';
 import {
   armarPlanDePrecio,
+  armarPlanDeVolumen,
   cambiarEstado,
   fichasDistintasEntreServidores,
   detectarTipo,
@@ -12,6 +13,7 @@ import {
   TenantKnexService,
   TransicionNoPermitida,
   type EstadoDePrecioEnServidor,
+  type PlanDePrecioEnServidor,
 } from '@megadulces/platform-core';
 import {
   PRODUCT_PRICE_EVIDENCE_MAX_BYTES,
@@ -27,6 +29,7 @@ import {
   type ProductPriceChangeSummaryDto,
   type ProductPriceEvidenceDto,
   type ProductPriceStateDto,
+  type ProductPriceVolumeDto,
   type ProposeProductPriceChangeDto,
 } from '@megadulces/contracts';
 import {
@@ -51,12 +54,15 @@ import {
   type PropuestaValidada,
 } from './estado-de-precio';
 import { FICHAS_DEL_PRODUCTO_SQL, LISTA_DEL_PRODUCTO_SQL, SERVIDORES_ESPERADOS_SQL, TRAMOS_DEL_PRODUCTO_SQL } from './estado-de-precio.sql';
+import { cambiosPublicados, conElPlan, escalasDelPlan, PRECIO_NORMAL_SQL, type FilaDelCatalogo } from './precio-publicado';
 
 const CAMBIO = 'commercial.product_price_changes';
 const CASILLA = 'commercial.product_price_change_fields';
 const MAQUINA = 'product_price_change';
 /** ⛔ Súbela cuando cambie el armador (`precio-producto.armador.ts`): el plan guardado se reproduce con su versión. */
 export const VERSION_DEL_ARMADOR = 'CPK.1.2@2026-12-21';
+/** `[CPK.1.7.3]` La del armador de escalas (`precio-por-volumen.armador.ts`), con la misma regla. */
+export const VERSION_DEL_ARMADOR_DE_VOLUMEN = 'CPK.1.7.2@2026-12-29';
 const ESTADOS: ProductPriceChangeStatus[] = ['proposed', 'approved', 'rejected', 'cancelled', 'expired', 'captured'];
 /** `[CPK.1.4]` Dónde vive la evidencia en el almacenamiento privado. Sólo lo que está aquí se firma para abrirse. */
 const CARPETA_DE_EVIDENCIA = 'cpk/evidencia';
@@ -74,6 +80,9 @@ interface FichaGuardada {
   lista?: { proveedor?: string }[];
 }
 
+/** `[CPK.1.7.3]` Lo que vio quien propuso un precio por volumen: se guarda para que quien aprueba vea lo mismo. */
+interface VolumenGuardado extends ProductPriceVolumeDto { notices: Record<string, string[]> }
+
 interface Lectura {
   estados: EstadoDePrecioEnServidor[];
   tramos: FilaTramo[];
@@ -90,7 +99,7 @@ interface FilaCambio {
   kind: ProductPriceChangeSummaryDto['kind'];
   branch: string | null;
   status: ProductPriceChangeStatus;
-  inputs: { fingerprint?: string } & Record<string, unknown>;
+  inputs: { fingerprint?: string; volume?: VolumenGuardado } & Record<string, unknown>;
   proposed: Record<string, unknown>;
   planner_version: string;
   reason: string;
@@ -245,12 +254,27 @@ export class ProductPriceChangesService {
   }
 
   private planear(v: PropuestaValidada, l: Lectura, activo: ProductPriceActiveChangeDto | null) {
-    const planes = armarPlanDePrecio(l.estados, v.propuesta, v.motivo ?? MOTIVO_DE_VISTA_PREVIA);
+    const planes = v.propuesta.kind === 'volume'
+      ? armarPlanDeVolumen(l.estados, v.propuesta)
+      : armarPlanDePrecio(l.estados, v.propuesta, v.motivo ?? MOTIVO_DE_VISTA_PREVIA);
     const veredicto = sePuedeProponer({
       kind: v.kind, sucursal: v.sucursal, estados: l.estados, planes, faltantes: l.faltantes, distintos: l.distintos,
       motivo: v.motivo, activo: activo ? { folio: activo.folio, status: activo.status } : null,
     });
     return { planes, veredicto };
+  }
+
+  /**
+   * `[CPK.1.7.3]` La escala como se captura y lo que la Suite publica antes y después. Se calcula con las reglas de
+   * `analytics.product_volume_tiers` (`precio-publicado.ts`), porque la vista sólo sabe decir el «antes».
+   */
+  private async volumen(trx: Knex.Transaction, codigo: string, l: Lectura, planes: PlanDePrecioEnServidor[]): Promise<ProductPriceVolumeDto | null> {
+    if (planes.some((p) => p.motivos.length) || !planes.some((p) => p.casillas.length)) return null;
+    const tenantId = this.tenantCtx.requireTenantId();
+    const r = await trx.raw(PRECIO_NORMAL_SQL, [tenantId, codigo]);
+    const catalogo = ((r.rows ?? []) as FilaDelCatalogo[])[0] ?? null;
+    const scales = escalasDelPlan(planes);
+    return { scales, published: cambiosPublicados(l.estados, conElPlan(l.estados, planes), catalogo, scales.map((s) => s.unit)) };
   }
 
   async vistaPrevia(dto: ProposeProductPriceChangeDto): Promise<ProductPriceChangePlanDto> {
@@ -270,6 +294,7 @@ export class ProductPriceChangesService {
         can_propose: veredicto.puede,
         why_not: veredicto.porQueNo,
         applies_without_second_signature: seAplicaSinSegundaFirma(v),
+        volume: v.kind === 'volume' ? await this.volumen(trx, v.codigo, l, planes) : null,
       };
     });
   }
@@ -299,6 +324,8 @@ export class ProductPriceChangesService {
           throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'NO_SE_PUEDE_PROPONER', message: veredicto.porQueNo.join('; '), errores: veredicto.porQueNo });
         }
 
+        const deVolumen = v.kind === 'volume' ? await this.volumen(trx, v.codigo, l, planes) : null;
+        const volume: VolumenGuardado | null = deVolumen && { ...deVolumen, notices: Object.fromEntries(planes.map((p) => [p.servidor, p.avisos])) };
         const tenantId = this.tenantCtx.requireTenantId();
         const [c] = (await trx(CAMBIO)
           .insert({
@@ -307,9 +334,9 @@ export class ProductPriceChangesService {
             kind: v.kind,
             branch: v.sucursal,
             status: 'proposed',
-            inputs: JSON.stringify({ fingerprint: huellaDeEstados(l.estados), read_at: l.leidoAl, servers: l.estados }),
+            inputs: JSON.stringify({ fingerprint: huellaDeEstados(l.estados), read_at: l.leidoAl, servers: l.estados, ...(volume ? { volume } : {}) }),
             proposed: JSON.stringify(v.guardada),
-            planner_version: VERSION_DEL_ARMADOR,
+            planner_version: v.kind === 'volume' ? VERSION_DEL_ARMADOR_DE_VOLUMEN : VERSION_DEL_ARMADOR,
             reason: v.motivo,
             evidence_url: v.evidencia,
             created_by: uid,
@@ -381,7 +408,9 @@ export class ProductPriceChangesService {
         machine: MAQUINA, table: CAMBIO, id, to: 'approved', actor: uid, reason: nota, nombre,
         set: { decided_by: uid, decided_at: trx.fn.now(), decision_note: nota, updated_by: uid, updated_at: trx.fn.now() },
       });
-      return this.resultado({ ...c, status: 'approved' }, 'done', 'Aprobado: captúralo en el Concentrador y la Suite lo cierra sola cuando lo vea en Kepler.');
+      return this.resultado({ ...c, status: 'approved' }, 'done',
+        // El testigo todavía no revisa el precio por volumen (`[CPK.1.7.4]`): no se promete que se cierre solo.
+        c.kind === 'volume' ? 'Aprobado: captúralo en el Concentrador.' : 'Aprobado: captúralo en el Concentrador y la Suite lo cierra sola cuando lo vea en Kepler.');
     });
   }
 
@@ -511,6 +540,7 @@ export class ProductPriceChangesService {
         ...(filas as FilaCasilla[]).filter((f) => f.kepler_table === 'kdpv_prov_prod').map((f) => f.row_key),
       ];
       const nombres = await this.nombresDeProveedores(trx, proveedores);
+      const guardado = (r['inputs'] as FilaCambio['inputs'] | null)?.volume ?? null;
       const evidencia = (r['evidence_url'] as string | null) ?? null;
       return {
         ...this.resumen(r),
@@ -524,10 +554,11 @@ export class ProductPriceChangesService {
         supplier_names: nombres,
         decision_note: (r['decision_note'] as string | null) ?? null,
         planner_version: r['planner_version'] as string,
-        servers: filasAPlan(filas as FilaCasilla[]),
+        servers: filasAPlan(filas as FilaCasilla[]).map((s) => ({ ...s, notices: guardado?.notices?.[s.server] ?? [] })),
         history: historia.cambios.map((h) => ({ at: h.en, from: h.de, to: h.a, who: h.quien, reason: h.motivo })),
         history_complete: historia.completo,
         captured_at: iso(r['captured_at'] as Date | null),
+        volume: guardado && { scales: guardado.scales, published: guardado.published },
       };
     });
   }

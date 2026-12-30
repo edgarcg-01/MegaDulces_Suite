@@ -70,6 +70,7 @@ const DOCUMENTO: Record<ProductPriceChangeKind, string> = {
   branch_cost: 'Lista o acuerdo de la sucursal',
   markup: 'Documento de respaldo',
   price: 'Documento de respaldo',
+  volume: 'Documento de respaldo',
 };
 
 const mayuscula = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);

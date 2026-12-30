@@ -12,7 +12,7 @@
  *    de JavaScript lo rompería al centavo.
  */
 
-export type ProductPriceChangeKind = 'supplier_cost' | 'markup' | 'price' | 'branch_cost';
+export type ProductPriceChangeKind = 'supplier_cost' | 'markup' | 'price' | 'branch_cost' | 'volume';
 export type ProductPriceChangeStatus = 'proposed' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'captured';
 /** `[CPK.1.6]` Cómo quedó una casilla contra Kepler. */
 export type ProductPriceFieldResult = 'pending' | 'equal' | 'different' | 'not_seen';
@@ -93,6 +93,23 @@ export interface ProductPriceStateDto {
   supplier_names: Record<string, string>;
 }
 
+/** `[CPK.1.7.3]` Un nivel de precio por volumen como se captura: `markup` o `price`, uno de los dos. */
+export interface ProductPriceTierInputDto {
+  /** Cantidad entera en la unidad del nivel, 2 o más. */
+  from: string;
+  /** Cantidad entera; `null` = «en adelante» (sólo el último nivel). */
+  to?: string | null;
+  /** En porcentaje sobre el costo de la lista, sin impuestos. */
+  markup?: string | null;
+  /** El precio como lo guarda la ficha; el servidor despeja el markup que lo da exacto. */
+  price?: string | null;
+}
+/** `[CPK.1.7.3]` La escala completa que debe quedar en una unidad: el nivel que no viene se quita. */
+export interface ProductPriceTierScaleInputDto {
+  unit: string;
+  levels: ProductPriceTierInputDto[];
+}
+
 /** Lo que captura quien propone. Según `kind`, se llenan unos campos u otros; el servidor rechaza lo que sobra. */
 export interface ProposeProductPriceChangeDto {
   product_code: string;
@@ -107,6 +124,8 @@ export interface ProposeProductPriceChangeDto {
   markups?: ProductPriceThree<string | null>;
   /** `price`: el precio de cada unidad tal como lo guarda la ficha; `null` = esa unidad no cambia. */
   prices?: ProductPriceThree<string | null>;
+  /** `volume`: las unidades cuya escala cambia, con todos sus niveles (de 1 a 4). La que no viene no se toca. */
+  tiers?: ProductPriceTierScaleInputDto[];
   /** `branch_cost`: el código de dos dígitos de la sucursal. */
   branch?: string;
   /** Va a la bitácora de precios de Kepler (`kdpv_bitacora_precios.c9`). Mínimo 3 letras. */
@@ -139,6 +158,36 @@ export interface ProductPriceServerPlanDto {
   notices: string[];
 }
 
+/** `[CPK.1.7.3]` La escala de una unidad como queda y como se teclea en Kepler. */
+export interface ProductPriceTierScaleDto {
+  unit: string;
+  /** De la menor cantidad a la mayor. `to` = '999999' es «en adelante»; el markup lleva sus 4 decimales. */
+  levels: { from: string; to: string; markup: string; price: string }[];
+  /** Cuántos niveles de hoy se quitan, en la sucursal que más tiene. */
+  removed: number;
+}
+
+/** El precio por volumen que publica la Suite: por unidad base, con los impuestos de la ficha. */
+export interface ProductPricePublishedTierDto {
+  /** Desde cuántas unidades base. */
+  min_qty: number;
+  price: string;
+}
+/** `[CPK.1.7.3]` Qué publica la Suite (catálogo y pedidos) de una unidad antes y después del cambio. */
+export interface ProductPricePublishedChangeDto {
+  unit: string;
+  base_unit: string | null;
+  before: ProductPricePublishedTierDto | null;
+  after: ProductPricePublishedTierDto | null;
+  /** Por qué no se publica después, en palabras. `null` = sí se publica. */
+  why_not_after: string | null;
+}
+/** `[CPK.1.7.3]` Lo propio de un cambio `volume`. */
+export interface ProductPriceVolumeDto {
+  scales: ProductPriceTierScaleDto[];
+  published: ProductPricePublishedChangeDto[];
+}
+
 /** `POST commercial/product-price-changes/preview` — el plan, sin guardar nada. */
 export interface ProductPriceChangePlanDto {
   product_code: string;
@@ -153,6 +202,8 @@ export interface ProductPriceChangePlanDto {
   why_not: string[];
   /** D4: un costo de lista con su evidencia, que conserva el markup, lo aplica Compras sin segunda firma. */
   applies_without_second_signature: boolean;
+  /** `[CPK.1.7.3]` Sólo en `volume` y con un plan bueno; si no, `null`. */
+  volume?: ProductPriceVolumeDto | null;
 }
 
 export interface ProductPriceChangeSummaryDto {
@@ -222,6 +273,8 @@ export interface ProductPriceChangeDetailDto extends ProductPriceChangeSummaryDt
   history_complete: boolean;
   /** `[CPK.1.6]` Desde cuándo la Suite lo ve en Kepler. */
   captured_at: string | null;
+  /** `[CPK.1.7.3]` Sólo en `volume`: la escala por capturar y lo que se vio al proponer. */
+  volume?: ProductPriceVolumeDto | null;
 }
 
 /** `[CPK.1.4]` La evidencia: PDF o imagen, hasta 10 MB. Se valida por lo que el archivo es, no por su extensión. */

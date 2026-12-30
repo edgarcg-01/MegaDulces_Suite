@@ -884,7 +884,7 @@ y de ahí lo copian la caja y la ingesta.
     |---|---|---|
     | `[CPK.1.7.1]` C0 | Migración: el tipo `volume`; el valor vacío, que ya cabe, significa «se quita», y sólo cabe en un nivel de volumen (`ppcf_quita_ck`). M1 | Batería de base con su negativa: 21 de 21 en Postgres local; sin el candado de «se quita», 3 rojos |
     | `[CPK.1.7.2]` C1 | El armador de escalas: rangos, numeración, precio desde el total de la lista, y la huella con cantidades | Escenarios 43 a 51, 54 y 58 y los avisos de D20, en verde; 13 reglas rotas a propósito, 13 rojos. Contra 105 productos reales leídos el 2026-12-24: 1,379 escalas ya iguales no proponen cambio; los precios que no salen de la fórmula están en pocos productos y son los de D11 |
-    | `[CPK.1.7.3]` C2 | API: proponer, vista previa con lo que se publica antes y después, y detalle; siempre con segunda firma | Contra Postgres real con el rol de la app |
+    | `[CPK.1.7.3]` C2 | API: proponer, vista previa con lo que se publica antes y después, y detalle; siempre con segunda firma. Lo publicado se calcula con las reglas de `analytics.product_volume_tiers` para un solo producto, y los avisos se guardan para quien aprueba | 8 casos contra Postgres real con el rol de la app; lo publicado antes y después sale igual a la vista viva; 13 reglas rotas a propósito, 13 rojos |
     | `[CPK.1.7.4]` | El testigo por escala, con la señal del reconciliador | Con los niveles viejos y nuevos juntos no cierra; asentado, cierra |
     | `[CPK.1.7.5]` C3 | La opción nueva y el detalle para capturar | Mirada en escritorio, Fold y celular, claro y oscuro |
     | `[CPK.1.7.6]` | El aviso a sucursales (D21) | Un cambio visto genera aviso y la corrida siguiente lo conserva; uno sin ver, no |
@@ -1117,6 +1117,7 @@ por escrito.
 | 2026-12-29 | Edgar valida en la tarjeta D12–D21, sin notas y tal como se propusieron. D17 es el «sí» para construir el precio por volumen (`[CPK.1.7]`). El «sí» a R2 y el acceso de D8 siguen pendientes | Edgar, Francisco con Claude |
 | 2026-12-29 | R1 · Volumen C0 (`[CPK.1.7.1]`): migración y prueba de base, 21 de 21 en Postgres local, y la prueba de `[CPK.1.1]` igual, 36 de 36. M1 y M5 tienen su consulta; falta correrla en prod. El espejo no guarda cuándo cambió cada nivel, así que «cuántos al día» sale de comparar dos fotos | Claude |
 | 2026-12-29 | R1 · Volumen C1 (`[CPK.1.7.2]`): el cálculo de la escala y la huella con cantidades. Un freno más que en la ficha: costo distinto en la lista entre sucursales. No escribe en Kepler ni se ve todavía en la pantalla | Claude |
+| 2026-12-29 | R1 · Volumen C2 (`[CPK.1.7.3]`): la API propone, muestra y decide un precio por volumen. Hasta `[CPK.1.7.4]` el testigo no lo cierra solo: aprobado, espera o se cancela. La pantalla todavía no ofrece la opción | Claude |
 
 ---
 
