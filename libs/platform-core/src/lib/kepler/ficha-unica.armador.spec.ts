@@ -80,7 +80,7 @@ describe('lo que la Suite sugiere [CPK.1.8.2]', () => {
   it('63 · el nivel a mano no se mueve ni se redondea; los demás sí', () => {
     const r = plan([base()], PZA({ markup: '17', niveles: [nivel('3', '5', { markup: '14' }), nivel('6', null)] }));
     expect(precios(r)).toEqual(['47.00 17.5000', '45.60 14.0000', '44.00 10.0000']);
-    expect(r.unidades[0].niveles.map((v) => v.origen)).toEqual(['a_mano', 'sugerido']);
+    expect(r.unidades[0].niveles.map((v) => [v.origen, v.sugerido])).toEqual([['a_mano', '45.00'], ['sugerido', null]]);
   });
 
   it('el precio normal a mano no se redondea, y los niveles guardan su distancia contra él', () => {

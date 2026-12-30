@@ -12,7 +12,8 @@
  *    de JavaScript lo rompería al centavo.
  */
 
-export type ProductPriceChangeKind = 'supplier_cost' | 'markup' | 'price' | 'branch_cost' | 'volume';
+/** `price_sheet` (`[CPK.1.8.3]`): markup, precio y volumen en una sola propuesta. */
+export type ProductPriceChangeKind = 'supplier_cost' | 'markup' | 'price' | 'branch_cost' | 'volume' | 'price_sheet';
 export type ProductPriceChangeStatus = 'proposed' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'captured';
 /** `[CPK.1.6]` Cómo quedó una casilla contra Kepler. */
 export type ProductPriceFieldResult = 'pending' | 'equal' | 'different' | 'not_seen';
@@ -110,6 +111,24 @@ export interface ProductPriceTierScaleInputDto {
   levels: ProductPriceTierInputDto[];
 }
 
+/** `[CPK.1.8.3]` Un nivel en la ficha única. Sin `markup` ni `price`, lo sugiere la Suite. */
+export interface ProductPriceSheetLevelInputDto extends ProductPriceTierInputDto {
+  /** El «desde» que ese nivel tiene hoy, si se le cambió la cantidad: de ahí sale su distancia contra el markup normal. */
+  from_today?: string | null;
+}
+/** `[CPK.1.8.3]` Una unidad de la ficha única. El precio normal lleva `markup`, `price` o `round`, uno solo, o ninguno. */
+export interface ProductPriceSheetUnitInputDto {
+  unit: string;
+  /** El markup normal, en porcentaje: la Suite redondea el precio que sale. */
+  markup?: string | null;
+  /** El precio normal a mano, como lo guarda la ficha: no se redondea. */
+  price?: string | null;
+  /** Redondear desde el markup de hoy. */
+  round?: boolean;
+  /** La escala completa. Sin este campo, los niveles de hoy. */
+  levels?: ProductPriceSheetLevelInputDto[] | null;
+}
+
 /** Lo que captura quien propone. Según `kind`, se llenan unos campos u otros; el servidor rechaza lo que sobra. */
 export interface ProposeProductPriceChangeDto {
   product_code: string;
@@ -126,6 +145,10 @@ export interface ProposeProductPriceChangeDto {
   prices?: ProductPriceThree<string | null>;
   /** `volume`: las unidades cuya escala cambia, con todos sus niveles (de 1 a 4). La que no viene no se toca. */
   tiers?: ProductPriceTierScaleInputDto[];
+  /** `price_sheet`: las unidades que se tocaron. */
+  sheet?: ProductPriceSheetUnitInputDto[];
+  /** `price_sheet`: el `fingerprint` de la vista previa que se vio. Sin él, o si ya es otro, no se propone. */
+  fingerprint?: string;
   /** `branch_cost`: el código de dos dígitos de la sucursal. */
   branch?: string;
   /** Va a la bitácora de precios de Kepler (`kdpv_bitacora_precios.c9`). Mínimo 3 letras. */
@@ -182,7 +205,47 @@ export interface ProductPricePublishedChangeDto {
   /** Por qué no se publica después, en palabras. `null` = sí se publica. */
   why_not_after: string | null;
 }
-/** `[CPK.1.7.3]` Lo propio de un cambio `volume`. */
+/**
+ * `[CPK.1.8.3]` Un precio de la ficha única. `origin`: `suggested` lo sugirió la Suite, `manual` lo puso la persona,
+ * `same` está como hoy.
+ */
+export interface ProductPriceSheetPriceDto {
+  origin: 'suggested' | 'manual' | 'same';
+  /** El markup del que salió, antes de redondear, y su precio exacto. */
+  base_markup: string;
+  exact_price: string;
+  /** Lo que se captura en Kepler y el precio que da. */
+  markup: string;
+  price: string;
+  /** Por qué un precio sugerido se quedó exacto: pasa del tope, empata con el nivel anterior o ningún markup da el redondo. */
+  not_rounded: 'cap' | 'tie' | 'no_markup' | null;
+  /** En un nivel a mano, el precio que la Suite sugería. */
+  suggested_price: string | null;
+}
+export interface ProductPriceSheetLevelDto extends ProductPriceSheetPriceDto {
+  from: string;
+  /** `null` = «en adelante». */
+  to: string | null;
+  today: { markup: string | null; price: string | null } | null;
+}
+export interface ProductPriceSheetUnitDto {
+  unit: string;
+  today: { markup: string; price: string };
+  normal: ProductPriceSheetPriceDto;
+  levels: ProductPriceSheetLevelDto[];
+}
+/** `[CPK.1.8.3]` Lo propio de un cambio `price_sheet`. */
+export interface ProductPriceSheetDto {
+  /** La regla con que se calculó. `null` = apagada: se calculan los niveles y no se redondea. */
+  rule: { mode: string; cap_pct: string } | null;
+  units: ProductPriceSheetUnitDto[];
+  /** Lo que Kepler mueve de paso en otra unidad al guardar la ficha. `range` vacío = su precio normal. */
+  also_changes: { unit: string; range: string | null; before: string | null; after: string }[];
+  /** En qué orden se captura: `sheet` es la ficha; `levels`, los precios por volumen de esa unidad. */
+  capture_order: { what: 'sheet' | 'levels'; unit: string | null }[];
+}
+
+/** `[CPK.1.7.3]` Lo propio de un cambio `volume`; desde `[CPK.1.8.3]`, también lo publicado de un `price_sheet`. */
 export interface ProductPriceVolumeDto {
   scales: ProductPriceTierScaleDto[];
   published: ProductPricePublishedChangeDto[];
@@ -202,8 +265,12 @@ export interface ProductPriceChangePlanDto {
   why_not: string[];
   /** D4: un costo de lista con su evidencia, que conserva el markup, lo aplica Compras sin segunda firma. */
   applies_without_second_signature: boolean;
-  /** `[CPK.1.7.3]` Sólo en `volume` y con un plan bueno; si no, `null`. */
+  /** `[CPK.1.7.3]` Sólo en `volume` y `price_sheet`, y con un plan bueno; si no, `null`. */
   volume?: ProductPriceVolumeDto | null;
+  /** `[CPK.1.8.3]` Sólo en `price_sheet`: lo sugerido. Va también cuando algo frena, con lo que sí se pudo calcular. */
+  sheet?: ProductPriceSheetDto | null;
+  /** `[CPK.1.8.3]` La huella de Kepler, la regla y el cálculo de esta vista previa: se manda al proponer. */
+  fingerprint?: string | null;
 }
 
 export interface ProductPriceChangeSummaryDto {
@@ -273,8 +340,10 @@ export interface ProductPriceChangeDetailDto extends ProductPriceChangeSummaryDt
   history_complete: boolean;
   /** `[CPK.1.6]` Desde cuándo la Suite lo ve en Kepler. */
   captured_at: string | null;
-  /** `[CPK.1.7.3]` Sólo en `volume`: la escala por capturar y lo que se vio al proponer. */
+  /** `[CPK.1.7.3]` En `volume` y `price_sheet`: la escala por capturar y lo que se vio al proponer. */
   volume?: ProductPriceVolumeDto | null;
+  /** `[CPK.1.8.3]` Sólo en `price_sheet`: lo sugerido, lo puesto a mano y el orden de captura, como se vio al proponer. */
+  sheet?: ProductPriceSheetDto | null;
 }
 
 /** `[CPK.1.4]` La evidencia: PDF o imagen, hasta 10 MB. Se valida por lo que el archivo es, no por su extensión. */

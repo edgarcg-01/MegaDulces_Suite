@@ -116,6 +116,8 @@ export class TestigoDeKeplerService {
       .first('id', 'number', 'product_code', 'kind', 'status', 'created_at')) as FilaDelCambio | undefined;
     if (!c) return 'ocupado';
     if (c.status !== 'approved') return 'ya_no';
+    // ⛔ `[CPK.1.8.4]` La ficha única todavía no tiene su veredicto: con las reglas de los otros tipos se cerraría a medias.
+    if (c.kind === 'price_sheet') return 'sin_captura';
 
     const casillas = (await trx(CASILLA).where({ change_id: id })
       .select('id', 'server', 'kepler_table', 'row_key', 'field', 'old_value', 'planned_value', 'observed_value', 'observed_at', 'result')) as CasillaDelTestigo[];

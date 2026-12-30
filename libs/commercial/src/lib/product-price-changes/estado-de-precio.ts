@@ -5,7 +5,11 @@
  * (`estado-de-precio.spec.ts`); el servicio sólo lee, llama aquí y guarda.
  */
 import { createHash } from 'node:crypto';
-import { normalizarVolumen, type EstadoDePrecioEnServidor, type PlanDePrecioEnServidor, type PropuestaDePrecio, type PropuestaDeVolumen } from '@megadulces/platform-core';
+import {
+  normalizarFichaUnica, normalizarVolumen, VERSION_DE_LA_FICHA_UNICA,
+  type EstadoDePrecioEnServidor, type PlanDeFichaUnica, type PlanDePrecioEnServidor, type PrecioResuelto, type PropuestaDePrecio, type PropuestaDeVolumen,
+  type ReglaDeRedondeo, type UnidadDeFicha,
+} from '@megadulces/platform-core';
 import { warehouseName } from '@megadulces/contracts';
 import type {
   ProductPriceChangeKind,
@@ -14,6 +18,8 @@ import type {
   ProductPriceKeplerTable,
   ProductPriceServerPlanDto,
   ProductPriceServerStateDto,
+  ProductPriceSheetDto,
+  ProductPriceSheetPriceDto,
   ProductPriceThree,
   ProposeProductPriceChangeDto,
 } from '@megadulces/contracts';
@@ -29,7 +35,7 @@ export interface FilaFicha {
 export interface FilaLista { s: string; prov: string; costo: Texto; d1: Texto; d2: Texto; t1: Texto; t2: Texto; t3: Texto }
 export interface FilaTramo { s: string; u: string; n: string; desde: Texto; hasta: Texto; m: Texto; p: Texto }
 
-export const TIPOS_DE_CAMBIO: readonly ProductPriceChangeKind[] = ['supplier_cost', 'markup', 'price', 'branch_cost', 'volume'];
+export const TIPOS_DE_CAMBIO: readonly ProductPriceChangeKind[] = ['supplier_cost', 'markup', 'price', 'branch_cost', 'volume', 'price_sheet'];
 /** El motivo va a la bitácora de Kepler (`kdpv_bitacora_precios.c9`). ⚠️ Su longitud en la base NO está medida
  *  (`[CPK.0.2]`, desde `md`): el tope de 80 es prudente, no medido. */
 export const MOTIVO_MAXIMO = 80;
@@ -116,16 +122,50 @@ export function huellaDeEstados(estados: EstadoDePrecioEnServidor[]): string {
   return createHash('sha256').update(JSON.stringify(canon)).digest('hex');
 }
 
+/**
+ * `[CPK.1.8.3]` La huella de la ficha única: además de Kepler, la regla de redondeo y la versión del cálculo. La entrega la
+ * vista previa, proponer la exige y aprobar la vuelve a sacar: si algo cambió, los precios ya no son los que se vieron.
+ */
+export function huellaDeFichaUnica(estados: EstadoDePrecioEnServidor[], regla: ReglaDeRedondeo): string {
+  return createHash('sha256')
+    .update(JSON.stringify([huellaDeEstados(estados), regla ? [regla.modo, Number(regla.topePct)] : null, VERSION_DE_LA_FICHA_UNICA]))
+    .digest('hex');
+}
+
+const ORIGEN = { sugerido: 'suggested', a_mano: 'manual', igual: 'same' } as const;
+const SIN_REDONDEAR = { tope: 'cap', empate: 'tie', sin_markup: 'no_markup' } as const;
+const precioADto = (p: PrecioResuelto): ProductPriceSheetPriceDto => ({
+  origin: ORIGEN[p.origen], base_markup: p.markupBase, exact_price: p.exacto, markup: p.markup, price: p.precio,
+  not_rounded: p.sinRedondear ? SIN_REDONDEAR[p.sinRedondear] : null, suggested_price: p.sugerido,
+});
+/** `[CPK.1.8.3]` Lo sugerido y lo puesto a mano, para la vista previa y para guardarlo con la propuesta. */
+export function fichaUnicaADto(p: PlanDeFichaUnica, regla: ReglaDeRedondeo): ProductPriceSheetDto {
+  return {
+    rule: regla && { mode: regla.modo, cap_pct: regla.topePct },
+    units: p.unidades.map((u) => ({
+      unit: u.unidad, today: { markup: u.hoy.markup, price: u.hoy.precio }, normal: precioADto(u.normal),
+      levels: u.niveles.map((v) => ({ ...precioADto(v), from: v.desde, to: v.hasta, today: v.hoy && { markup: v.hoy.markup, price: v.hoy.precio } })),
+    })),
+    also_changes: p.dePaso.map((d) => ({ unit: d.unidad, range: d.rango, before: d.antes, after: d.despues })),
+    capture_order: p.captura.map((c) => (c.que === 'ficha' ? { what: 'sheet' as const, unit: null } : { what: 'levels' as const, unit: c.unidad })),
+  };
+}
+
 // ── Lo que captura quien propone ─────────────────────────────────────────────────────────────
 
 const DECIMAL = /^-?\d{1,9}(\.\d{1,6})?$/;
 const SUCURSAL = /^[0-9]{2}$/;
 const CLAVE = /^\S{1,30}$/;
 
+/** `[CPK.1.8.3]` La captura de la ficha única, ya en su forma única. */
+export interface PropuestaDeFichaUnica { kind: 'price_sheet'; unidades: UnidadDeFicha[] }
+
 export interface PropuestaValidada {
   codigo: string;
   kind: ProductPriceChangeKind;
-  propuesta: PropuestaDePrecio | PropuestaDeVolumen;
+  propuesta: PropuestaDePrecio | PropuestaDeVolumen | PropuestaDeFichaUnica;
+  /** `[CPK.1.8.3]` La huella que traía la vista previa; sólo la usa `price_sheet`. */
+  huella: string | null;
   /** Lo que se guarda en `proposed`: la captura normalizada, con su base de dinero (ley 2). */
   guardada: Record<string, unknown>;
   motivo: string | null;
@@ -166,8 +206,9 @@ export function validarPropuesta(dto: Partial<ProposeProductPriceChangeDto> | un
   };
 
   if (kind !== 'volume') sobra(['tiers']);
+  if (kind !== 'price_sheet') sobra(['sheet', 'fingerprint']);
 
-  let propuesta: PropuestaDePrecio | PropuestaDeVolumen | null = null;
+  let propuesta: PropuestaDePrecio | PropuestaDeVolumen | PropuestaDeFichaUnica | null = null;
   let guardada: Record<string, unknown> = {};
   let sucursal: string | null = null;
   if (kind === 'supplier_cost' || kind === 'branch_cost') {
@@ -214,10 +255,30 @@ export function validarPropuesta(dto: Partial<ProposeProductPriceChangeDto> | un
     }
   }
 
+  if (kind === 'price_sheet') {
+    sobra(['supplier_code', 'cost', 'discounts', 'markups', 'prices', 'branch']);
+    const v = normalizarFichaUnica(Array.isArray(d.sheet)
+      ? d.sheet.map((x) => ({
+        unidad: x?.unit, markup: x?.markup ?? null, precio: x?.price ?? null, redondear: x?.round === true,
+        niveles: Array.isArray(x?.levels)
+          ? x.levels.map((y) => ({ desde: y?.from, hasta: y?.to ?? null, markup: y?.markup ?? null, precio: y?.price ?? null, desdeHoy: y?.from_today ?? null }))
+          : null,
+      }))
+      : null);
+    e.push(...v.errores);
+    if (!v.errores.length) {
+      propuesta = { kind, unidades: v.unidades };
+      guardada = { kind, sheet: v.unidades.map((u) => ({
+        unit: u.unidad, markup: u.markup, price: u.precio, round: u.redondear,
+        levels: u.niveles?.map((y) => ({ from: y.desde, to: y.hasta, markup: y.markup, price: y.precio, from_today: y.desdeHoy })) ?? null,
+      })) };
+    }
+  }
+
   if (e.length || !propuesta) return { ok: false, errores: e.length ? e : ['la propuesta no está completa'] };
   return {
     ok: true,
-    valor: { codigo, kind, propuesta, guardada: { ...guardada, money: { currency: 'MXN', cost_taxes: 'excluded', price_taxes: 'as_in_ficha' } }, motivo, evidencia, sucursal },
+    valor: { codigo, kind, propuesta, huella: vacio(d.fingerprint), guardada: { ...guardada, money: { currency: 'MXN', cost_taxes: 'excluded', price_taxes: 'as_in_ficha' } }, motivo, evidencia, sucursal },
   };
 }
 
@@ -288,7 +349,8 @@ export function sePuedeProponer(a: {
   }
   const casillas = a.planes.reduce((n, p) => n + p.casillas.length, 0);
   if (a.estados.length && !a.planes.some((p) => p.motivos.length) && casillas === 0) {
-    porQueNo.push(a.kind === 'volume' ? 'los precios por volumen ya están así: no hay nada que cambiar' : 'la propuesta no cambia la lista, el markup, el costo ni el precio');
+    porQueNo.push(a.kind === 'volume' ? 'los precios por volumen ya están así: no hay nada que cambiar'
+      : a.kind === 'price_sheet' ? 'los precios ya están así: no hay nada que cambiar' : 'la propuesta no cambia la lista, el markup, el costo ni el precio');
   }
   if (!a.motivo || a.motivo.length < 3) porQueNo.push(FALTA_EL_MOTIVO);
   if (a.activo) porQueNo.push(porQueNoOtro(a.activo.folio, a.activo.status));

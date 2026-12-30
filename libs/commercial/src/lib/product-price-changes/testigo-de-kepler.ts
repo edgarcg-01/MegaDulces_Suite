@@ -173,6 +173,8 @@ const ENTRADA: Record<ProductPriceChangeKind, (c: CasillaDelTestigo) => boolean>
   price: (c) => c.kepler_table === 'kdii' && ['c87', 'c88', 'c89', 'c90', 'c91', 'c92'].includes(c.field),
   // `[CPK.1.7.4]` Lo que se teclea de cada nivel. La escala completa se compara en `testigo-de-volumen.ts`.
   volume: (c) => c.kepler_table === 'kdpv_prod_util' && ['c4', 'c5', 'c6'].includes(c.field),
+  // `[CPK.1.8.4]` Se captura en dos pantallas y necesita su propio veredicto: hasta entonces no se compara.
+  price_sheet: () => false,
 };
 /** Si lo que se teclea no dejó casillas (sólo cambia el tercer descuento), los totales del renglón lo identifican. */
 const RESPALDO: Record<ProductPriceChangeKind, (c: CasillaDelTestigo) => boolean> = {
@@ -181,6 +183,7 @@ const RESPALDO: Record<ProductPriceChangeKind, (c: CasillaDelTestigo) => boolean
   markup: () => false,
   price: () => false,
   volume: () => false,
+  price_sheet: () => false,
 };
 
 /** Las casillas de una sucursal que dicen si se capturó. Vacío = no hay cómo saberlo (la sucursal queda sin ver). */

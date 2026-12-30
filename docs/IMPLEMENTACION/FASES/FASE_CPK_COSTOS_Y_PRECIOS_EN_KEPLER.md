@@ -1064,15 +1064,15 @@ y de ahí lo copian la caja y la ingesta.
     |---|---|---|
     | `[CPK.1.8.1]` C0 | Migración: el tipo `price_sheet`, el modo de redondeo que sólo sube (`50_arriba`) y su tope, que es obligatorio. Nace vacío. Arregla además un defecto: el historial de `commercial.pricing_settings` pide una llave `id` que la tabla no tenía, y cambiar cualquiera de sus reglas fallaba | 37 de 37 en Postgres local; 7 reglas rotas a propósito, 7 rojos. Las de `[CPK.1.1]` y `[CPK.1.7.1]`, iguales |
     | `[CPK.1.8.2]` C1 | La sugerencia (pasos 1 a 6) y el plan único | Escenarios 59 a 67, 73 y 74; contra los 104 productos, sin cambio tecleado no propone nada |
-    | `[CPK.1.8.3]` C2 | API: vista previa, propuesta y detalle; deja de aceptar los tres tipos viejos | Escenarios 68, 69 y 75 contra Postgres real con el rol de la app |
+    | `[CPK.1.8.3]` C2 | API: vista previa, propuesta y detalle. Los tres tipos viejos se cierran con la pantalla (`[CPK.1.8.5]`), no antes: la de hoy los usa | Escenarios 68, 69 y 75 contra Postgres real con el rol de la app |
     | `[CPK.1.8.4]` C2 | El testigo de las dos partes y el aviso a sucursales | Escenarios 70 a 72, 76 y 77 |
     | `[CPK.1.8.5]` C3 | La ficha única, la vista de quien aprueba y la lista para capturar | Mirada en escritorio, Fold y celular, claro y oscuro |
     | `[CPK.1.8.6]` C4 | El simulacro con esta ficha, en lugar de las tres opciones. El de R1 que falta con personas espera a esta versión | Aprobado por quien propone, quien aprueba y quien captura |
     | `[CPK.1.8.7]` | El motor de margen con la misma regla (D25) | La pantalla del motor y la ficha sugieren lo mismo para el mismo producto |
     | `[CPK.1.8.8]` | La ficha lista después de un costo nuevo (D27) | Un costo visto en Kepler pone el producto en la lista una vez; al redondearlo, sale |
 
-    Las pruebas de hoy que proponen «Markup», «Precio» o «Precio por volumen» cambian con `[CPK.1.8.3]`: se pide permiso entonces, con
-    la lista. Nada sale a prod durante la veda del inventario de la 02 (29-dic al 5-ene).
+    Las pruebas de hoy que proponen «Markup», «Precio» o «Precio por volumen» cambian con `[CPK.1.8.5]`, cuando se cierren esos tipos
+    (Francisco dio permiso el 2026-12-30). Nada sale a prod durante la veda del inventario de la 02 (29-dic al 5-ene).
 
     **Lo que quedó fijo al construir `[CPK.1.8.2]`** (2026-12-30; funciones puras, todavía sin API ni pantalla):
 
@@ -1082,6 +1082,14 @@ y de ahí lo copian la caja y la ingesta.
     - Un nivel que hoy tiene el rango al revés, un hueco o un tope al final frena hasta corregir sus cantidades en la misma ficha.
     - Contra los 105 productos del 24-dic: sin cambio tecleado, ninguna casilla; al redondear, 97 pasan y 8 frenan con su motivo. De
       432 precios sugeridos, 403 terminan en .00 o .50, 22 se quedan exactos por el tope y 7 por empate.
+
+    **Y al construir `[CPK.1.8.3]`** (2026-12-30; API, todavía sin pantalla):
+
+    - Al vencer se dice qué cambió: la regla de redondeo o Kepler. Repetir la misma propuesta devuelve la que ya estaba, aunque su
+      huella ya sea vieja.
+    - En un nivel puesto a mano se guarda también el precio que la Suite sugería, para que quien aprueba vea los dos.
+    - El testigo no compara ni cierra estas fichas hasta `[CPK.1.8.4]`. **Por eso no se ofrece en pantalla antes de esa parte.**
+    - Si la regla guardada tiene un modo que la ficha no usa, lo dice y no calcula.
 
     **Sin medir:**
 

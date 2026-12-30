@@ -134,6 +134,8 @@ export interface PrecioResuelto {
   markup: string;
   precio: string;
   sinRedondear: SinRedondear | null;
+  /** En un nivel a mano, el precio que la Suite sugería. `null` = no había sugerencia. */
+  sugerido: string | null;
 }
 export interface NivelResuelto extends PrecioResuelto { desde: string; hasta: string | null; hoy: { markup: string | null; precio: string | null } | null }
 export interface UnidadResuelta {
@@ -186,7 +188,7 @@ const precioDe = (k: Cuenta, markup: string): string => precioKepler(k.costo, ma
 /** Un precio sugerido desde su markup. `anterior` = el precio final del nivel de menos cantidad (o el normal). */
 function sugerir(k: Cuenta, markupBase: string, anterior: string | null): PrecioResuelto {
   const exacto = precioDe(k, markupBase);
-  const tal = (sinRedondear: SinRedondear | null): PrecioResuelto => ({ origen: 'sugerido', markupBase, exacto, markup: markupBase, precio: exacto, sinRedondear });
+  const tal = (sinRedondear: SinRedondear | null): PrecioResuelto => ({ origen: 'sugerido', markupBase, exacto, markup: markupBase, precio: exacto, sinRedondear, sugerido: null });
   const { precio, tope } = redondearPrecio(exacto, k.regla);
   if (tope) return tal('tope');
   if (centavos(precio) === centavos(exacto)) return tal(null);
@@ -196,7 +198,7 @@ function sugerir(k: Cuenta, markupBase: string, anterior: string | null): Precio
 }
 const aMano = (k: Cuenta, markup: string): PrecioResuelto => {
   const precio = precioDe(k, markup);
-  return { origen: 'a_mano', markupBase: markup, exacto: precio, markup, precio, sinRedondear: null };
+  return { origen: 'a_mano', markupBase: markup, exacto: precio, markup, precio, sinRedondear: null, sugerido: null };
 };
 
 /** Una unidad resuelta contra la base de referencia, o por qué no se puede. */
@@ -219,7 +221,7 @@ function resolver(estados: EstadoDePrecioEnServidor[], x: UnidadDeFicha, regla: 
     if (m == null) return { unidad: null, motivos: [`ningún markup da exactamente $${x.precio} por ${u}: prueba con otro precio`] };
     normal = aMano(k, m);
   } else if (x.markup != null || x.redondear) normal = sugerir(k, x.markup ?? hoy.markup, null);
-  else normal = { origen: 'igual', markupBase: hoy.markup, exacto: hoy.precio, markup: hoy.markup, precio: hoy.precio, sinRedondear: null };
+  else normal = { origen: 'igual', markupBase: hoy.markup, exacto: hoy.precio, markup: hoy.markup, precio: hoy.precio, sinRedondear: null, sugerido: null };
 
   const deHoy = nivelesDe(e, x.unidad);
   if (x.niveles?.length === 0 && deHoy.length) motivos.push(`${u}: quitar todos los precios por volumen de una unidad no se hace desde aquí`);
@@ -244,6 +246,10 @@ function resolver(estados: EstadoDePrecioEnServidor[], x: UnidadDeFicha, regla: 
       const m = sumar(t.markup, normal.markupBase, hoy.markup);
       if (!(n(m) > -100)) { motivos.push(`${u}, ${r}: con ese markup el nivel queda en −100 % o menos`); continue; }
       q = sugerir(k, m, anterior);
+    }
+    if (q.origen === 'a_mano' && normal.origen !== 'igual' && t?.markup != null) {
+      const m = sumar(t.markup, normal.markupBase, hoy.markup);
+      if (n(m) > -100) q = { ...q, sugerido: sugerir(k, m, anterior).precio };
     }
     niveles.push({ ...q, desde: v.desde, hasta: v.hasta, hoy: antes });
     anterior = q.precio;
