@@ -6,10 +6,10 @@ import type { EntregaGastoKepler, ResultadoEscrituraGasto } from '../../expense-
 import type { EntregaSolicitudKepler, ResultadoEscrituraSolicitud } from '../../expense-proofs/solicitud-kepler/kepler-solicitud-gasto-sink.adapter';
 import type { EntregaPagoKepler, ResultadoPagoKepler } from '../../payment-calendar/kepler-pago/kepler-pago-sink.adapter';
 import { ESTADO_DECLARADO, TOPE_INTENTOS, escaleraSql, notaDeDiaDeclarado } from '../comisiones-kepler/comisiones-kepler.reintento';
-import { entregasDeLaCompra, type ConfirmacionCompra, type FacturaRecibida, type ParteReparto } from './compras-tarjeta.armador';
-import { crucesDelXml } from './compras-tarjeta.facturas';
+import { entregasDeLaCompra, marcaDeLaCompra, pagoDelCargo, type ConfirmacionCompra, type FacturaRecibida, type ParteReparto } from './compras-tarjeta.armador';
+import { crucesDelXml, gastoPorPagar, QUIEN_SOLO_PAGO, type GastoPorPagar } from './compras-tarjeta.facturas';
 import type { CompraPropuesta, PropuestaComprasTarjeta } from './compras-tarjeta.query';
-import { leerUsosDeFacturas, TABLA_ESCRITURAS } from './compras-tarjeta.usos';
+import { leerRepartoDelGasto, leerUsosDeFacturas, TABLA_ESCRITURAS } from './compras-tarjeta.usos';
 
 /**
  * `[CB.112]` C2 — **La pasada: la Suite escribe en Kepler las compras con tarjeta que una persona confirmó.**
@@ -42,6 +42,8 @@ import { leerUsosDeFacturas, TABLA_ESCRITURAS } from './compras-tarjeta.usos';
  * ⛔⛔ `[CB.114]` La factura de la compra se lee con **los gastos vivos que ya la usan** (vales de la Suite, esta bitácora y
  * lo capturado en Kepler), y `entregasDeLaCompra` se niega si escribirla pasaría de su total. Antes sólo se miraban los
  * PAGOS: *221 de 285 compras quedaron con dos gastos por la misma factura (2026-12-31)*.
+ * `[CB.116]` Si ese gasto es seguro el de la compra y nadie lo ha pagado (`gastoPorPagar`), la Suite registra **sólo su pago**:
+ * el renglón nace con la solicitud y el gasto que ya estaban y `confirmed_by_name = QUIEN_SOLO_PAGO`.
  * La propuesta se vuelve a leer **dentro de la pasada** (nunca la de la pantalla): una compra que Finanzas capturó
  * mientras tanto sale `ya_en_kepler` y se **cede**. Encima, cada escritor relee el Kepler vivo. ⚠️ Lo que queda
  * abierto y se declara: la ventana del retraso del ODS contra una persona capturando ESA compra en ESE minuto. La
@@ -232,8 +234,13 @@ export interface DependenciasCompras {
   run<T>(fn: (trx: Db) => Promise<T>): Promise<T>;
   /** La lectura de la ventana (`leerComprasTarjeta`). Inyectable: la prueba contra Postgres no tiene el ODS. */
   leerCompras(trx: Db, desde: string, hasta: string, confirmaciones: ReadonlyMap<string, ConfirmacionCompra>): Promise<PropuestaComprasTarjeta>;
-  /** La factura recibida con ese UUID (`leerFacturaRecibida`). */
-  leerFactura(trx: Db, uuid: string): Promise<FacturaRecibida | null>;
+  /**
+   * La factura recibida con ese UUID (`leerFacturaRecibida`). `usosYaLeidos`: los gastos que ya la usan, si se acaban de leer
+   * en la MISMA transacción (la pantalla). ⛔ Al confirmar y al escribir no se pasan: ahí se leen en el momento.
+   */
+  leerFactura(trx: Db, uuid: string, usosYaLeidos?: FacturaRecibida['usos']): Promise<FacturaRecibida | null>;
+  /** `[CB.116]` El reparto de un gasto que ya está en Kepler. Por omisión, el del ODS. */
+  leerReparto?(trx: Db, sucursal: string, gasto: string, importe: number): Promise<ParteReparto[]>;
   /** ISO. Inyectable para la prueba. */
   ahora?: () => string;
 }
@@ -365,9 +372,16 @@ async function autoconfirmar(
   const desde = primera > limite ? primera : limite;
   const p = await dep.run((trx) => dep.leerCompras(trx, desde, hoy, new Map()));
   if (!p.medido) { r.fallas.push(`Sin escritura automática: ${p.motivo ?? 'no se pudo leer la propuesta'}`); return; }
-  const enBitacora = new Set((await dep.run((trx) => leerBitacora(trx, dep.tenantId, { desde, hasta: hoy }))).map((f) => f.statement_line_id));
+  const enBitacora = new Map((await dep.run((trx) => leerBitacora(trx, dep.tenantId, { desde, hasta: hoy }))).map((f) => [f.statement_line_id, f]));
   for (const c of p.compras) {
-    if (c.estado !== 'por_confirmar' || !c.compra || enBitacora.has(c.id)) continue;
+    if (c.estado !== 'por_confirmar' || !c.compra) continue;
+    const previa = enBitacora.get(c.id);
+    // [CB.116] Su gasto ya está en Kepler y sólo falta el pago. También la que alguien confirmó y quedó detenida justo por eso.
+    if (c.propuesta?.pago_de_gasto && (!previa || nadaEscrito(previa))) {
+      await pasarASoloPago(dep, r, c, c.propuesta.pago_de_gasto, previa, interruptores, cuentas, ahora);
+      continue;
+    }
+    if (previa) continue;
     const suc = t(c.propuesta?.sucursal?.valor);
     const etiqueta = `${suc || 's/suc'} ${c.fecha_banco} $${c.importe.toFixed(2)}`;
     if (suc && dialQueCierra({ kepler_branch: suc, account_label: c.cuenta, bank_date: c.fecha_banco }, interruptores, cuentas)) { r.esperando++; continue; }
@@ -385,6 +399,41 @@ async function autoconfirmar(
     if ((ins as unknown[]).length) r.automaticas++;
   }
 }
+
+/** ¿Un renglón de la bitácora del que todavía no se escribió nada en Kepler y que se puede corregir? */
+const nadaEscrito = (f: FilaCompraKepler): boolean => ESTADOS_CORREGIBLES.includes(f.status) && !f.kepler_solicitud && !f.kepler_gasto;
+
+/**
+ * `[CB.116]` La compra cuyo gasto ya está en Kepler sin pagar entra a la bitácora **con ese gasto**, y la pasada sólo le
+ * registra el pago. Todo se vuelve a leer en el momento: si el gasto ya no es el mismo, espera a una persona.
+ */
+async function pasarASoloPago(
+  dep: DependenciasPasada, r: ResultadoPasadaCompras, c: CompraPropuesta, g: GastoPorPagar, previa: FilaCompraKepler | undefined,
+  interruptores: ReadonlyMap<string, Interruptor>, cuentas: ReadonlyMap<string, string>, ahora: () => string,
+): Promise<void> {
+  if (dialQueCierra({ kepler_branch: g.sucursal, account_label: c.cuenta, bank_date: c.fecha_banco }, interruptores, cuentas)) { r.esperando++; return; }
+  const pf = c.propuesta?.factura;
+  const acreedor = t(c.propuesta?.acreedor?.valor);
+  const factura = pf?.estado === 'una' ? await dep.run((trx) => dep.leerFactura(trx, pf.factura.uuid)) : null;
+  if (!factura || t(factura.freno) || !mismoGasto(gastoPorPagar(c.compra!, acreedor, factura, marcaDeLaCompra(c.id)), g)) { r.esperan_persona++; return; }
+  const partes = await dep.run((trx) => (dep.leerReparto ?? leerRepartoDelGasto)(trx, g.sucursal, g.gasto, c.importe));
+  if (!partes.length) { r.esperan_persona++; r.fallas.push(`${g.sucursal} ${c.fecha_banco} $${c.importe.toFixed(2)}: el gasto ${g.gasto} no trae renglones: no se registra su pago solo`); return; }
+  const conf: ConfirmacionCompra = {
+    compra: c.id, sucursal: g.sucursal, acreedor, partes, factura: { uuid: t(factura.uuid).toLowerCase() }, confirmadaPor: QUIEN_SOLO_PAGO, confirmadaEn: ahora(),
+  };
+  const campos = {
+    ...camposDeConfirmacion(c, conf, null, ahora(), `El gasto ${g.gasto} ya estaba en Kepler: la Suite sólo registra su pago${previa ? ` (la había confirmado ${previa.confirmed_by_name})` : ''}`),
+    kepler_solicitud: g.solicitud, kepler_gasto: g.gasto,
+  };
+  const n = await dep.run(async (trx) => (previa
+    ? Number(await trx(TABLA).where({ tenant_id: dep.tenantId, id: previa.id, status: previa.status, attempts: previa.attempts }).whereNull('kepler_solicitud').whereNull('kepler_gasto')
+      .update({ ...campos, updated_at: trx.fn.now() }))
+    : ((await trx(TABLA).insert({ tenant_id: dep.tenantId, statement_line_id: c.id, ...campos, created_by: null })
+      .onConflict(['tenant_id', 'statement_line_id']).ignore().returning('id')) as unknown[]).length));
+  if (n) r.automaticas++;
+}
+
+const mismoGasto = (a: GastoPorPagar | null, b: Pick<GastoPorPagar, 'sucursal' | 'gasto'>): boolean => !!a && a.gasto === t(b.gasto) && a.sucursal === t(b.sucursal);
 
 // ── La pasada ──────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -442,6 +491,7 @@ export function dialQueCierra(
  * ¿Qué hacer con una compra confirmada que la relectura ve distinta? Puro. `null` = seguir.
  *  - ya no aparece en la descarga → rechazar (algo cambió en el banco; lo ve una persona);
  *  - Kepler ya la tiene y la Suite no empezó → **ceder**: la capturó Finanzas;
+ *  - `[CB.116]` la Suite sólo iba a registrar el pago y Kepler ya lo tiene → **ceder**: alguien lo pagó antes;
  *  - Kepler tiene un pago de esa compra y la Suite ya escribió su gasto pero no registró el pago → **en duda**: puede
  *    ser el pago de la Suite cuya respuesta se perdió, o uno de Finanzas. Se busca antes de tocar nada;
  *  - el importe del banco ya no es el que se confirmó → rechazar.
@@ -449,6 +499,7 @@ export function dialQueCierra(
 export function antesDeEscribir(f: FilaCompraKepler, c: CompraPropuesta | undefined): { estado: 'rechazado' | 'cedido' | 'en_duda'; nota: string } | null {
   if (!c || !c.compra) return { estado: 'rechazado', nota: 'El renglón del banco ya no se lee como una compra con tarjeta: lo revisa quien atienda Bancos' };
   const pagos = json<string[]>(f.kepler_pagos, []);
+  if (c.estado === 'ya_en_kepler' && f.confirmed_by_name === QUIEN_SOLO_PAGO) return { estado: 'cedido', nota: `El gasto ${f.kepler_gasto} ya tiene su pago en Kepler (${c.motivo}): no se registra otro` };
   if (c.estado === 'ya_en_kepler' && !f.kepler_solicitud) return { estado: 'cedido', nota: `Kepler ya tenía la compra antes de que la Suite empezara (${c.motivo}): no se escribe` };
   if (c.estado === 'ya_en_kepler' && f.kepler_gasto && !pagos.length) {
     return { estado: 'en_duda', nota: `La Suite escribió el gasto ${f.kepler_gasto} y Kepler ya tiene un pago de esta compra que la bitácora no registró (${c.motivo}): buscarlo antes de reintentar` };
@@ -559,15 +610,26 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string, hora: s
     }
     const conf = confirmacionDeFila(f);
     const factura = conf.factura === 'sin_factura' ? null : await dep.run((trx) => dep.leerFactura(trx, (conf.factura as { uuid: string }).uuid));
-    const ent = entregasDeLaCompra((c as CompraPropuesta).compra!, conf, contextoDeEntrega(c as CompraPropuesta, factura, hoy, hora, !!f.kepler_gasto));
-    if (!ent.ok) {
+    // [CB.116] Sólo el pago: el gasto que ya estaba tiene que seguir vivo, sin pagar y por el mismo importe. ⛔ Y nunca escribe
+    // una solicitud ni un gasto: sus dos folios vienen en el renglón, y sin ellos no hay nada que pagar.
+    const soloPago = f.confirmed_by_name === QUIEN_SOLO_PAGO;
+    if (soloPago && !mismoGasto(factura && gastoPorPagar(c!.compra!, conf.acreedor, factura, marcaDeLaCompra(c!.id)), { sucursal: conf.sucursal, gasto: t(f.kepler_gasto) })) {
+      const pagado = factura?.usos?.find((u) => u.pago && u.gasto === t(f.kepler_gasto) && u.sucursal === conf.sucursal);
+      const nota = pagado ? `El gasto ${f.kepler_gasto} ya tiene su pago en Kepler (${pagado.pago}): no se registra otro`
+        : `El gasto ${f.kepler_gasto ?? '(sin folio)'} ya no está como se leyó (cancelado, con otro importe, o hay otro por la misma factura): no se registra su pago solo`;
+      await anotar(f.id, { status: pagado ? 'cedido' : 'rechazado', note: nota }, !pagado);
+      if (pagado) r.cedidos++; else { r.rechazados++; r.fallas.push(`${etiqueta(f)}: ${nota}`); }
+      continue;
+    }
+    const ent = soloPago ? null : entregasDeLaCompra((c as CompraPropuesta).compra!, conf, contextoDeEntrega(c as CompraPropuesta, factura, hoy, hora, !!f.kepler_gasto));
+    if (ent && !ent.ok) {
       const nota = ent.motivos.join(' · ');
       // El reclamo no ocurrió: se suma el intento acá, para que la escalera avance y el motivo no se repita cada minuto.
       await anotar(f.id, { status: 'rechazado', note: nota }, true);
       r.rechazados++; r.fallas.push(`${etiqueta(f)}: ${nota}`);
       continue;
     }
-    const e = ent.entregas;
+    const e = ent?.ok ? ent.entregas : null;
 
     // (b) Reclamar: nadie más la está escribiendo (el estado y los intentos que leí siguen ahí).
     const reclamada = await dep.run(async (trx) => (await trx(TABLA)
@@ -581,7 +643,7 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string, hora: s
     });
     try {
       // (c.1) La solicitud X-A-15. Si su marca ya está en el Kepler vivo, el escritor devuelve ese folio.
-      if (!solicitud) {
+      if (!solicitud && e) {
         // `tope_alcance: 'acreedor'`: el tope del interruptor cuenta las solicitudes a ESE comercio, no las de toda la
         // Suite (los vales de PGP y las comisiones llevan la misma marca, `[CB.62.29]`).
         const rs = await dep.escritores.solicitudes.entregar({ ...e.solicitud, tope_dia: sw.tope_dia, tope_alcance: 'acreedor' });
@@ -594,7 +656,7 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string, hora: s
 
       // (c.2) El gasto X-A-10: clona la solicitud, hace su póliza D y la deja en F. Si ya tiene gasto, lo devuelve.
       let gasto: string | null = f.kepler_gasto;
-      if (!gasto) {
+      if (!gasto && e && solicitud) {
         const rg = await dep.escritores.gastos.entregar({
           sucursal: e.sucursal, solicitud, fecha: e.gasto.fecha, capturadoEn: e.solicitud.capturadaEn,
           vale: `CB112 ${f.id.slice(0, 8)}`, tope_dia: sw.tope_dia, esperado: e.gasto.esperado,
@@ -607,20 +669,21 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string, hora: s
       }
 
       // (c.3) El pago X-D-26, aplicado contra la CxP del gasto. ⭐ No puede pagar dos veces: el escritor exige saldo.
-      const pago = e.pagos[0];
+      if (!gasto) throw new Error('la compra llegó al pago sin gasto');
+      const pago = e ? e.pagos[0] : pagoDelCargo((c as CompraPropuesta).compra!, (c as CompraPropuesta).banco);
       const rp = await dep.escritores.pagos.entregar({
-        sucursal: e.sucursal, fecha: pago.fecha, hora, referencia: pago.referencia, acreedor: e.solicitud.acreedor, importe: pago.importe,
+        sucursal: conf.sucursal, fecha: pago.fecha, hora, referencia: pago.referencia, acreedor: conf.acreedor, importe: pago.importe,
         origen: { bank: pago.banco, account_label: pago.cuenta }, destino: null,
         facturas: [{ tipo: 10, subtipo: 1, folio: gasto, aplicado: pago.importe }],
       });
       if (rp.estado === 'rechazado') {
-        await anotar(f.id, { status: 'reintento', note: `Gasto ${gasto} escrito; el pago falló: ${rp.motivo}` });
+        await anotar(f.id, { status: 'reintento', note: `Gasto ${gasto} ${soloPago ? 'ya estaba en Kepler' : 'escrito'}; el pago falló: ${rp.motivo}` });
         r.rechazados++; r.fallas.push(`${etiqueta(f)}: pago: ${rp.motivo}`);
         continue;
       }
       await anotar(f.id, { status: 'escrito', kepler_pagos: rp.kepler.folios, written_at: ahora(), next_at: null,
         // DTJ5: lo que escribió sola lo dice también al final, para que quien revisa lo encuentre.
-        note: `Escrita por la Suite${f.confirmed_by_name === QUIEN_AUTOMATICO ? ' sin confirmación de una persona (DTJ5): revisar el reparto' : ''}: solicitud ${solicitud}, gasto ${gasto}, pago ${rp.kepler.folios.join(', ')}` });
+        note: soloPago ? `La Suite registró sólo el pago ${rp.kepler.folios.join(', ')}: el gasto ${gasto} ya estaba en Kepler` : `Escrita por la Suite${f.confirmed_by_name === QUIEN_AUTOMATICO ? ' sin confirmación de una persona (DTJ5): revisar el reparto' : ''}: solicitud ${solicitud}, gasto ${gasto}, pago ${rp.kepler.folios.join(', ')}` });
       r.escritos++;
     } catch (err) {
       // Un escritor que revienta sin decir qué pasó: el COMMIT pudo salir. No se reintenta sin buscar.
@@ -678,8 +741,11 @@ export function porQueNoSeEscribeSola(
   const desde = ctx.cuentas.get(t(c.cuenta));
   if (!desde) return 'cuenta_de_finanzas';
   if (c.fecha_banco < desde) return 'antes_del_cambio';
-  const suc = t(c.propuesta.sucursal?.valor);
+  // [CB.116] El pago va a la sucursal donde ya está el gasto, que puede no ser la de la tarjeta.
+  const soloPago = c.propuesta.pago_de_gasto ?? null;
+  const suc = soloPago?.sucursal ?? t(c.propuesta.sucursal?.valor);
   if (suc && !ctx.interruptores.get(suc)?.encendida) return 'sucursal_apagada';
+  if (soloPago) return !ctx.automatico ? 'apagada' : c.fecha_banco < masDias(ctx.hoy, -DIAS_AUTOMATICO) ? 'vieja' : !factura ? 'no_pasa' : t(factura.freno) ? 'factura_frenada' : null;
   if (c.propuesta.pendientes.length) return null;
   if (!ctx.automatico) return 'apagada';
   if (c.fecha_banco < masDias(ctx.hoy, -DIAS_AUTOMATICO)) return 'vieja';
@@ -714,10 +780,13 @@ export async function leerEstado(
     for (const c of p.compras) {
       let porQue: PorQueNoSeEscribeSola | null = null;
       if (c.estado === 'por_confirmar' && c.propuesta && !porRenglon.has(c.id)) {
-        // La factura sólo se lee para la completa: a la incompleta sólo se le miran los diales.
+        // La factura sólo se lee para la completa (o la que sólo espera su pago): a la incompleta sólo se le miran los diales.
         const pf = c.propuesta.factura;
-        const factura = pf.estado === 'una' && !c.propuesta.pendientes.length ? await dep.leerFactura(trx, pf.factura.uuid) : null;
+        const factura = pf.estado === 'una' && (!c.propuesta.pendientes.length || c.propuesta.pago_de_gasto) ? await dep.leerFactura(trx, pf.factura.uuid, pf.factura.usos ?? []) : null;
         porQue = porQueNoSeEscribeSola(c, factura, ctx);
+        // [CB.116] Sin renglones que leer, la pasada no registra su pago: no se dice «en camino», se queda con una persona.
+        const g = c.propuesta.pago_de_gasto;
+        if (!porQue && g && !(await (dep.leerReparto ?? leerRepartoDelGasto)(trx, g.sucursal, g.gasto, c.importe)).length) porQue = 'no_pasa';
       }
       compras.push({ ...c, escritura: porRenglon.has(c.id) ? dtoDeFila(porRenglon.get(c.id) as FilaCompraKepler) : null, no_se_escribe_sola: porQue });
     }
@@ -745,7 +814,9 @@ export async function leerEstado(
  * `fiscal.cfdis` guarda las recibidas en MAYÚSCULAS y la Suite en minúsculas: igualdad con las dos variantes, que usa
  * el índice `(tenant_id, uuid)` (con `lower(uuid)` recorría las 455 mil facturas, `[PGP.123]`).
  */
-export async function leerFacturaRecibida(db: Db, tenantId: string, uuid: string, diaDelCfdi: string, hoy: string): Promise<FacturaRecibida | null> {
+export async function leerFacturaRecibida(
+  db: Db, tenantId: string, uuid: string, diaDelCfdi: string, hoy: string, usosYaLeidos?: FacturaRecibida['usos'],
+): Promise<FacturaRecibida | null> {
   const u = t(uuid).toLowerCase();
   if (!UUID.test(u)) return null;
   const r = (await db.raw(`
@@ -757,10 +828,10 @@ export async function leerFacturaRecibida(db: Db, tenantId: string, uuid: string
   if (r.length !== 1) return null;
   const { xml, ...f } = r[0];
   const cruces = crucesDelXml(xml);
-  const { usos } = await leerUsosDeFacturas(db, tenantId, [f], null);
+  const usos = usosYaLeidos ?? (await leerUsosDeFacturas(db, tenantId, [f], null)).usos.get(u) ?? [];
   const freno = (await leerFrenosDelRegistro(db, tenantId, [u], 'gasto', hoy)).get(u) ?? null;
   return {
     ...f, total: Number(f.total), freno: freno ? textoDelFrenoDelRegistro(freno) : null,
-    ...(cruces.length ? { cruces } : {}), usos: usos.get(u) ?? [],
+    ...(cruces.length ? { cruces } : {}), usos,
   };
 }

@@ -4,8 +4,8 @@ import type { DatosSolicitudKepler } from '../../expense-proofs/solicitud-kepler
 import type { RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
 import type { PagoDeCargo } from '../comisiones-kepler/comisiones-kepler.escritor';
 import {
-  cruceDeLaCompra, gastoPrevioDe, gastosParecidos, textoDelGastoPrevio, TOLERANCIA_FACTURA,
-  type CruceDeCaseta, type DocumentoDeKepler, type FacturaDeLaCompra, type UsoDeFactura,
+  cruceDeLaCompra, gastoPorPagar, gastoPrevioDe, gastosParecidos, textoDelGastoPrevio, TOLERANCIA_FACTURA,
+  type CruceDeCaseta, type DocumentoDeKepler, type FacturaDeLaCompra, type GastoPorPagar, type UsoDeFactura,
 } from './compras-tarjeta.facturas';
 
 // La regla de las facturas vive en su archivo (`[CB.114]`); quien ya la importaba de aquí la sigue encontrando.
@@ -294,6 +294,8 @@ export interface PropuestaCompra {
    * elija: confirmarla escribiría el gasto dos veces, así que la pantalla no la ofrece y el servidor no la acepta.
    */
   gasto_previo: string | null;
+  /** `[CB.116]` De ese gasto sólo falta el pago, y lo registra la Suite sola. `null` = no, o no es seguro que sea el suyo. */
+  pago_de_gasto: GastoPorPagar | null;
 }
 
 /**
@@ -323,6 +325,8 @@ export function proponerCompra(
   const previos = posibles.map((f) => ({ f, usos: gastoPrevioDe(compra, acreedor?.valor ?? null, f, marcaDeLaCompra(compra.id)) }));
   const usada = previos.length && previos.every((x) => x.usos) ? previos[0] : null;
   const gasto_previo = usada ? textoDelGastoPrevio(usada.f, usada.usos as UsoDeFactura[]) : null;
+  const pago_de_gasto = ctx.factura.estado === 'una' && gasto_previo
+    ? gastoPorPagar(compra, acreedor?.valor ?? null, ctx.factura.factura, marcaDeLaCompra(compra.id)) : null;
   if (gasto_previo) pendientes.unshift(gasto_previo);
   else {
     const parecidos = gastosParecidos(compra, acreedor?.valor ?? null, posibles.length === 1 ? posibles[0] : null, ctx.sinPagar ?? [], ctx.facturas ?? []);
@@ -331,7 +335,7 @@ export function proponerCompra(
         parecidos.slice(0, 3).map((d) => `${d.sucursal}-${d.folio} del ${ddmmaaaa(d.fecha)}`).join(', ')}${parecidos.length > 3 ? '…' : ''}): revisar que no sea el de esta compra`);
     }
   }
-  return { compra, sucursal, acreedor, factura: ctx.factura, reparto, pendientes, gasto_previo };
+  return { compra, sucursal, acreedor, factura: ctx.factura, reparto, pendientes, gasto_previo, pago_de_gasto };
 }
 
 const esDelFrente = (p: Pick<ParteReparto, 'concepto' | 'cuenta' | 'texto'>): boolean =>
@@ -367,6 +371,11 @@ export interface EntregasDeLaCompra {
   pagos: PagoDeCargo[];
   total: number;
   iva: 0;
+}
+
+/** El pago X-D-26 de una compra: el cargo del banco, entero, el día del banco. El mismo si el gasto lo escribió la Suite o ya estaba. */
+export function pagoDelCargo(compra: CompraTarjeta, banco: string): PagoDeCargo {
+  return { cargoId: compra.id, fecha: compra.fechaBanco, importe: cent(compra.importe) / 100, referencia: REFERENCIA_PAGO_TARJETA, cuenta: t(compra.cuenta), banco: t(banco) };
 }
 
 export type ResultadoEntregasCompra = { ok: true; entregas: EntregasDeLaCompra } | { ok: false; fueraDelFrente: boolean; motivos: string[] };
@@ -482,7 +491,8 @@ export function entregasDeLaCompra(
   if (conf.partes?.length && suma !== cent(compra.importe)) motivos.push(`El reparto suma ${(suma / 100).toFixed(2)} y la compra es de ${compra.importe.toFixed(2)}`);
   if (motivos.length) return { ok: false, fueraDelFrente: fuera, motivos };
 
-  const total = cent(compra.importe) / 100;
+  const pago = pagoDelCargo(compra, ctx.banco);
+  const total = pago.importe;
   const factura = conf.factura === 'sin_factura' ? null : ctx.factura;
   const comentario = (t(conf.unidad) || `TARJETA ${compra.tarjeta} ${compra.fechaDe === 'concepto' ? 'COMPRA' : 'CARGO'} ${ddmmaaaa(compra.fechaCompra)}`).toUpperCase().slice(0, LARGO_COMENTARIO);
   const solicitud: DatosSolicitudKepler = {
@@ -516,7 +526,7 @@ export function entregasDeLaCompra(
       sucursal: conf.sucursal,
       solicitud,
       gasto: { fecha: compra.fechaCompra, esperado: { total, acreedor: t(conf.acreedor), fecha: compra.fechaCompra } },
-      pagos: [{ cargoId: compra.id, fecha: compra.fechaBanco, importe: total, referencia: REFERENCIA_PAGO_TARJETA, cuenta: t(compra.cuenta), banco: t(ctx.banco) }],
+      pagos: [pago],
       total,
       iva: 0,
     },

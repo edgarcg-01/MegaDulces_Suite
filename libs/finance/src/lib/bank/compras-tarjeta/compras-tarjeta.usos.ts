@@ -2,9 +2,9 @@ import type { Knex } from 'knex';
 
 import { sqlDiaDelCfdi } from '../../shared/dia-del-cfdi.sql';
 import { leerFrenosDelRegistro } from '../../shared/norma-fiscal-del-registro.sql';
-import { marcaDeLaCompra, type FacturaRecibida } from './compras-tarjeta.armador';
+import { marcaDeLaCompra, repartirImporte, type FacturaRecibida, type ParteReparto } from './compras-tarjeta.armador';
 import {
-  CLAVE_SAT_PEAJE, crucesDelXml, nombraLaFactura, type DocumentoDeKepler, type UsoDeFactura,
+  CLAVE_SAT_PEAJE, crucesDelXml, nombraLaFactura, QUIEN_SOLO_PAGO, type DocumentoDeKepler, type UsoDeFactura,
 } from './compras-tarjeta.facturas';
 
 /**
@@ -33,8 +33,8 @@ export interface UsosDeFacturas {
 /**
  * Los gastos vivos que ya usan estas facturas, de sus tres fuentes:
  *  1. la bitácora de compras con tarjeta (en vivo): otra compra que ya se escribió con esa factura;
- *  2. los vales de la Suite (en vivo) con ese UUID: `finance.expense_proofs`, que no estén rechazados ni borrados, salvo
- *     que su solicitud esté cancelada en Kepler;
+ *  2. los vales de la Suite (en vivo) con ese UUID, o `[CB.115]` que la nombran con el folio del ticket: `finance.expense_proofs`,
+ *     que no estén rechazados ni borrados, salvo que su solicitud esté cancelada en Kepler;
  *  3. los gastos y solicitudes de Kepler que la nombran en su referencia: lo que se capturó directo allá.
  * Un mismo gasto que aparece en dos fuentes cuenta UNA vez (la llave es sucursal + solicitud).
  *
@@ -55,12 +55,13 @@ export async function leerUsosDeFacturas(
 
   // 1. La bitácora. ⛔ Sólo lo que ya tocó Kepler o puede haberlo tocado: una «confirmada» que nadie ha escrito no ocupa la
   //    factura (dos confirmadas se frenarían una a la otra), y al llegarle su turno verá la que se escribió primero.
+  //    Tampoco la que sólo registra el pago de un gasto que ya existía ([CB.116]): ese gasto ya cuenta por su vale.
   const escritas = !hay.bit ? [] : (await db.raw(`
     SELECT statement_line_id::text AS compra, lower(invoice_uuid::text) AS uuid, kepler_branch AS sucursal, creditor AS acreedor, amount::float8 AS importe,
            btrim(kepler_solicitud) AS solicitud, btrim(kepler_gasto) AS gasto
       FROM finance.bank_card_purchase_kepler_writes
-     WHERE tenant_id = ? AND lower(invoice_uuid::text) = ANY(?::text[]) AND status <> 'cedido'
-       AND (kepler_solicitud IS NOT NULL OR status IN ('escribiendo', 'en_duda'))`, [tenantId, uuids])).rows as
+     WHERE tenant_id = ? AND lower(invoice_uuid::text) = ANY(?::text[]) AND status <> 'cedido' AND confirmed_by_name <> ?
+       AND (kepler_solicitud IS NOT NULL OR status IN ('escribiendo', 'en_duda'))`, [tenantId, uuids, QUIEN_SOLO_PAGO])).rows as
     { compra: string; uuid: string; sucursal: string; acreedor: string; importe: number; solicitud: string | null; gasto: string | null }[];
   // 2. Los vales con ese UUID (usa el índice parcial `(tenant_id, lower(cfdi_uuid)) WHERE status <> 'rechazada'`).
   const vales = (await db.raw(`
@@ -70,8 +71,20 @@ export async function leerUsosDeFacturas(
      WHERE tenant_id = ? AND cfdi_uuid IS NOT NULL AND status <> 'rechazada' AND deleted_at IS NULL AND lower(cfdi_uuid) = ANY(?::text[])`,
   [tenantId, uuids])).rows as { id: string; uuid: string; sucursal: string | null; solicitud: string | null; gasto: string | null; acreedor: string | null; importe: number }[];
 
-  // 3. Los documentos de Kepler del periodo.
   const fechas = facturas.map((f) => t(f.fecha).slice(0, 10)).sort();
+  // 2b. [CB.115] Los vales SIN UUID: dicen el folio del ticket. ⛔ *Cifra: 11 de los 221 dobles eran un vale vivo así, que
+  //     todavía no tenía su solicitud en Kepler: nadie lo veía.* Si nombran la factura lo decide `nombraLaFactura`, abajo.
+  const valesPorFolio = (await db.raw(`
+    SELECT id::text AS id, btrim(sucursal) AS sucursal, btrim(folio_solicitud) AS solicitud, btrim(kepler_expense_folio) AS gasto, btrim(creditor_code) AS acreedor,
+           coalesce(importe, 0)::float8 AS importe, btrim(document_folio) AS folio, to_char(coalesce(document_date, requested_on), 'YYYY-MM-DD') AS fecha
+      FROM finance.expense_proofs
+     WHERE tenant_id = ? AND cfdi_uuid IS NULL AND status <> 'rechazada' AND deleted_at IS NULL AND btrim(coalesce(document_folio, '')) <> ''
+       AND btrim(coalesce(creditor_code, '')) <> '' AND coalesce(document_date, requested_on) BETWEEN ?::date - 30 AND ?::date + 120
+       ${acreedores ? 'AND btrim(creditor_code) = ANY(?::text[])' : ''}`,
+  [tenantId, fechas[0], fechas[fechas.length - 1], ...(acreedores ? [[...acreedores]] : [])] as Knex.RawBinding[])).rows as
+    { id: string; sucursal: string | null; solicitud: string | null; gasto: string | null; acreedor: string; importe: number; folio: string; fecha: string }[];
+
+  // 3. Los documentos de Kepler del periodo.
   const pistas = acreedores ? null : [...new Set(facturas.flatMap((f) => {
     const cola = uuidDe(f.uuid).replace(/[^0-9a-f]/g, '').slice(-4);
     const folio = t(f.folio).toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -94,7 +107,7 @@ export async function leerUsosDeFacturas(
   for (const d of documentos) docsDe.set(llave(d.sucursal, d.solicitud), [...(docsDe.get(llave(d.sucursal, d.solicitud)) ?? []), d]);
 
   // Los vales cuya solicitud se canceló en Kepler ya no usan la factura.
-  const conSolicitud = vales.filter((v) => v.sucursal && v.solicitud);
+  const conSolicitud = [...vales, ...valesPorFolio].filter((v) => v.sucursal && v.solicitud);
   const canceladas = new Set(!conSolicitud.length ? [] : ((await db.raw(`
     SELECT k.sucursal, btrim(k.c6) AS folio
       FROM kepler_ods.kdm1 k JOIN unnest(?::text[], ?::text[]) AS v(suc, folio) ON v.suc = k.sucursal AND v.folio = btrim(k.c6)
@@ -104,21 +117,30 @@ export async function leerUsosDeFacturas(
   // Lo que ya está pagado (`kdm5`: el pago X-D-26 aplicado al gasto), sólo de los gastos que importan. ⚠️ Con una llave en
   // `= ANY` y no con un JOIN a `unnest`: `kdm5` no tiene índice por gasto y el planeador hacía un ciclo anidado de 41 millones
   // de comparaciones. *Medido: de 7.4 s a 0.1 s.*
-  const gastosDeTarjeta = new Set(!hay.bit ? [] : ((await db.raw(
-    `SELECT kepler_branch AS suc, btrim(kepler_gasto) AS gasto FROM finance.bank_card_purchase_kepler_writes WHERE tenant_id = ? AND kepler_gasto IS NOT NULL`, [tenantId])).rows as { suc: string; gasto: string }[])
-    .map((x) => llave(x.suc, x.gasto)));
+  const deLaBitacora = !hay.bit ? [] : (await db.raw(
+    `SELECT kepler_branch AS suc, btrim(kepler_gasto) AS gasto, kepler_pagos AS pagos FROM finance.bank_card_purchase_kepler_writes WHERE tenant_id = ? AND kepler_gasto IS NOT NULL`, [tenantId])).rows as
+    { suc: string; gasto: string; pagos: string[] | null }[];
+  const gastosDeTarjeta = new Set(deLaBitacora.map((x) => llave(x.suc, x.gasto)));
+  const pagosDeLaSuite = new Set(deLaBitacora.flatMap((x) => (Array.isArray(x.pagos) ? x.pagos : []).map((p) => llave(x.suc, p))));
   const gastos = new Map<string, { suc: string; gasto: string }>();
   const pedir = (suc: string | null, gasto: string | null): void => { if (suc && gasto) gastos.set(llave(suc, gasto), { suc, gasto }); };
   for (const d of documentos) if (d.tipo === 10) pedir(d.sucursal, d.folio);
-  for (const v of vales) pedir(v.sucursal, v.gasto);
+  for (const v of [...vales, ...valesPorFolio]) pedir(v.sucursal, v.gasto);
   for (const e of escritas) pedir(e.sucursal, e.gasto);
   const xs = [...gastos.values()];
   const pagoDe = new Map(!xs.length ? [] : ((await db.raw(`
-    SELECT k.sucursal AS suc, btrim(k.c11) AS gasto, min(btrim(k.c6)) AS pago
+    SELECT k.sucursal AS suc, btrim(k.c11) AS gasto, min(btrim(k.c6)) AS pago, json_agg(json_build_object('pago', btrim(k.c6), 'importe', k.c12::float8)) AS abonos
       FROM analytics.kepler_kdm5_vigente k
      WHERE k.c2 = 'X' AND k.c3 = 'D' AND btrim(k.c4::text) = '26' AND btrim(k.c8) = 'A' AND btrim(k.c9::text) = '10'
        AND (k.sucursal || '|' || btrim(k.c11)) = ANY(?::text[])
-     GROUP BY 1, 2`, [xs.map((x) => llave(x.suc, x.gasto))])).rows as { suc: string; gasto: string; pago: string }[]).map((p) => [llave(p.suc, p.gasto), p.pago] as const));
+     GROUP BY 1, 2`, [xs.map((x) => llave(x.suc, x.gasto))])).rows as { suc: string; gasto: string; pago: string; abonos: { pago: string; importe: number }[] }[]).map((p) => [llave(p.suc, p.gasto), p] as const));
+  // [CB.116] Un abono que no cubre el gasto no lo paga: se dice cuánto lleva y el gasto sigue debiéndose.
+  const pagoDelGasto = (suc: string | null, gasto: string | null, importe: number): Pick<UsoDeFactura, 'pago' | 'abonos'> => {
+    const p = pagoDe.get(llave(suc, gasto));
+    if (!p) return { pago: null };
+    const abonos = p.abonos.map((x) => ({ importe: Number(x.importe), suite: pagosDeLaSuite.has(llave(suc, x.pago)) }));
+    return { pago: abonos.reduce((s, x) => s + x.importe, 0) >= importe - 0.011 ? p.pago : null, abonos };
+  };
 
   const usos = new Map<string, UsoDeFactura[]>();
   for (const f of facturas) {
@@ -127,21 +149,24 @@ export async function leerUsosDeFacturas(
     const poner = (k: string, x: UsoDeFactura): void => {
       const e = suyos.get(k);
       // El mismo gasto visto dos veces: se queda el dato más completo, y el UUID exacto manda sobre la referencia.
-      suyos.set(k, e ? { ...x, ...e, gasto: e.gasto ?? x.gasto, pago: e.pago ?? x.pago, acreedor: e.acreedor ?? x.acreedor, marca: e.marca ?? x.marca } : x);
+      suyos.set(k, e ? { ...x, ...e, gasto: e.gasto ?? x.gasto, pago: e.pago ?? x.pago, abonos: e.abonos ?? x.abonos, acreedor: e.acreedor ?? x.acreedor, marca: e.marca ?? x.marca } : x);
     };
     for (const e of escritas) {
       if (e.uuid !== u) continue;
       poner(e.solicitud ? llave(e.sucursal, e.solicitud) : `compra ${e.compra}`, {
         via: 'suite', sucursal: e.sucursal, gasto: e.gasto || null, solicitud: e.solicitud || null, importe: Number(e.importe), acreedor: e.acreedor,
-        marca: marcaDeLaCompra(e.compra), pago: pagoDe.get(llave(e.sucursal, e.gasto)) ?? null,
+        marca: marcaDeLaCompra(e.compra), ...pagoDelGasto(e.sucursal, e.gasto, Number(e.importe)), de_tarjeta: true,
       });
     }
-    for (const v of vales) {
-      if (v.uuid !== u || canceladas.has(llave(v.sucursal, v.solicitud))) continue;
+    const porFolio = valesPorFolio.filter((v) => nombraLaFactura({
+      sucursal: t(v.sucursal), tipo: 15, folio: '', solicitud: '', acreedor: v.acreedor, total: v.importe, fecha: v.fecha, referencia: v.folio, comentario: '', marca: '',
+    }, f, f.total));
+    for (const v of [...vales.filter((x) => x.uuid === u).map((x) => ({ ...x, via: 'suite' as const })), ...porFolio.map((x) => ({ ...x, via: 'referencia' as const }))]) {
+      if (canceladas.has(llave(v.sucursal, v.solicitud))) continue;
       const gasto = v.gasto || docsDe.get(llave(v.sucursal, v.solicitud))?.find((d) => d.tipo === 10)?.folio || null;
       poner(v.solicitud ? llave(v.sucursal, v.solicitud) : `vale ${v.id}`, {
-        via: 'suite', sucursal: v.sucursal || null, gasto, solicitud: v.solicitud || null, importe: Number(v.importe), acreedor: v.acreedor || null,
-        marca: null, pago: pagoDe.get(llave(v.sucursal, gasto)) ?? null,
+        via: v.via, sucursal: v.sucursal || null, gasto, solicitud: v.solicitud || null, importe: Number(v.importe), acreedor: v.acreedor || null,
+        marca: null, ...pagoDelGasto(v.sucursal, gasto, Number(v.importe)),
       });
     }
     for (const d of documentos) {
@@ -149,7 +174,7 @@ export async function leerUsosDeFacturas(
       const g = (docsDe.get(llave(d.sucursal, d.solicitud)) ?? [d]).find((x) => x.tipo === 10) ?? null;
       poner(llave(d.sucursal, d.solicitud), {
         via: 'referencia', sucursal: d.sucursal, gasto: g?.folio ?? null, solicitud: d.solicitud.startsWith('X-A-10') ? null : d.solicitud,
-        importe: (g ?? d).total, acreedor: d.acreedor, marca: d.marca || null, pago: g ? pagoDe.get(llave(g.sucursal, g.folio)) ?? null : null,
+        importe: (g ?? d).total, acreedor: d.acreedor, marca: d.marca || null, ...(g ? pagoDelGasto(g.sucursal, g.folio, g.total) : { pago: null }),
       });
     }
     if (suyos.size) usos.set(u, [...suyos.values()]);
@@ -157,6 +182,21 @@ export async function leerUsosDeFacturas(
   const sinPagar = !acreedores ? [] : documentos.filter((d) => d.tipo === 10 && !pagoDe.has(llave(d.sucursal, d.folio))
     && !gastosDeTarjeta.has(llave(d.sucursal, d.folio)));
   return { usos, sinPagar };
+}
+
+/**
+ * `[CB.116]` El reparto que YA tiene un gasto X-A-10 de Kepler, llevado al importe de la compra: lo que la bitácora guarda
+ * cuando la Suite sólo registra su pago. ⚠️ `kdm6.c11` viene SIN impuestos y la compra los lleva: se guarda la proporción.
+ */
+export async function leerRepartoDelGasto(db: Db, sucursal: string, gasto: string, importe: number): Promise<ParteReparto[]> {
+  const partes = ((await db.raw(`
+    SELECT btrim(d.c12) AS concepto, btrim(d.c8) AS cuenta, btrim(coalesce(d.c9, '')) AS texto, btrim(coalesce(d.c13, '')) AS proyecto,
+           btrim(coalesce(d.c16, '')) AS departamento, d.c11::float8 AS importe
+      FROM kepler_ods.kdm6 d
+     WHERE d.sucursal = ? AND d.c2 = 'X' AND d.c3 = 'A' AND d.c4 = 10 AND btrim(d.c6) = ?
+     ORDER BY d.c7`, [sucursal, gasto])).rows as ParteReparto[]).map((p) => ({ ...p, importe: Number(p.importe) }));
+  const importes = repartirImporte(partes.map((p) => p.importe), importe);
+  return importes ? partes.map((p, i) => ({ ...p, importe: importes[i] })) : [];
 }
 
 /** La factura con la que la Suite ya escribió cada compra (`compra → uuid`): ese par no se vuelve a discutir. */

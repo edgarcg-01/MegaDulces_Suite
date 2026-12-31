@@ -354,7 +354,7 @@ tarjeta: con un comercio sin acreedor, qué se compró **se pregunta**, no se pr
 
 ### R1 (`[CB.114]`, 2026-12-31): qué quedó programado, y lo que se encontró al hacerlo
 
-**Estado: 🧪 en código y probado, sin commit ni prod.** Medido contra `pg-prod` en sólo lectura con el código real.
+**Estado: 🚀 en `main` (`f50587743`, 2026-12-31).** Medido contra `pg-prod` en sólo lectura con el código real.
 
 | Pieza | Qué hace | Medición |
 |---|---|---|
@@ -381,6 +381,27 @@ factura** (84 por UUID, 137 por el folio en la referencia), y en **82 los dos es
 
 ⛔ **Corrige a lo anterior de esta sección:** no son 63 facturas nuevas sino 59; y el «64 se escriben solas» de la maqueta ya no
 vale: contaba como listas compras cuyo gasto ya existía.
+
+**Lo que decidió Edgar (2026-12-31)**, a las cinco preguntas que dejó lo anterior: *«no pauses, sube lo programado a prod., sí, el
+gasto lo escriba kepler. 5. eliminamos nosotros los pagos dobles»*. O sea: la escritura automática sigue encendida; el vale lleva el
+mismo candado; si el gasto ya está en Kepler, ése se queda y la Suite sólo registra su pago; y los gastos dobles que ya
+existen los cancela su equipo en Kepler: la Suite no los toca.
+
+### El candado del vale (`[CB.115]`) y sólo el pago (`[CB.116]`), 2026-12-31
+
+| Pieza | Qué hace | Medición (prod, sólo lectura, con el código real) |
+|---|---|---|
+| Candado del vale | Al pedir un vale con factura o ticket, y otra vez antes de escribirlo en Kepler, se niega si la tarjeta ya registró esa compra, y dice qué gasto es. Con UUID decide el UUID; sin él, el acreedor y el folio del ticket. **La salida:** elegir la factura del SAT de la otra compra | De 1,300 vales vivos frena 213, y a 94 los habría frenado al capturarlos; placebos de folio y de acreedor: 0. Contesta en 0.1 s |
+| Vales sin UUID, del lado de la tarjeta | La tarjeta ya ve también el vale que sólo dice el folio del ticket | 11 de los 221 dobles eran así y nadie los veía |
+| Sólo el pago | La bitácora nace con la solicitud y el gasto que ya estaban y `confirmed_by_name = 'SUITE (sólo el pago)'`; la pasada llama sólo al escritor de pagos, en la sucursal del gasto | 17 compras; el saldo en Kepler (`kdxe`) alcanza en todas |
+| Casetas | Un gasto por la factura entera y un pago por cruce, como ya lo hace Finanzas | Si una persona ya abonó ese mismo importe, no se paga solo: puede ser el de ese cruce |
+
+- ⛔ **No se paga solo** con otro importe (al menos 4 vales traen el IVA sumado dos veces), con otro acreedor, si hay dos gastos por
+  la misma factura, si el gasto no trae renglones en el ODS (2 compras) o si alguien lo pagó antes de su turno: se cede.
+- ⚠️ **Lo que falta:** 12 cruces de caseta siguen en la bandeja aunque su gasto ya está pagado. Hay varios cruces iguales el mismo
+  día y el pago se casó con el otro; la compra hermana debería tomar la factura que queda libre. No se escribe nada con ellos.
+- ⛔ **Año nuevo:** el escritor de pagos rechaza un pago de otro año, porque los acumulados de Kepler (`kdxg`, `kdc126`) son del año en
+  curso. Una compra de diciembre que se escriba en enero deja su gasto y espera su pago a mano.
 
 **Presupuestos de 2027 (medido otra vez el 2026-12-31):** Kepler ya tiene 42 proyectos de 2027 en cada una de las 9 bases. De los
 24 que usan las compras con tarjeta falta **uno**, el `2-69-27-02`, en la 00 y la 06.
@@ -415,3 +436,4 @@ vale: contaba como listas compras cuyo gasto ya existía.
 | 2026-12-07 | 🚀 Desplegado (`5f7722fbc`) y encendido el dial automático. El motor escribió solo **86 de 86 compras ($137,157.92 con IVA)** en 00, 06, 07 y 08, cero rechazadas; 62 esperan a una persona. Medido después: 36 de los 86 gastos abonan la 203 y su pago carga la 201 (para Contabilidad) | Edgar · Claude |
 | 2026-12-07 | Edgar fija la regla de PROCESO (*«sólo de aquí a que se suben los estados de cuenta en automático»*, *«basémonos en la ingeniería o en el proceso y no en los resultados»*): **el motor trabaja sobre lo que entra por la descarga automática del estado de cuenta** —para la 4166, desde que la cuenta usa el banco, el 1-nov— y nada más. Lo anterior no entra por diseño, no por lo que se haya medido de ello; el proceso de antes (la captura de Finanzas) es el que responde por su periodo | Edgar · Claude |
 | 2026-12-31 | Edgar firma la ficha del §6b: *«sí, empieza con las 63 facturas y débito/crédito»*. `[CB.114]` 🧪: la Suite reconoce 59 facturas más, escribe «28» y no duplica un gasto que ya existe. Al hacerlo se encuentra que 221 de las 285 compras escritas tienen otro gasto vivo por la misma factura: la compra entra por dos puertas, el vale y la tarjeta. Quedan para decidir `[CB.115]`–`[CB.117]` y la pausa de la escritura automática | Edgar · Claude |
+| 2026-12-31 | Edgar contesta las cinco: no se pausa, `[CB.114]` sube a prod (`f50587743`), sí al candado del vale, se queda el gasto que ya está en Kepler y su equipo cancela los dobles. `[CB.115]` y `[CB.116]` 🧪: contra Postgres real, 20 de 20, y los cuatro sabotajes salen en rojo. Hallazgo antes de empujar: la primera consulta del candado del vale tardaba 51 segundos con los datos de prod, y ninguna prueba con datos inventados lo veía; quedó en 0.1 s | Edgar · Claude |

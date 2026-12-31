@@ -24,6 +24,7 @@ import {
 import { textoDelFrenoDelRegistro } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 
 import { ExpenseProofsGateway } from '../expense-proofs.gateway';
+import { frenoDelValePorTarjeta } from '../../bank/compras-tarjeta/compras-tarjeta.vale';
 import { conceptosDelCfdi } from '../../goods-receipt-proofs/fuente-renglones';
 import { leerFrenosDelRegistro } from '../../shared/norma-fiscal-del-registro.sql';
 import {
@@ -92,7 +93,7 @@ function horaMx(d = new Date()): string {
 
 /** Fila del vale que hace falta para escribirlo en Kepler. */
 interface ValeParaKepler {
-  id: string; status: string; origen: string; sucursal: string | null; folio_solicitud: string | null;
+  id: string; tenant_id: string; status: string; origen: string; sucursal: string | null; folio_solicitud: string | null;
   creditor_code: string | null; vat_amount: string | number | null; document_type: string | null; document_folio: string | null;
   document_date: string | null; cfdi_uuid: string | null; requested_on: string | null; needed_by: string | null;
   comentarios: string | null; forma_pago: string | null; created_by: string | null;
@@ -998,6 +999,13 @@ export class SolicitudGastoService {
         const otro = await trx('finance.expense_proofs').whereRaw('lower(cfdi_uuid) = ?', [uuidPedido]).whereNot('status', 'rechazada').first('id');
         if (otro) no.push(`La factura ${uuidPedido} ya respalda otro vale`);
       }
+      // [CB.115] ⛔ ¿La tarjeta ya registró esta compra? Con el UUID o, como en 3 de cada 4 casos, con el puro folio del ticket.
+      if (dto.comprobante?.tipo === 'cfdi' || dto.comprobante?.tipo === 'ticket') {
+        const porTarjeta = await frenoDelValePorTarjeta(trx, this.tenantCtx.requireTenantId(), {
+          acreedor, total: t.total, uuid: uuidPedido || null, folio: String(dto.comprobante.folio ?? '').trim() || null, fecha: String(dto.comprobante.fecha ?? hoy),
+        });
+        if (porTarjeta) no.push(porTarjeta);
+      }
       const codigos = (k: 'concepto' | 'proyecto' | 'departamento') => [...new Set(renglones.map((r) => r[k]))];
       const conceptos = new Map<string, { nombre: string; cuenta: string }>(((await trx.raw(
         `SELECT DISTINCT ON (btrim(c1)) btrim(c1) AS c, btrim(c2) AS nombre, btrim(c3) AS cuenta FROM kepler_ods.kdco
@@ -1294,7 +1302,7 @@ export class SolicitudGastoService {
    */
   private async intentar(run: Ejecutor, id: string, disparo: Disparo, actor: string | null): Promise<EstadoKeplerDeLaSolicitud | null> {
     const leer = async (trx: Trx): Promise<ValeParaKepler | undefined> => (await trx('finance.expense_proofs').where({ id }).first(
-      'id', 'status', 'origen', 'sucursal', 'folio_solicitud', 'creditor_code', 'vat_amount', 'document_type', 'document_folio',
+      'id', 'tenant_id', 'status', 'origen', 'sucursal', 'folio_solicitud', 'creditor_code', 'vat_amount', 'document_type', 'document_folio',
       trx.raw(`to_char(document_date, 'YYYY-MM-DD') AS document_date`), 'cfdi_uuid',
       trx.raw(`to_char(requested_on, 'YYYY-MM-DD') AS requested_on`), trx.raw(`to_char(needed_by, 'YYYY-MM-DD') AS needed_by`),
       'comentarios', 'forma_pago', 'created_by', 'capture_meta', 'kepler_request_status', 'kepler_request_mark', 'kepler_request_attempts',
@@ -1351,6 +1359,13 @@ export class SolicitudGastoService {
       v.kepler_request_status = 'retry';
     }
 
+    // [CB.115] Entre que se pidió y que se firmó, la tarjeta pudo registrar la misma compra. Se lee ANTES del reclamo: si la
+    // lectura falla, el vale sigue esperando su turno en vez de quedar «escribiéndose».
+    const porTarjeta = v.document_type !== 'cfdi' && v.document_type !== 'ticket' ? null : await run((trx) => frenoDelValePorTarjeta(trx, v.tenant_id, {
+      acreedor: String(v.creditor_code ?? ''), total: Math.round((lineas.reduce((a, l) => a + Number(l.amount), 0) + Number(v.vat_amount ?? 0)) * 100) / 100,
+      uuid: v.cfdi_uuid, folio: v.document_folio, fecha: String(v.document_date ?? v.requested_on ?? ''),
+    }));
+
     // ── 3. El reclamo atómico, confirmado ANTES de hablar con Kepler ───────────────────────────
     // Sólo un vale FIRMADO se reclama: si lo rechazaron entre la lectura y aquí, no se escribe.
     const reclamables = manual ? ['pending', 'retry', 'stuck', 'rejected_by_kepler'] : ['pending', 'retry'];
@@ -1360,6 +1375,9 @@ export class SolicitudGastoService {
       .update({ kepler_request_status: 'writing', kepler_request_at: trx.fn.now(), updated_at: trx.fn.now() })
       .returning('id'));
     if (!reclamado.length) return run(async (trx) => { const otra = await leer(trx); return otra ? this.estadoDe(otra) : null; });
+
+    // No se reintenta solo: o se rechaza el vale, o Finanzas cancela el gasto de la tarjeta y una persona lo vuelve a mandar.
+    if (porTarjeta) return run(async (trx) => this.anotar(trx, id, v, { estado: 'rechazado', reintentable: false, motivo: porTarjeta }, disparo, actor, null));
 
     // ── 4. Kepler ──────────────────────────────────────────────────────────────────────────────
     const entrega: EntregaSolicitudKepler = {

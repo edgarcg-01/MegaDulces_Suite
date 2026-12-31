@@ -21,7 +21,7 @@ import { SidePeekComponent } from '../../../../shared/components/side-peek/side-
 import { motivoHttp } from '../../../almacen/shared/http-motivo';
 import { ComprasTarjetaApi } from '../../compras-tarjeta.service';
 import {
-  MESES_DE_HISTORIA, alCambiarSucursal, cifras, cuerpo, deDondeSaleLaPropuesta, deFinanzas, dinero, distintivoDeReparto, dmy, eleccionCambio,
+  MESES_DE_HISTORIA, alCambiarSucursal, cifras, comoSeEscribio, cuerpo, deDondeSaleLaPropuesta, deFinanzas, dinero, distintivoDeReparto, dmy, eleccionCambio,
   eleccionInicial, eleccionTrasRecargar, encabezadoDeOpciones, enCamino, escritas, escrituraVisible, estadoDeCuentaHasta, facturaEnUnaLinea,
   facturaEnLaCelda, facturaFaltante, facturasPosibles, faltantes, filtrarPendientes, formasEnSucursal, lineaDeConfiguracion, motivoDeConfirmacion,
   ofrecerSinFactura, opcionesSinRepetir, partesElegidas, pendientes, propuestaVisible, porQueFinanzas, rangoDeLaBandeja, repartoEnUnaLinea, seEscribiraSolaConLaFactura,
@@ -130,7 +130,7 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
                       <td data-label="Sucursal">{{ suc(x.escritura.sucursal) }}</td>
                       <td data-label="Importe con impuestos" class="comm-num">{{ x.compra.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                       <td data-label="Reparto" class="tj-motivo">{{ reparto(x.escritura.partes) }}</td>
-                      <td data-label="Escrita">{{ x.sola ? 'Sola' : 'Confirmada' }}</td>
+                      <td data-label="Escrita">{{ comoSeEscribio(x).corto }}</td>
                       <td data-label="Gasto" class="mono">{{ x.escritura.gasto ?? '—' }}</td>
                     </tr>
                   </ng-template>
@@ -278,7 +278,7 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
               <dt>Sucursal</dt><dd>{{ suc(s.x.escritura.sucursal) }}</dd>
               <dt>Acreedor</dt><dd class="mono">{{ s.x.escritura.acreedor }}</dd>
               <dt>Factura</dt><dd class="mono">{{ s.x.escritura.sin_factura ? 'sin factura' : (s.x.escritura.factura ? 'folio fiscal ' + s.x.escritura.factura : '—') }}</dd>
-              <dt>Escrita</dt><dd>{{ s.x.sola ? 'Sola: la propuesta completa, sin cambios' : 'La confirmó ' + s.x.escritura.confirmado_por }}{{ s.x.escritura.escrito_en ? ' · ' + fechaHora(s.x.escritura.escrito_en) : '' }}</dd>
+              <dt>Escrita</dt><dd>{{ comoSeEscribio(s.x).largo }}{{ s.x.escritura.escrito_en ? ' · ' + fechaHora(s.x.escritura.escrito_en) : '' }}</dd>
             </dl>
             <h5 class="fb-pnl-title">Reparto del gasto</h5>
             <ul class="tj-partes">
@@ -583,6 +583,7 @@ export class BancosTarjetaComponent {
   celdaFactura = facturaEnLaCelda;
   reparto = repartoEnUnaLinea;
   concepto = textoDelConcepto;
+  readonly comoSeEscribio = comoSeEscribio;
   fechaHora(iso: string): string {
     return new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
   }

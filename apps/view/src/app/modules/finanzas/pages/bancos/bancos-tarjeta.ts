@@ -19,6 +19,8 @@ import type { MetricStripItem } from '../../../../shared/components/metric-strip
 
 /** Quién confirma lo que la Suite escribe sola (el mismo texto que pone el servidor). */
 export const QUIEN_AUTOMATICO = 'SUITE (automático)';
+/** `[CB.116]` El gasto ya estaba en Kepler y la Suite sólo registró su pago (el mismo texto que pone el servidor). */
+export const QUIEN_SOLO_PAGO = 'SUITE (sólo el pago)';
 /** Las sucursales que pueden escribir una compra, por su código de Kepler (se muestran por nombre). */
 export const SUCURSALES = ['00', '01', '02', '03', '04', '05', '06', '07', '08'] as const;
 /** Cuántos días se leen: lo pendiente no depende del mes que se mire en Bancos. */
@@ -129,6 +131,14 @@ export function gastoQueYaExiste(c: CompraTarjetaConEscrituraDto): string | null
   return g ? conMayuscula(conSucursalPorNombre(g)) : null;
 }
 
+/**
+ * `[CB.116]` ¿Sólo le falta el pago y la Suite lo registra sola con la siguiente carga? El servidor ya miró los diales
+ * (`no_se_escribe_sola`); si algo lo detiene, la compra se queda en la bandeja con su gasto dicho.
+ */
+export function seLeRegistraElPago(c: CompraTarjetaConEscrituraDto, d: ComprasTarjetaDto): boolean {
+  return !c.escritura && c.estado === 'por_confirmar' && !!c.propuesta?.pago_de_gasto && c.no_se_escribe_sola === null && lineaDeConfiguracion(d).encendida;
+}
+
 /** Por qué una compra completa no se escribiría sola, en palabras. `finanzas`: la captura Finanzas, no es de la bandeja. */
 export function porQueNoSolaEnPalabras(x: PorQueNoSeEscribeSolaDto): { texto: string; donde: 'aqui' | 'fuera' | 'finanzas' } {
   switch (x) {
@@ -158,6 +168,10 @@ function escrituraEnPalabras(e: EscrituraCompraDto): Pendiente['tipo'] | null {
 function motivoDeEscritura(tipo: Pendiente['tipo'], e: EscrituraCompraDto): string {
   if (tipo === 'en_duda') return 'Puede estar ya en Kepler: búscala allá; la Suite no la vuelve a intentar';
   if (tipo === 'a_medias') {
+    if (e.confirmado_por === QUIEN_SOLO_PAGO) {
+      return e.estado === 'reintento' ? `El gasto ${e.gasto} ya estaba en Kepler y no se pudo registrar su pago: se vuelve a intentar con la siguiente carga del estado de cuenta`
+        : `El gasto ${e.gasto} ya estaba en Kepler y no se pudo registrar su pago tras varios intentos: regístralo allá`;
+    }
     const hay = [e.solicitud ? `solicitud ${e.solicitud}` : null, e.gasto ? `gasto ${e.gasto}` : null].filter(Boolean).join(' y ');
     return e.estado === 'reintento'
       ? `Escrita a medias (${hay}): se retoma con la siguiente carga del estado de cuenta`
@@ -210,6 +224,7 @@ export function pendientes(d: ComprasTarjetaDto): Pendiente[] {
     // Los diales van primero, también en la incompleta: lo que captura Finanzas no se le pide a una persona.
     const p = c.no_se_escribe_sola ? porQueNoSolaEnPalabras(c.no_se_escribe_sola) : null;
     if (p?.donde === 'finanzas') continue;
+    if (seLeRegistraElPago(c, d)) continue;
     const doble = gastoQueYaExiste(c);
     if (doble) { out.push({ compra: c, tipo: 'fuera', motivo: doble, seResuelveAqui: false }); continue; }
     const f = faltantes(c);
@@ -227,7 +242,7 @@ export function pendientes(d: ComprasTarjetaDto): Pendiente[] {
 /** Las que se escriben en la siguiente carga: completas que el servidor dice que se escriben solas, y las confirmadas. */
 export function enCamino(d: ComprasTarjetaDto): number {
   if (!lineaDeConfiguracion(d).encendida) return 0;
-  return d.compras.filter((c) => (!c.escritura && c.estado === 'por_confirmar' && !!c.propuesta && !c.propuesta.pendientes.length && c.no_se_escribe_sola === null)
+  return d.compras.filter((c) => seLeRegistraElPago(c, d) || (!c.escritura && c.estado === 'por_confirmar' && !!c.propuesta && !c.propuesta.pendientes.length && c.no_se_escribe_sola === null)
     || c.escritura?.estado === 'confirmada' || c.escritura?.estado === 'escribiendo').length;
 }
 
@@ -240,6 +255,13 @@ export function escritas(d: ComprasTarjetaDto, busqueda = ''): Escrita[] {
     .filter((x) => coincideBusqueda(busqueda, x.compra.compra?.comercio, sucursal(x.escritura.sucursal), x.compra.fecha_banco, dmy(x.compra.fecha_banco),
       x.escritura.gasto, x.escritura.solicitud, ...x.escritura.pagos, ...pesos(x.compra.importe), ...x.escritura.partes.map((p) => textoDelConcepto(p.texto))))
     .sort((a, b) => ((a.escritura.escrito_en ?? '') < (b.escritura.escrito_en ?? '') ? 1 : (a.escritura.escrito_en ?? '') > (b.escritura.escrito_en ?? '') ? -1 : 0));
+}
+
+/** Cómo llegó a Kepler una compra ya escrita: en la columna y en su detalle. */
+export function comoSeEscribio(x: Escrita): { corto: string; largo: string } {
+  const quien = x.escritura.confirmado_por;
+  if (quien === QUIEN_SOLO_PAGO) return { corto: 'Sólo el pago', largo: 'Sólo su pago: el gasto ya estaba en Kepler' };
+  return x.sola ? { corto: 'Sola', largo: 'Sola: la propuesta completa, sin cambios' } : { corto: 'Confirmada', largo: `La confirmó ${quien}` };
 }
 
 /** Por qué una compra la captura Finanzas, o `null` si no es de Finanzas. */

@@ -328,7 +328,13 @@ export async function leerComprasTarjeta(
   const enJuego = porEscribir.flatMap((c) => { const f = facturaDe.get(c.id); return f?.estado === 'una' ? [f.factura] : f?.estado === 'varias' ? f.candidatas : []; });
   const acreedores = [...new Set(porEscribir.flatMap((c) => { const a = acreedorDeRfc.get(c.rfc)?.valor; return a ? [a] : []; }))];
   const { usos, sinPagar } = await leerUsosDeFacturas(db, tenantId, enJuego, acreedores);
-  const conUsos = (f: FacturaRecibida): FacturaRecibida => { const u = usos.get(f.uuid.toLowerCase()); return u ? { ...f, usos: u } : f; };
+  // Con sus cruces completos ([CB.116]): a la pantalla sólo va el de la compra, pero para abonarle a un gasto de casetas hay que
+  // saber cuántos cruces hay por ese importe.
+  const crucesDe = new Map(peaje.map((f) => [f.uuid, f.cruces]));
+  const conUsos = (f: FacturaRecibida): FacturaRecibida => {
+    const u = usos.get(f.uuid.toLowerCase());
+    return u ? { ...f, usos: u, ...(crucesDe.has(f.uuid) ? { cruces: crucesDe.get(f.uuid) } : {}) } : f;
+  };
   const facturasPorRfc = new Map<string, FacturaRecibida[]>();
   for (const f of todasLasFacturas) facturasPorRfc.set(f.rfc, [...(facturasPorRfc.get(f.rfc) ?? []), f]);
 

@@ -73,6 +73,11 @@ export interface PropuestaCompraDto {
    * escribiría el gasto dos veces, así que no se ofrece: el servidor la rechazaría.
    */
   gasto_previo?: string | null;
+  /**
+   * `[CB.116]` A ese gasto sólo le falta el pago y la Suite lo registra sola con la siguiente carga del estado de cuenta (si
+   * `no_se_escribe_sola` es `null`). `null` = no: lo resuelve una persona en Kepler.
+   */
+  pago_de_gasto?: { sucursal: string; solicitud: string; gasto: string } | null;
 }
 
 export type EstadoEscrituraCompraDto =

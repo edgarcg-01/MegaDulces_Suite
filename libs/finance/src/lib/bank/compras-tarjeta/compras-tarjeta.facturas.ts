@@ -42,6 +42,11 @@ export const DIAS_DEL_CRUCE = 1;
 
 /** La clave del SAT de «peaje» (catálogo c_ClaveProdServ). */
 export const CLAVE_SAT_PEAJE = '95111603';
+/**
+ * `[CB.116]` Quién «confirma» la compra cuyo gasto ya estaba en Kepler: la Suite registra sólo su pago. Va a la bitácora,
+ * como `QUIEN_AUTOMATICO`, y es lo que distingue un renglón cuyo gasto NO escribió la Suite.
+ */
+export const QUIEN_SOLO_PAGO = 'SUITE (sólo el pago)';
 
 /** Un cruce, leído de un concepto del CFDI de la concesionaria. */
 export interface CruceDeCaseta {
@@ -248,8 +253,12 @@ export interface UsoDeFactura {
   acreedor: string | null;
   /** `c26`: la marca de la Suite. Con ella una compra reconoce lo que escribió ella misma. */
   marca: string | null;
-  /** El pago X-D-26 que ya lo saldó, si hay. */
+  /** El pago X-D-26 que ya lo saldó, si hay. Con abonos que no lo cubren sigue en `null`: todavía se debe. */
   pago: string | null;
+  /** `[CB.116]` Los abonos que ya tiene, uno por pago (uno por cruce en un gasto de casetas), y si lo registró la Suite. */
+  abonos?: { importe: number; suite: boolean }[];
+  /** `[CB.116]` Lo escribió la Suite para una compra con tarjeta: su pago es de esa compra, no de otra. */
+  de_tarjeta?: boolean;
 }
 
 /** Un documento vivo de gasto de Kepler (X-A-15 o X-A-10), como lo necesita este archivo. */
@@ -303,6 +312,42 @@ export function gastoPrevioDe(
   if (!usos.length) return null;
   const tomado = usos.reduce((s, u) => s + (cent(u.importe) > 0 ? cent(u.importe) : cent(factura.total)), 0);
   return tomado + cent(compra.importe) > cent(factura.total) + TOLERANCIA_FACTURA.centavos ? usos : null;
+}
+
+/** `[CB.116]` El gasto que ya está en Kepler y al que sólo le falta su pago. */
+export interface GastoPorPagar { sucursal: string; solicitud: string; gasto: string }
+
+/**
+ * `[CB.116]` **¿A esta compra sólo le falta el pago?** El gasto que ya existe por su factura, si es seguro que es el suyo: uno
+ * solo, vivo, del mismo acreedor, que todavía deba lo de esta compra y que no lo haya escrito la tarjeta para otra. Y además:
+ *  - el gasto es **por el importe de la compra**, al centavo, y nadie le ha abonado; o
+ *  - es **la factura completa de casetas** y esta compra es uno de sus cruces: se le abona ese cruce. Así los paga Finanzas:
+ *    *medido el 2026-12-31, los 4 gastos de casetas ya pagados tienen un pago por cruce*. ⛔ Si una persona ya abonó ese importe
+ *    puede ser el de este mismo cruce, y otro igual se comería el saldo de los demás: no se paga solo.
+ * `null` = no se registra solo; lo resuelve una persona.
+ *
+ * Edgar, 2026-12-31: el gasto que ya está en Kepler se queda y la Suite no escribe otro.
+ * ⛔ Con el importe distinto NO se paga: *8 de los 221 dobles difieren, y al menos 4 traen el IVA sumado dos veces*. Pagarlo
+ * dejaría un saldo que nadie debe. ⛔ Sin solicitud ligada tampoco: la bitácora la exige para dar la compra por escrita.
+ */
+export function gastoPorPagar(
+  compra: Pick<CompraTarjeta, 'comercio' | 'importe' | 'fechaCompra'>, acreedor: string | null, factura: Pick<FacturaRecibida, 'total' | 'usos' | 'cruces'>, marca: string,
+): GastoPorPagar | null {
+  const usos = gastoPrevioDe(compra, acreedor, factura, marca);
+  if (usos?.length !== 1) return null;
+  const [u] = usos;
+  if (!u.gasto || !u.solicitud || !u.sucursal || u.pago || u.de_tarjeta) return null;
+  if (!acreedor || u.acreedor !== acreedor) return null;
+  const abonos = (u.abonos ?? []).map((x) => ({ importe: cent(x.importe), suite: x.suite }));
+  const importe = cent(compra.importe);
+  const igual = (a: number, b: number): boolean => Math.abs(a - b) <= TOLERANCIA_FACTURA.centavos;
+  if (cent(u.importe) - abonos.reduce((s, x) => s + x.importe, 0) < importe - TOLERANCIA_FACTURA.centavos) return null;
+  const suyo = igual(cent(u.importe), importe) && !abonos.length;
+  const cruce = !!factura.cruces?.length && igual(cent(u.importe), cent(factura.total)) && !!cruceDeLaCompra(compra, factura)
+    && !abonos.some((x) => !x.suite && igual(x.importe, importe))
+    && abonos.filter((x) => igual(x.importe, importe)).length < factura.cruces.filter((x) => igual(cent(x.importe), importe)).length;
+  if (!suyo && !cruce) return null;
+  return { sucursal: u.sucursal, solicitud: u.solicitud, gasto: u.gasto };
 }
 
 const folioCorto = (f: Pick<FacturaRecibida, 'uuid' | 'serie' | 'folio'>): string => `${t(f.serie)}${t(f.folio)}`.replace(/\s+/g, '') || `…${uuidDe(f.uuid).slice(-8)}`;

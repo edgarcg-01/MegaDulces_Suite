@@ -42,7 +42,7 @@ export class ComprasTarjetaService {
       run: (fn) => this.tk.run(tenantId, fn),
       leerCompras: (trx, desde, hasta, confirmaciones) => leerComprasTarjeta(trx, tenantId, desde, hasta, confirmaciones),
       // La norma fiscal se decide con el día de HOY (el día en que se registra el gasto), como en las solicitudes de PGP.
-      leerFactura: (trx, uuid) => leerFacturaRecibida(trx, tenantId, uuid, sqlDiaDelCfdi('c'), todayMx()),
+      leerFactura: (trx, uuid, usos) => leerFacturaRecibida(trx, tenantId, uuid, sqlDiaDelCfdi('c'), todayMx(), usos),
     };
   }
 
