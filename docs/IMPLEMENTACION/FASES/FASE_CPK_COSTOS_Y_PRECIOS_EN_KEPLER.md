@@ -1213,6 +1213,106 @@ y de ahí lo copian la caja y la ingesta.
     | M8 | Cuántas veces al mes un costo nuevo borra el redondeo | Otra consulta de sólo lectura, sobre la bitácora de precios |
     | M9 | Si guardar la ficha en Kepler con la pantalla de volumen abierta pisa algo | Con quien captura, en la copia |
 
+19. **R1 · Que comprar suelto no salga más barato que por caja** (`[CPK.1.9]`, diseño del 2026-12-31, **con el «sí» de
+    Edgar del mismo día (D37–D40)**; criticado en sólo lectura, §12.5). Francisco lo pidió al ensayar la ficha única: Kepler no tiene ese freno, y la
+    Suite hoy lo avisa y deja seguir (D20).
+
+    **Ficha**
+
+    | | |
+    |---|---|
+    | Acto | Que ningún precio salga aprobado con la unidad menor más barata que la mayor |
+    | Quién | Propone Compras; aprueba uno de los cuatro de D4. Los mismos de la ficha única |
+    | Cuándo | En cada propuesta de markup, precio o volumen |
+    | Tamaño | **Mediano**: decide dinero y cambia una decisión firmada (D20), pero no escribe en Kepler ni abre pantalla de captura. Lleva una migración |
+    | Datos | La misma muestra de §4.18, sucursal 01, precios del 24 de diciembre. No es todo el catálogo |
+    | Heredado | El armador ya calcula el estado final y ya compara las unidades; el aviso se vuelve freno. No se duplica en la pantalla ni en la lista |
+    | Lo que no resuelve | Quien cambie el precio directo en Kepler no pasa por aquí. Se encuentra con la lista de cruzados (`[CPK.1.9.5]`) |
+
+    **La regla.** Entre dos unidades seguidas del mismo producto, el mejor precio de la menor, normal o por volumen, queda al menos
+    **0.5 %** arriba del precio normal de la mayor llevado a la menor. Con impuestos y en cada sucursal.
+    - Cuentan todos los niveles, también el que empieza en más piezas de las que trae la caja. Un precio en $0 es un dato que falta:
+      no cuenta, y se avisa. Dos lugares con la misma unidad son una sola.
+    - El porcentaje se aplica antes de redondear, y el mínimo se lleva al centavo de arriba.
+    - Si las sucursales no traen el mismo precio en la unidad mayor, manda el mínimo más alto, y se dice cuál sucursal lo pone.
+
+    **Qué hace la ficha**
+    1. **Lo sugerido se corrige solo.** Se resuelve de la unidad mayor a la menor, porque corregir el paquete puede mover el mínimo de
+       la pieza. Sube la menor; la mayor no baja (D39).
+    2. **Hasta dónde sube:** al mínimo y de ahí al siguiente .00 o .50. El tope de 2 % de D24 se mide desde el mínimo: si se pasa,
+       queda el mínimo exacto. Si así alcanza al nivel anterior, se intenta con el mínimo exacto. Con el redondeo apagado, el exacto.
+    3. **El mínimo gana a la distancia entre niveles** (D23): el nivel corregido la pierde, y la ficha lo dice.
+    4. **El precio tiene que poderse capturar:** se busca el primero, del mínimo hacia arriba, que dé un markup de 4 decimales.
+    5. **Lo tecleado a mano no se cambia.** Frena, dice el mínimo y da un botón: «Poner $54.00».
+    6. **Si no cabe,** porque alcanza al precio normal o hay varios niveles bajo el mínimo, frena y nombra las salidas: subir el
+       normal, quitar un nivel o bajar la caja. Nunca queda un freno sin salida.
+    7. **Un producto que ya venía cruzado** se corrige cuando alguien propone algo en su ficha, aunque sólo toque la caja. La unidad
+       que se corrige aparece en la tabla y se firma con el resto. Abrir la ficha sin tocar nada no propone nada.
+
+    **Dónde se exige.** En el servidor, al proponer y otra vez al aprobar, sobre el estado final de las nueve. El mínimo entra a la
+    huella: si cambia la regla, la vista previa y lo que está por aprobar vencen, como hoy con el redondeo. Lo ya aprobado se queda como
+    se firmó y el testigo lo compara contra eso, no contra la regla de hoy.
+
+    **El costo no se frena** (el del proveedor ni el de una sucursal): el costo ya cambió. Si deja precios cruzados, el aviso lo dice, y
+    cuando ese costo se ve en Kepler se ofrece «Revisar precios».
+
+    **La regla es un dato (ley 5).** Una columna en `commercial.pricing_settings`, con historial, mayor que 0 y hasta 100. **Vacía =
+    apagada**, y entonces todo sigue como hoy. El cero no se acepta. Nace vacía y se enciende después del ensayo.
+
+    **Ejemplo inventado,** caja de 8 en $400.00, o $50.00 por paquete:
+
+    | | Hoy | Mínimo | Sugerido |
+    |---|---|---|---|
+    | Paquete, precio normal | $54.00 | | **$54.00** |
+    | Paquete, de 3 en adelante | $48.50 | $50.25 | **$50.50** |
+
+    **Pantalla** (la misma ficha, `/compras/catalogo/cambios/nuevo`; no nace otra)
+
+    ```
+    Paquete
+      Normal              $54.00   [ 40.00 ]   [ 54.00 ]
+      De [ 3 ] a más      $48.50   [ 30.93 ]   [ 50.50 ]   Corregido: la caja sale a $50.00 por paquete
+
+    Si se tecleó a mano:
+      De [ 3 ] a más      $48.50   [ 25.74 ]   [ 48.50 ]   ⛔ Más barato que por caja. Mínimo $50.25   [ Poner $50.50 ]
+                                                                              [ Proponer ] apagado, con el motivo al lado
+    ```
+
+    1. **Ve, en orden:** el precio que frena, por qué y con qué se arregla, en su mismo renglón.
+    2. **No ve:** el 0.5 % ni la fórmula; quedan en la ayuda. El aviso de hoy al pie desaparece cuando ya hay freno.
+    3. **Alcance:** un clic lo corrige. A 390 px el motivo va debajo del precio.
+    4. **Ligas:** se llega desde el catálogo, un costo visto en Kepler o la lista de cruzados.
+    5. **Le toca:** sí; es donde se decide el precio.
+    6. **Quién sigue:** quien aprueba ve qué se corrigió. Ya no puede aprobar un cruzado.
+    7. **Qué puede salir distinto:** que no quepa, y entonces nombra las salidas; que Kepler cambie, y se vuelve a calcular.
+    8. **Qué número mejora:** los productos cruzados, contados con la lista.
+
+    **Lo medido** (96 productos con dos unidades o más, comparando la menor con la mayor):
+
+    | Medición | Resultado |
+    |---|---|
+    | Ya cumplen | 59 |
+    | Ya cruzados: suelto cuesta igual o menos que por caja | 21 |
+    | La caja conviene, pero por menos de 0.5 % | 16 |
+    | De esos 37, los que se corrigen sin alcanzar al normal ni a otro nivel | 37 |
+    | Con más de un nivel bajo el mínimo | 1: hay que juntar o quitar niveles |
+    | Con un nivel que empieza en más piezas de las que trae la caja | 3 |
+    | Cuánto sube el nivel | La mitad, 0.86 % o menos; uno, 10 % |
+
+    **Rebanadas**
+
+    | Item | Qué | Cómo se sabe que está |
+    |---|---|---|
+    | `[CPK.1.9.1]` C0 | Migración: el mínimo, con su rango y su historial. Nace vacío | Se prueba contra Postgres local, con su prueba negativa |
+    | `[CPK.1.9.2]` C1 | El cálculo: mínimo, corrección en cadena, salidas | Escenarios 97 a 106 y la muestra real, sin un cruzado sugerido |
+    | `[CPK.1.9.3]` C2 | El freno al proponer y al aprobar, y la huella | Escenarios 107 a 109 contra Postgres real con el rol de la app |
+    | `[CPK.1.9.4]` C3 | La ficha y la vista de quien aprueba | Mirada en escritorio, Fold y celular, claro y oscuro |
+    | `[CPK.1.9.5]` C3 | La lista de cruzados, leída de Kepler por el ODS, con sucursal y hora de lectura; cada uno abre su ficha. Va junto con «Precios por redondear» (`[CPK.1.8.8]`): una lista con dos motivos, no dos listas | Uno corregido sale de la lista; con el espejo atrasado, lo dice |
+    | `[CPK.1.9.6]` C4 | El ensayo que falta, ya con el freno y con las capturas | Los trece casos con quien propone, aprueba y captura |
+
+    **Sin medir:** el catálogo completo y las otras ocho sucursales; si el cliente compra menos suelto cuando sube ese nivel; si el orden
+    de captura cruza precios unos minutos (se prueba paso por paso en `[CPK.1.9.3]`).
+
 ---
 
 ## 5. Decisiones
@@ -1280,6 +1380,15 @@ reorden y el máximo los manda Reabastecimiento y en la ficha sólo se corrigen 
 borrarlo.
 
 ---
+
+### 5.3 Decisiones del freno entre unidades (2026-12-31)
+
+| # | Decisión | Propuesta de Francisco | Lo que implica | Edgar |
+|---|---|---|---|---|
+| **D37** | Si comprar suelto sale más barato que por caja, ¿frena o avisa? (§4.19) | Frena. Aceptada el 2026-12-31 | **Cambia D20 en este caso.** Lo demás de D20 sigue avisando. **Es el «sí» para construir `[CPK.1.9]`** | **Validada** el 2026-12-31, sin nota |
+| **D38** | ¿Cuánto más barata debe salir la unidad mayor? | 0.5 % como mínimo. Aceptada el 2026-12-31 | Es política de precios: la firma Dirección y vive como dato con dueño | **Validada** el 2026-12-31, sin nota |
+| **D39** | ¿Qué precio se corrige? | Sube la unidad menor; la mayor no baja. Aceptada el 2026-12-31 | Suben precios por volumen sueltos. El mínimo gana a la distancia entre niveles de D23 | **Validada** el 2026-12-31, sin nota |
+| **D40** | ¿Se permiten excepciones por razón comercial? | No por ahora. Aceptada el 2026-12-31 | Una promoción de pieza suelta por debajo de la caja no se podría proponer desde la Suite. Si aparece un caso real, se decide con él | **Validada** el 2026-12-31, sin nota |
 
 ## 6. Rebanadas
 
@@ -1414,6 +1523,19 @@ se emparejen (D7).
 | 94 | R2: autoaprobación con lista del proveedor y precio bajo el costo | La rechaza el servicio y también la base |
 | 95 | R2: el ODS todavía trae un nivel ya borrado | La alarma espera; no avisa ni apaga nada |
 | 96 | Corte: queda un producto con costo distinto entre sucursales | No se corta, salvo que esté en la lista firmada |
+| 97 | Freno: el nivel de paquete sugerido queda abajo de la caja | Sube al mínimo y al siguiente .00 o .50; dice que se corrigió |
+| 98 | Freno: el mismo precio, tecleado a mano | No lo cambia. Frena y ofrece ponerlo |
+| 99 | Freno: caja, paquete y pieza, y corregir el paquete mueve el mínimo de la pieza | Se resuelve de mayor a menor; ningún par queda cruzado |
+| 100 | Freno: dos niveles bajo el mínimo | Frena y nombra las salidas; ninguna deja otro freno sin salida |
+| 101 | Freno: el nivel corregido alcanza al normal | Intenta el mínimo exacto; si no cabe, frena |
+| 102 | Freno: el cociente entre piezas no es exacto | El porcentaje se aplica antes de redondear; nunca queda un centavo abajo |
+| 103 | Freno: ningún markup de 4 decimales da el mínimo al centavo | Toma el siguiente precio que sí; no propone uno que Kepler no guarda |
+| 104 | Freno: una sucursal trae la caja más cara | Manda el mínimo más alto y dice qué sucursal |
+| 105 | Freno: nivel en $0, unidad repetida, y nivel desde 24 con caja de 12 | El $0 no cuenta y se avisa; la repetida es una; el de 24 sí cuenta |
+| 106 | Freno: ya venía cruzado y sólo se toca la caja | El paquete se corrige y se firma con el resto. Sin tocar nada, no hay propuesta |
+| 107 | Freno: se enciende la regla, o cambia, con una propuesta por aprobar | Vence. Control: una ya aprobada sigue y se cierra contra lo firmado |
+| 108 | Freno: se propone por la API un cruzado, sin pasar por la pantalla | Lo rechaza el servidor, también al aprobar |
+| 109 | Freno: un costo del proveedor o de sucursal deja precios cruzados | Pasa, avisa y ofrece «Revisar precios». Con la regla vacía, todo sigue como hoy |
 
 **Escala:** el pico medido, 217 productos × 9 servidores en una corrida, con fallos independientes por
 servidor, y el tiempo medido contra la meta que se fije.
@@ -1501,6 +1623,9 @@ por escrito.
 | 2026-12-30 | R1 · Ficha única C0 (`[CPK.1.8.1]`): migración y prueba de base. No enciende el redondeo ni escribe en Kepler | Claude |
 | 2026-12-30 | Edgar contesta la ficha de R2: **«sí» para construirla apagada**, con el volumen incluido. Cambian tres reglas: no se escribe en el Concentrador, una sucursal sin conexión no detiene a las demás y hay un interruptor por sucursal. R3 y R4, sí, después de los precios; el alta de productos, después. Se rehacen §4.4, §4.9 y §4.16, y nacen D28–D36 (§5.2) y el ADR-140. El diseño nuevo mueve el corte del Concentrador al final del escalón 3 (D34), después de emparejar los productos distintos (D36); lo aceptó Francisco y Edgar lo firmó ese mismo día (fila de abajo). Sin código | Edgar, Francisco con Claude |
 | 2026-12-30 | **Edgar firma D33, D34, D36 y el ADR-140.** D33 con una condición: IVA, IEPS, proveedor, unidades y factores se bloquean en el Concentrador sólo si antes se mide cuántos cambian por semana y queda escrito cómo se atienden hasta la R4. Sigue abierto qué cuenta como «ya tiene precio» en un alta a medias. Encender en vivo se firma aparte | Edgar con Claude |
+| 2026-12-31 | Primer ensayo de la ficha única con personas: 1 de 13 casos como dice la tarjeta. Se propuso, aprobó, rechazó y canceló sin errores, pero nadie capturó en el Concentrador de ensayo y los valores no fueron los de la hoja: la captura y el testigo siguen sin probarse con personas. Seis propuestas se aprobaron en 12 segundos, una con el aviso de que por caja dejaba de convenir. Se repite con el freno puesto | Francisco con Claude |
+| 2026-12-31 | Francisco pide que la Suite frene cuando suelto sale más barato que por caja, y acepta D37–D40. Diseño en §4.19, criticado en sólo lectura (§12.5), sin código. | Francisco con Claude |
+| 2026-12-31 | Edgar valida en la tarjeta D37–D40, sin notas y tal como se propusieron. D37 es el «sí» para construir `[CPK.1.9]` | Edgar, Francisco con Claude |
 
 ---
 
@@ -1607,3 +1732,24 @@ sola, guardar lo que había antes de confirmar y separar el permiso de construir
 | Generalizar el primitivo toca también el teléfono de Finanzas | Conserva su comparación y sus destinos, con prueba |
 
 **Sin comprobar:** las formas originales de Kepler no estaban en lo que leyó, y el número de transacción se prueba en una copia.
+
+### 12.5 Crítica del freno entre unidades (sólo lectura, 2026-12-31)
+
+Codex revisó el plan contra el código. La regla le parece coherente; no daba por cerrado cómo se llega a una escala completa que se
+pueda capturar. **No sustituye el «sí» de Edgar.**
+
+| Hallazgo | Qué se hizo |
+|---|---|
+| Con varios niveles bajo el mínimo, subirlos los empata y no hay salida | Frena y nombra las salidas; uno de 37 en la muestra; escenario 100 |
+| Con tres unidades, corregir una mueve el mínimo de la otra | De mayor a menor, y se revisa el resultado completo; escenario 99 |
+| Puede no haber markup que dé el mínimo, y redondear antes lo deja corto | Primero el porcentaje; después, el primer precio que se pueda capturar; escenarios 102 y 103 |
+| La sucursal de referencia puede pedir menos que otra | Manda el mínimo más alto; escenario 104 |
+| Aprobar compara huellas y no vuelve a calcular | El mínimo entra a la huella y el servidor lo revisa al aprobar; escenarios 107 y 108 |
+| Hoy sólo se sugiere en la unidad que se toca | Se amplía el armador; sin nada tocado, no hay propuesta; escenario 106 |
+| Comparar una caja de 12 con el precio desde 24 sueltas es discutible | Se incluye: 24 sueltas tampoco deben costar menos que dos cajas |
+| Choca con D20, D23 y el tope de D24 | Dicho en D37 y D39; el tope se mide desde el mínimo |
+| El costo de sucursal también puede cruzar precios | Los dos costos avisan sin frenar; escenario 109 |
+| El orden de captura puede cruzar precios unos minutos | Sin resolver aquí: se simula paso por paso en `[CPK.1.9.3]` |
+| Repetir la comparación en pantalla, servidor y lista | No se duplica; la hace el armador |
+
+**Sin comprobar:** no corrió pruebas ni leyó bases.
