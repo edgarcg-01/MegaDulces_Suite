@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import type { HrColaNominaDto, HrResolucionDto, HrResuelveCasoDto } from '@megadulces/contracts';
+import type { HrColaNominaDto, HrPuenteRegistroDto, HrResolucionDto, HrResuelveCasoDto } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
 /**
@@ -24,5 +24,13 @@ export class NominaColaService {
   /** Liga UN código a una persona, firmado. Para corregir, `reemplazaA` dice a quién apunta hoy. */
   resolver(b: HrResuelveCasoDto): Observable<HrResolucionDto> {
     return this.http.post<HrResolucionDto>(`${this.base}/resolver`, b);
+  }
+
+  /**
+   * `[NE.5.1]` D31 — guarda las ligas por nombre que falten. Idempotente, y no pisa una liga hecha a
+   * mano con otra persona: la cuenta en `noTocados`.
+   */
+  guardarLigasPorNombre(): Observable<HrPuenteRegistroDto> {
+    return this.http.post<HrPuenteRegistroDto>(`${environment.apiUrl}/hr/nomina/puente/registrar`, {});
   }
 }

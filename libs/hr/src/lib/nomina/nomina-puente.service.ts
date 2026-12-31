@@ -5,6 +5,7 @@ import type {
   HrConflictoAliasDto, HrMotivoRechazoPuente, HrPuenteNominaDto, HrPuenteRegistroDto, HrRechazoPuenteDto,
 } from '@megadulces/contracts';
 import { notaDelAlias, tiendePuente, type MotivoDeRechazo, type PersonaDeLaSuite, type PersonaDeNomina } from './puente-padrones';
+import { clasificaLigas } from './ligas-por-nombre';
 
 /** Cómo se liga un código de NomiPAQ en sombra: a una persona (y por qué vía) o a nadie (y por qué). */
 export type LigaEnSombra =
@@ -111,22 +112,25 @@ export class HrNominaPuenteService {
     return base;
   }
 
-  /** Calcula el puente sin escribir nada. */
+  /**
+   * Calcula el puente sin escribir nada. `[NE.5.1]` Con cada liga por nombre dice si ya está guardada
+   * (`clasificaLigas`), que es lo que cuenta el botón «Guardar ligas» de «Nómina sin persona» (D31).
+   */
   async calcula(dias?: number): Promise<HrPuenteNominaDto> {
     const d = HrNominaPuenteService.validaDias(dias);
     return this.run(async (trx, tenant) => {
       const [{ gente, ultimoPago }, suite] = await Promise.all([this.padron(trx, d), this.suite(trx, tenant)]);
       const puente = tiendePuente(gente, suite);
       const registrados = await this.yaRegistrados(trx, tenant, puente.empates.map((e) => e.codigo));
-      const conflictos: HrConflictoAliasDto[] = puente.empates
-        .filter((e) => registrados.has(e.codigo) && registrados.get(e.codigo) !== e.userId)
-        .map((e) => ({ codigo: e.codigo, userIdRegistrado: String(registrados.get(e.codigo)), userIdCalculado: e.userId }));
+      const { empates, porNombre, conflictos } = clasificaLigas(puente.empates, registrados);
       const rechazos = puente.rechazos as HrRechazoPuenteDto[];
       return {
         resumen: { fuente: 'contpaqi', dias: d, ultimoPago, ...puente.resumen },
         porMotivo: HrNominaPuenteService.porMotivo(rechazos),
         rechazos,
         conflictos,
+        empates,
+        porNombre,
       };
     });
   }
@@ -190,16 +194,23 @@ export class HrNominaPuenteService {
         const puestos = await trx('hr.person_aliases').insert(nuevos).onConflict().ignore().returning('id');
         insertados = puestos.length;
       }
+      // `[NE.5.1]` El estado de cada liga se lee DESPUÉS de escribir, no se supone: si otra corrida
+      // ganó la carrera con otra persona, sale como `otra-persona` y no como guardada.
+      const despues = await this.yaRegistrados(trx, tenant, puente.empates.map((e) => e.codigo));
+      const { empates, porNombre } = clasificaLigas(puente.empates, despues);
       const rechazos = puente.rechazos as HrRechazoPuenteDto[];
       this.logger.log(
         `[NE.2.3] puente ContPAQi: universo ${puente.resumen.universo}, ligados ${puente.resumen.ligados}, ` +
-          `insertados ${insertados}, ya estaban ${yaEstaban}, conflictos ${conflictos.length}, rechazos ${rechazos.length}`,
+          `insertados ${insertados}, ya estaban ${yaEstaban}, conflictos ${conflictos.length}, rechazos ${rechazos.length}, ` +
+          `sin guardar después ${porNombre.sinGuardar}`,
       );
       return {
         resumen: { fuente: 'contpaqi', dias: d, ultimoPago, ...puente.resumen },
         porMotivo: HrNominaPuenteService.porMotivo(rechazos),
         rechazos,
         conflictos,
+        empates,
+        porNombre,
         insertados,
         yaEstaban,
         noTocados: conflictos.length,

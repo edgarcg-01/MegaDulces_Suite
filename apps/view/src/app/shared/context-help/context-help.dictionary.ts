@@ -3916,7 +3916,17 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
         entries: [
           { term: 'Ligar', def: 'Decir que ese código de nómina es esa persona de la Suite. Lo que la persona checa en el reloj se cruza desde entonces con su nómina, también lo de semanas anteriores.' },
           { term: 'La nota', def: 'Es la firma: por qué es esa persona (por ejemplo, la misma CURP en su expediente). Queda guardada con tu nombre y la fecha.' },
-          { term: 'Corregir', def: 'Si se ligó a quien no era, se corrige desde «Ligadas». La liga anterior no se borra: queda guardada como corregida.' },
+          { term: 'Corregir', def: 'Si se ligó a quien no era, se corrige desde «Ligadas» o «Por nombre». La liga anterior no se borra: queda guardada como corregida.' },
+        ],
+      },
+      {
+        heading: 'Por nombre',
+        entries: [
+          { term: 'Por nombre', def: 'Quienes se llaman igual en la nómina y en la Suite. La Suite los liga sola; guardar la liga la deja fija.' },
+          { term: 'Sin guardar', def: 'Su nombre liga con una persona de la Suite, pero esa liga no está guardada. «Ligas sin guardar» las cuenta.' },
+          { term: 'Guardar ligas', def: 'Guarda de una vez las ligas por nombre que faltan, con tu nombre y la fecha. Si después cambia un nombre en la nómina o en la Suite, la liga guardada sigue igual.' },
+          { term: 'Guardada', def: 'La liga está guardada con la persona que dice su nombre. Si la guardó «Guardar ligas», su porqué dice «Mismo nombre en la nómina y en la Suite».' },
+          { term: 'Guardada con otra persona', def: 'Su nombre liga con una persona, pero la liga guardada es con otra. Manda la guardada: «Guardar ligas» no la cambia; si está mal, se corrige.' },
         ],
       },
     ],

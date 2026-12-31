@@ -66,7 +66,7 @@ export class HrNominaController {
   @Get('puente')
   @RequirePermissions(Permission.HR_NOMINA_GESTIONAR)
   @ApiOperation({
-    summary: 'RH · nómina — calcular el puente contra ContPAQi SIN escribir: cuántos ligan, por qué no ligan los demás, y qué códigos ya apuntan a otra persona.',
+    summary: 'RH · nómina — calcular el puente contra ContPAQi SIN escribir: cuántos ligan, si cada liga ya está guardada, por qué no ligan los demás, y qué códigos ya apuntan a otra persona.',
   })
   calcula(@Query('dias') dias?: string): Promise<HrPuenteNominaDto> {
     return this.puente.calcula(dias === undefined || dias === '' ? undefined : Number(dias));

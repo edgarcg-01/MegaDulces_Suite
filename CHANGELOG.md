@@ -65,6 +65,14 @@
 - Si el importe no coincide, o el pago cubre además otro documento que Caja no registró, se queda en la lista como «por confirmar», con el folio del egreso para comparar.
 - Si se intenta capturar otra vez desde una pantalla abierta desde antes, el sistema lo rechaza y dice con qué folio ya está. Cancelar el egreso lo devuelve a la lista.
 - Sin migración.
+### Added — RH › Nómina sin persona: guardar las ligas por nombre (NE.5.1 · D31 · 2026-12-29)
+- La tira dice cuántas «Ligas sin guardar» hay: personas que ligan por su nombre y cuya liga no está guardada. Debajo, «Guardar ligas (N)» las guarda todas de una vez, después de confirmar.
+- Vista nueva «Por nombre»: cada persona de la nómina con quien liga en la Suite y si ya está guardada. Se busca, se ordena (la columna «Liga» por estado, lo que falta primero) y lleva el total.
+- Cada liga por nombre se corrige ahí: la guardada, como cualquier liga; la que no está guardada, ligándola a mano con otra persona, y entonces «Guardar ligas» ya no la toca.
+- Guardar no pisa una liga ya guardada con otra persona, y el aviso del resultado dice cuántas no tocó. Si no había nada nuevo, el aviso lo dice en vez de «Ligas guardadas».
+- El porqué de una liga que guardó «Guardar ligas» dice «Mismo nombre en la nómina y en la Suite».
+- La tira ya no lleva «Ligadas a mano»: lo ya ligado vive en «Ligadas», con su conteo. La cuenta «N de M» de la barra y el aviso de lista vacía cuentan la vista elegida; antes contaban siempre «Por ligar».
+- Internal: `GET hr/nomina/puente` y `POST hr/nomina/puente/registrar` devuelven `empates` y `porNombre`; `GET hr/nomina/cola` trae `ligasPorNombre` y `porNombre`, y la `nota` de una liga con `matched_by = 'nombre'` sale en palabras (la de la base no cambia). El estado se lee después de escribir. Sin migración. Prueba contra Postgres real como `app_runtime` (`nomina-puente.it.spec.ts`).
 
 ### Changed — Caja de Ruta Directa: el traspaso de la sucursal y la revisión de la interfaz (RD.CAJA.12 · 2026-12-29)
 - La carga del camión se llama «Traspaso», como en la operación, y se puede contar con el día cerrado: en Padre Hidalgo se carga la tarde anterior.

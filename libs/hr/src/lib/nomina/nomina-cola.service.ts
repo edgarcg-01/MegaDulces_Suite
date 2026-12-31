@@ -2,10 +2,12 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import type {
-  HrCandidatoDeLaSuiteDto, HrCasoDeLaColaDto, HrCasoResueltoDto, HrColaNominaDto, HrResolucionDto, HrResuelveCasoDto,
+  HrCandidatoDeLaSuiteDto, HrCasoDeLaColaDto, HrCasoResueltoDto, HrColaNominaDto, HrLigaPorNombreDto, HrResolucionDto,
+  HrResuelveCasoDto,
 } from '@megadulces/contracts';
 import { HrNominaPuenteService } from './nomina-puente.service';
 import { separaCola } from './cola';
+import { porQueDeLaLiga } from './ligas-por-nombre';
 
 /** `[NE.4.1]` Un alias vigente con lo que hace falta para revisarlo. */
 interface AliasConFirma {
@@ -84,8 +86,13 @@ export class HrNominaColaService {
    */
   async cola(dias?: number): Promise<HrColaNominaDto> {
     const calculado = await this.puente.calcula(dias);
-    const codigos = calculado.rechazos.map((r) => r.codigo);
-    const candidatos = [...new Set(calculado.rechazos.flatMap((r) => r.candidatos))];
+    // `[NE.5.1]` D31: también los que ligan por nombre, para que RH vea a quién guarda antes de
+    // guardarlo y pueda corregir uno ya guardado.
+    const codigos = [...new Set([...calculado.rechazos.map((r) => r.codigo), ...calculado.empates.map((e) => e.codigo)])];
+    const candidatos = [...new Set([
+      ...calculado.rechazos.flatMap((r) => r.candidatos),
+      ...calculado.empates.map((e) => e.userId),
+    ])];
 
     return this.run(async (trx, tenant) => {
       // En serie: una transacción es una conexión (`Promise.all` sobre la misma `trx` encola igual
@@ -112,6 +119,22 @@ export class HrNominaColaService {
       // para revisarlo o corregirlo. Sin esto, lo ligado a mano reaparecía en cada lectura.
       const { pendientes, resueltos } = separaCola(casos, vigentes.map((v) => ({ codigo: v.codigo, userId: v.userId })));
       const porCodigo = new Map(vigentes.map((v) => [v.codigo, v]));
+      const ligasPorNombre: HrLigaPorNombreDto[] = calculado.empates.map((e) => {
+        const n = deNomina.get(e.codigo);
+        const p = deLaSuite.get(e.userId);
+        const v = porCodigo.get(e.codigo);
+        return {
+          codigo: e.codigo,
+          nombreNomina: n?.nombre ?? '',
+          ultimoPago: n?.ultimoPago ?? null,
+          pagos: n?.pagos ?? 0,
+          persona: { userId: e.userId, nombre: p?.nombre ?? '', status: p?.status ?? '' },
+          estado: e.estado,
+          guardada: v
+            ? { persona: { userId: v.userId, nombre: v.nombre, status: v.status }, nota: v.nota, ligadoPor: v.ligadoPor, ligadoEl: v.ligadoEl }
+            : null,
+        };
+      });
       return {
         resumen: calculado.resumen,
         porMotivo: calculado.porMotivo,
@@ -126,6 +149,8 @@ export class HrNominaColaService {
             ligadoEl: v.ligadoEl,
           };
         }),
+        ligasPorNombre,
+        porNombre: calculado.porNombre,
       };
     });
   }
@@ -144,7 +169,7 @@ export class HrNominaColaService {
       .orderBy('a.created_at', 'desc')
       .select(trx.raw(
         `a.external_code AS codigo, a.user_id::text AS user_id, coalesce(u.nombre, '') AS nombre,
-         coalesce(u.status, '') AS status, a.matched_note AS nota, coalesce(f.nombre, '') AS ligado_por,
+         coalesce(u.status, '') AS status, a.matched_note AS nota, a.matched_by, coalesce(f.nombre, '') AS ligado_por,
          to_char(a.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS ligado_el`,
       ));
     return (rows as Array<Record<string, unknown>>).map((r) => ({
@@ -152,7 +177,9 @@ export class HrNominaColaService {
       userId: String(r['user_id']),
       nombre: String(r['nombre'] ?? ''),
       status: String(r['status'] ?? ''),
-      nota: r['nota'] == null ? null : String(r['nota']),
+      // `[NE.5.1]` La nota de una liga guardada por nombre es para auditarla (item, tabla, nivel): RH lee
+      // el porqué en palabras. La de una liga a mano es la firma de quien ligó, tal cual.
+      nota: porQueDeLaLiga(r['matched_by'] == null ? null : String(r['matched_by']), r['nota'] == null ? null : String(r['nota'])),
       ligadoPor: String(r['ligado_por'] ?? ''),
       ligadoEl: r['ligado_el'] == null ? null : String(r['ligado_el']),
     }));
