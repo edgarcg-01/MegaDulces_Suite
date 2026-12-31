@@ -4,6 +4,7 @@ import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform
 import {
   SeguimientoService,
   type AssignFollowUpDto,
+  type ConfirmUnitDto,
   type CountedFollowUpStop,
   type CountedFollowUpTask,
   type CountFollowUpStopDto,
@@ -17,6 +18,7 @@ import {
   type FollowUpRecountAgain,
   type FollowUpRectification,
   type FollowUpRemoval,
+  type FollowUpUnitConfirmation,
   type FollowUpPlace,
   type MyFollowUpRoute,
   type MyFollowUpTask,
@@ -106,6 +108,13 @@ export class SeguimientoController {
   @ApiOperation({ summary: 'Volver a contar, con su motivo, un producto ya contado: lo cuenta otra persona — ICR.SEG.28' })
   recountAgain(@Param('countId') countId: string, @Param('taskId') taskId: string, @Body() dto: RecountAgainDto): Promise<FollowUpRecountAgain> {
     return this.service.volverAContar(countId, taskId, dto ?? {});
+  }
+
+  @Post(':countId/tasks/:taskId/unit')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_GESTIONAR)
+  @ApiOperation({ summary: 'Confirmar cuánto trae la unidad en que contó la sucursal, cuando Kepler no lo sabe — ICR.SEG.32' })
+  confirmUnit(@Param('countId') countId: string, @Param('taskId') taskId: string, @Body() dto: ConfirmUnitDto): Promise<FollowUpUnitConfirmation> {
+    return this.service.confirmarUnidad(countId, taskId, dto ?? {});
   }
 
   @Get(':countId/negatives')

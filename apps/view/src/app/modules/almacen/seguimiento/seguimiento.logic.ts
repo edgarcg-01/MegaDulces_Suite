@@ -1,6 +1,6 @@
-import { abreviaturaDeUnidad } from '@megadulces/contracts';
+import { abreviaturaDeUnidad, esLoQueTrae, factorDeLoQueTrae, quienTraeAQuien, unidadesFueraDeLaFicha } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
-import type { FollowUpListSummary, FollowUpRow, FollowUpUnit, MyFollowUpTask, Persona, Siembra } from './seguimiento.api';
+import type { FollowUpListSummary, FollowUpRow, FollowUpUnit, FollowUpUnitDoubt, MyFollowUpTask, Persona, Siembra } from './seguimiento.api';
 
 /**
  * ⭐ `[ICR.SEG.4]` Lo que las dos pantallas del seguimiento dicen, en funciones puras (C3).
@@ -72,10 +72,12 @@ export function uxc(r: Pick<FollowUpRow, 'units' | 'unit_base'>): string {
 
 // ── Prevención: la tabla ────────────────────────────────────────────────────────────────────
 
-export type Filtro = 'todos' | 'mal_conteo' | 'diferencia' | 'por_contar' | 'cancelado';
+export type Filtro = 'todos' | 'mal_conteo' | 'diferencia' | 'por_contar' | 'equivalencia' | 'cancelado';
 
 const viva = (r: FollowUpRow) => r.status !== 'cancelada';
 const contada = (r: FollowUpRow) => !!r.recount;
+/** `[ICR.SEG.32]` Contado en una unidad que Kepler no conoce: espera que Prevención diga cuánto trae. Una API anterior no lo manda. */
+export const faltaEquivalencia = (r: FollowUpRow): boolean => viva(r) && !contada(r) && !!r.unit_doubts?.length;
 
 /**
  * En qué filtro cae el renglón. Un renglón contado sin veredicto (no se pudo leer Kepler) no es «por contar».
@@ -87,6 +89,7 @@ const contada = (r: FollowUpRow) => !!r.recount;
  * producto con este filtro». 135 productos de trabajo perdido, invisibles, sin que nada lo dijera.
  */
 export function grupoDe(r: FollowUpRow): Exclude<Filtro, 'todos'> | null {
+  if (faltaEquivalencia(r)) return 'equivalencia';
   if (!contada(r)) return viva(r) ? 'por_contar' : 'cancelado';
   return r.finding === 'mal_conteo' ? 'mal_conteo' : r.finding === 'diferencia' ? 'diferencia' : null;
 }
@@ -96,12 +99,13 @@ export function filtrar(rows: FollowUpRow[], f: Filtro): FollowUpRow[] {
   return rows.filter((r) => grupoDe(r) === f);
 }
 
-export function conteos(rows: FollowUpRow[]): Record<Filtro, number> {
-  const c: Record<Filtro, number> = { todos: 0, mal_conteo: 0, diferencia: 0, por_contar: 0, cancelado: 0 };
+/** `equivalencia` sólo viene cuando hay: casi ninguna lista la tiene. */
+export function conteos(rows: FollowUpRow[]): Record<Exclude<Filtro, 'equivalencia'>, number> & { equivalencia?: number } {
+  const c: ReturnType<typeof conteos> = { todos: 0, mal_conteo: 0, diferencia: 0, por_contar: 0, cancelado: 0 };
   for (const r of rows) {
     c.todos++;
     const g = grupoDe(r);
-    if (g) c[g]++;
+    if (g) c[g] = (c[g] ?? 0) + 1;
   }
   return c;
 }
@@ -111,7 +115,9 @@ export function resumen(list: FollowUpListSummary, rows: FollowUpRow[]): string 
   const c = conteos(rows);
   // ⛔ Lo cancelado NO es «contado». Desde que los cancelados se ven (2026-12-28), restarlos acá es lo que
   // impide que La Piedad publique «Contados 135 de 135» cuando no se contó ni uno.
-  const hechos = c.todos - c.por_contar - c.cancelado;
+  // `[ICR.SEG.32]` Lo que espera una equivalencia tampoco: su cantidad todavía no se sabe.
+  const enEspera = c.equivalencia ?? 0;
+  const hechos = c.todos - c.por_contar - c.cancelado - enEspera;
   const partes = [`Contados ${NUM.format(hechos)} de ${NUM.format(c.todos)}`];
   if (hechos) {
     const sinDato = hechos - c.mal_conteo - c.diferencia;
@@ -122,6 +128,7 @@ export function resumen(list: FollowUpListSummary, rows: FollowUpRow[]): string 
     ].filter(Boolean);
     partes[0] += `: ${unirConY(detalle)}`;
   }
+  if (enEspera) partes.push(`${NUM.format(enEspera)} ${enEspera === 1 ? 'espera' : 'esperan'} que Prevención confirme cuánto trae su unidad`);
   if (c.cancelado) partes.push(`${NUM.format(c.cancelado)} ${c.cancelado === 1 ? 'quedó cancelado' : 'quedaron cancelados'} sin contar`);
   let cola: string;
   if (list.status === 'terminada') cola = list.close_reason === 'vencio_el_plazo' ? `Venció el ${diaCorto(list.due_at)}` : 'Terminada';
@@ -137,6 +144,7 @@ function unirConY(xs: string[]): string {
 
 /** El resultado de un renglón en palabras: qué dice el recuento contra Kepler y qué fue. */
 export function resultado(r: FollowUpRow, fichasLeidas = false): { texto: string; detalle: string | null; icono: string } {
+  if (faltaEquivalencia(r)) return { texto: 'Falta la equivalencia', detalle: preguntaDeLaDuda(r.unit_doubts![0]), icono: 'pi-question-circle' };
   if (!r.recount) {
     if (r.status === 'cancelada') return { texto: 'Cancelado', detalle: r.cancel_reason, icono: 'pi-ban' };
     if (sinFichaPorContar(r, fichasLeidas)) return { texto: 'Por contar', detalle: 'Sin ficha en Kepler', icono: 'pi-clock' };
@@ -173,7 +181,8 @@ export function sinFichaPorContar(r: FollowUpRow, fichasLeidas: boolean): boolea
  * vuelve a revisar y manda.
  */
 export function sePuedeVolverAContar(r: FollowUpRow, list: Pick<FollowUpListSummary, 'status'> | null | undefined): boolean {
-  return list?.status === 'abierta' && r.status === 'hecha' && !!r.recount && !r.rectified;
+  // `[ICR.SEG.32]` También lo que espera una equivalencia: si la unidad está mal puesta, no hay número que la arregle.
+  return list?.status === 'abierta' && !r.rectified && ((r.status === 'hecha' && !!r.recount) || faltaEquivalencia(r));
 }
 
 /** Por qué no se ofrece rectificar, en una frase; `null` si sí se puede o ya está rectificado. */
@@ -181,6 +190,7 @@ export function porQueNoSeRectifica(r: FollowUpRow, uid: string | null | undefin
   if (r.rectified || rectificable(r, uid)) return null;
   if (!r.recount && !viva(r)) return 'No se contó: no hay qué rectificar.';
   if (sinFichaPorContar(r, fichasLeidas)) return 'No tiene ficha en Kepler: no hay contra qué rectificar.';
+  if (faltaEquivalencia(r)) return 'Primero confirma cuánto trae la unidad en que se contó.';
   if (!r.recount) return 'Se rectifica cuando la sucursal lo recuente.';
   if (r.verdict === 'cuadra') return 'Cuadra con Kepler: no hay qué rectificar.';
   if (r.recount.kepler_at_recount == null || r.rectification == null) return 'No se leyó lo que Kepler tenía al recontar: no se puede medir.';
@@ -222,7 +232,7 @@ export function personas(list: FollowUpListSummary, rows: FollowUpRow[]): Estado
       user_id: p.user_id,
       name: p.name ?? 'Sin nombre',
       hechas: mias.length,
-      pendientes: rows.filter((r) => !r.recount && viva(r) && r.owner?.user_id === p.user_id).length,
+      pendientes: rows.filter((r) => grupoDe(r) === 'por_contar' && r.owner?.user_id === p.user_id).length,
       ultima,
     };
   });
@@ -302,6 +312,71 @@ export function unidadesParaContar(t: Pick<MyFollowUpTask, 'units' | 'unit_base'
       const cap = nombre.charAt(0).toUpperCase() + nombre.slice(1);
       return { unit: u.unit, factor: u.factor, texto: u.factor === 1 ? cap : `${cap} de ${cantidad(u.factor, t.unit_base)}` };
     });
+}
+
+// ── `[ICR.SEG.32]` La unidad que se encontró y la ficha de Kepler no trae (DS27) ──────────────────────────────
+
+/** Las que se ofrecen además de las de la ficha, detrás de «Más unidades». Sin ficha no se puede contar: ninguna. */
+export function unidadesDeMas(t: Pick<MyFollowUpTask, 'units' | 'unit_base'>): string[] {
+  const ficha = unidadesParaContar(t);
+  return ficha.length && t.unit_base ? unidadesFueraDeLaFicha([t.unit_base, ...ficha.map((u) => u.unit)]) : [];
+}
+
+/** «el paquete», «la caja». */
+function conArticulo(unidad: string): string {
+  return `${FEMENINOS.has(nombreDeUnidad(unidad)) ? 'la' : 'el'} ${nombreDeUnidad(unidad, false)}`;
+}
+
+/** «cuántas piezas trae el paquete», «cuántos kg pesa la caja». */
+export function cuantoTrae(mayor: string, menor: string): string {
+  const n = nombreDeUnidad(menor);
+  const verbo = `${n === 'kg' ? 'pesa' : 'trae'} ${conArticulo(mayor)}`;
+  if (MASCULINOS.has(n)) return `cuántos ${n} ${verbo}`;
+  if (FEMENINOS.has(n)) return `cuántas ${n} ${verbo}`;
+  return `cuánto ${verbo}, en ${n}`;
+}
+
+export function cuantoTraeLaUnidad(base: string, unidad: string): string {
+  const q = quienTraeAQuien(base, unidad);
+  return cuantoTrae(q.mayor, q.menor);
+}
+
+/** La respuesta tecleada a esa pregunta. Vacío = no sabe, y se vale. */
+export function leerLoQueTrae(base: string, unidad: string, texto: string | null | undefined): { valor: number | null; error: string | null } {
+  const l = leerNumero(texto ?? '');
+  if (l.error || l.valor === null) return l;
+  return esLoQueTrae(base, unidad, l.valor) ? l : { valor: null, error: `Ese número no puede ser: revisa ${cuantoTraeLaUnidad(base, unidad)}.` };
+}
+
+/** Prevención: «¿Cuántas piezas trae el paquete?». */
+export function preguntaDeLaDuda(d: FollowUpUnitDoubt): string {
+  return `¿${mayuscula(cuantoTrae(d.holder_unit, d.held_unit))}?`;
+}
+
+/** «La sucursal dice 12» · «La sucursal dice 10 o 12» · «En la sucursal no supieron». */
+export function dichoDeLaDuda(d: FollowUpUnitDoubt): string {
+  return d.said.length ? `La sucursal dice ${[...d.said].sort((a, b) => a - b).map((n) => NUM.format(n)).join(' o ')}.` : 'En la sucursal no supieron.';
+}
+
+/** Lo contado de un producto que espera su equivalencia, por lugar y como lo encontraron: «TA014: 3 paquetes + 5 piezas». */
+export function loContadoPorLugar(r: Pick<FollowUpRow, 'place_counts'>): { bin: string; dicho: string; quien: string | null; cuando: string | null }[] {
+  return (r.place_counts ?? []).map((l) => ({ bin: l.bin_code ?? 'Sin ubicación', dicho: textoDePartes(l.parts), quien: l.counted_by.name, cuando: l.counted_at }));
+}
+
+/**
+ * Lo que va a valer el producto si Prevención confirma ese número, en su unidad base. `null` = el número no sirve o todavía falta
+ * otra unidad.
+ */
+export function totalConLaEquivalencia(r: Pick<FollowUpRow, 'unit_base' | 'place_counts'>, unidad: string, trae: number | null): number | null {
+  const factor = r.unit_base && trae !== null ? factorDeLoQueTrae(r.unit_base, unidad, trae) : null;
+  if (factor === null) return null;
+  const partes = (r.place_counts ?? []).flatMap((l) => l.parts).map((p) => ({ ...p, factor: p.factor ?? (p.unit === unidad ? factor : null) }));
+  if (!partes.length || partes.some((p) => p.factor === null)) return null;
+  return +partes.reduce((s, p) => s + p.quantity * (p.factor as number), 0).toFixed(3);
+}
+
+export function mayuscula(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /** La unidad que se propone: la base de la ficha; si no está entre las que se pueden contar, la menor. */
@@ -387,9 +462,10 @@ export function lineaDeHistoria(linea: string): string {
   // La nota que escribe el servidor al recontar: «2026-12-14 contó 2 CJA (60 PZA) en TA033, por <uuid>». En pantalla, el
   // día corto y la unidad del vocabulario; sin el uuid de quién (la ficha ya dice «Quién», con su nombre).
   // `[ICR.SEG.13]` Con varias unidades, lo tecleado son partes: «contó 1 CJA + 2 PAQ (352 PZA)».
-  const r = l.match(/^(\d{4}-\d{2}-\d{2}) contó ([\d.]+ \S+(?: \+ [\d.]+ \S+)*) \(([\d.]+) (\S+)\)( en \S+)?, por [0-9a-f-]{36}$/i);
+  // `[ICR.SEG.32]` Sin equivalencia todavía, en vez de la suma dice que falta.
+  const r = l.match(/^(\d{4}-\d{2}-\d{2}) contó ([\d.]+ \S+(?: \+ [\d.]+ \S+)*) \((?:([\d.]+) (\S+)|falta la equivalencia)\)( en \S+)?, por [0-9a-f-]{36}$/i);
   // `[ICR.SEG.28]` La de «Volver a contar», con el mismo día corto. Sólo esa frase: una nota ajena no se toca.
-  const v = r ? null : l.match(/^(\d{4}-\d{2}-\d{2}) (.+ pidió volver a contarlo: .+)$/);
+  const v = r ? null : l.match(/^(\d{4}-\d{2}-\d{2}) (.+ pidió volver a contarlo: .+|.+ confirmó que 1 .+ trae .+)$/);
   if (v) return `${diaCorto(v[1] + 'T12:00:00')}: ${v[2]}`;
   // `[ICR.SEG.29]` La de los negativos trae dos días: el que se mandó y desde cuándo tuvo salida.
   const g = r ? null : l.match(/^(\d{4}-\d{2}-\d{2}) (.+ mandó a contarlo: .+ desde el )(\d{4}-\d{2}-\d{2})(\..*)$/);
@@ -402,7 +478,7 @@ export function lineaDeHistoria(linea: string): string {
       return cantidad(Number(n), u);
     })
     .join(' + ');
-  const base = cantidad(Number(r[3]), r[4]);
+  const base = r[3] ? cantidad(Number(r[3]), r[4]) : 'falta la equivalencia';
   return `${diaCorto(r[1] + 'T12:00:00')}: contó ${tecleado}${base !== tecleado ? ` (${base})` : ''}${r[5] ?? ''}`;
 }
 

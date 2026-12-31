@@ -27,6 +27,13 @@
 - Compras › Reclamos de recepción: los avisos de recepción salen arriba y en la campana.
 - Sin conexión se sigue escaneando: se guarda en el equipo y se envía solo al volver la señal.
 - Internal: migración `pq112_23_en_que_va_cada_orden` (`commercial.receiving_order_events`; estado `anulado` en `commercial.purchase_entry_kepler_writes`). No muestra precios ni traspasos.
+### Added — Almacén › Buscar y recontar: contar en la unidad que se encontró (ICR.SEG.32 · 2026-12-31)
+
+- **En el teléfono**, la unidad siempre se puede escoger y «Más unidades» abre las que Kepler no trae para ese producto: pieza,
+  paquete, caja, kilo, bulto o cubeta. Si hace falta, pregunta cuánto trae; quien no sabe lo deja vacío.
+- **En Seguimiento**, Prevención confirma cuánto trae esa unidad antes de que el conteo cuente para el ajuste. Mientras tanto el
+  producto dice «Falta la equivalencia» y no se toma como cero ni como diferencia.
+
 ### Added — Almacén › Buscar y recontar: agregar otra ubicación, y los negativos entran solos (ICR.SEG.30 y ICR.SEG.31 · 2026-12-31)
 - Si la lista te manda a tienda y el producto también está en bodega o en otro anaquel, toca «Agregar otra ubicación», escanea o escribe el código y anota cuánto hay ahí. Se guarda todo junto y el sistema suma. Reemplaza a «Lo vi en otro lugar».
 - Si la pantalla se cierra antes de guardar, lo escrito se queda en el teléfono.
