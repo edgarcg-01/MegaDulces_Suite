@@ -624,7 +624,16 @@ export class PresaleControlService {
     const pedidos = await this.completar(trx, tenantId, filas, hoy);
     // [MCP.7.1] Uno ya devuelto con NC en Kepler no se vuelve a llevar. (Se filtra aquí y no en el SQL:
     // la nota vive en el ODS y se lee por lote; los devueltos son pocos y no desplazan el tope de filas.)
-    return f.paraPescar ? pedidos.filter((p) => p.stage !== 'devuelto') : pedidos;
+    if (!f.paraPescar) return pedidos;
+    // [MCP.95] El tope se llenó por lo cobrado y lo más nuevo; se devuelve en el orden de siempre, por día de entrega.
+    // ⛔ `requested_delivery_date` es NULLABLE y llega en null: medido en prod el 2026-12-30, 37 pedidos pescables
+    // sin día de entrega, y los seis almacenes que los tienen los meten dentro del tope. Leerle `.localeCompare`
+    // a un null tira TypeError y se cae la lista ENTERA, no la fila. Sin fecha va al final, como hacía el ORDER BY
+    // viejo (`ASC` deja los NULL al final): el pedido se ve, pero no se mete adelante de los que sí tienen día.
+    const porDia = (x: string | null) => x ?? '\uffff';
+    return pedidos.filter((p) => p.stage !== 'devuelto')
+      .sort((a, b) => porDia(a.requested_delivery_date).localeCompare(porDia(b.requested_delivery_date))
+        || +new Date(a.created_at) - +new Date(b.created_at));
   }
 
   /** Lee los pedidos de preventa con los hechos que necesita el motor. */
@@ -638,7 +647,8 @@ export class PresaleControlService {
       orderIds?: string[];
       soloAbiertos?: boolean;
       /**
-       * `[MCP.5]` Sólo lo que se puede pescar: sin guía viva y con cliente dado de alta en Kepler.
+       * `[MCP.5]` Sólo lo que se puede pescar: sin guía viva y con cliente dado de alta en Kepler, o ya cobrado (`[MCP.95]`:
+       * a un cliente sin alta se le cobra a CONTADO, y ese pedido también se lleva).
        * Se filtra EN el SQL, antes del tope de filas: filtrarlo después dejaba que los pedidos ya
        * cargados o viejos ocuparan las 500 filas y escondieran los nuevos sin avisar.
        */
@@ -710,7 +720,7 @@ export class PresaleControlService {
     }
     if (f.paraPescar) {
       // [MCP.3.13] Con clave: la de la sucursal del pedido si la tiene ligada, si no la de origen.
-      donde += ` AND NULLIF(ltrim(btrim(coalesce(bk.erp_customer_code, c.erp_customer_code)), '0'), '') IS NOT NULL
+      donde += ` AND (d.order_id IS NOT NULL OR NULLIF(ltrim(btrim(coalesce(bk.erp_customer_code, c.erp_customer_code)), '0'), '') IS NOT NULL)
                  AND NOT EXISTS (SELECT 1 FROM commercial.load_guide_orders x
                                    JOIN commercial.load_guides xg ON xg.id = x.guide_id AND xg.tenant_id = x.tenant_id
                                   WHERE x.order_id = o.id AND x.tenant_id = o.tenant_id
@@ -722,6 +732,13 @@ export class PresaleControlService {
     // Por ids no hay tope: son los de una guía (acotados por quien los pesca), y cortar ahí haría
     // que un pedido desapareciera de la guía y de su snapshot.
     params.push(f.orderIds ? 100000 : MAX_FILAS);
+    // [MCP.95] Lo que se va a llevar: si hay más que el tope, lo que se corta es lo viejo sin cobrar, nunca lo cobrado ni lo nuevo.
+    // ⛔ `NULLS LAST` es obligatorio: en Postgres un `DESC` pelón pone los NULL PRIMERO, así que los pedidos sin día
+    // de entrega (37 pescables, medidos en prod el 2026-12-30) se meterían a la cabeza del tope y desplazarían a los
+    // que sí tienen día. El `ASC` de la otra rama ya los deja al final por omisión; esto le da el mismo trato.
+    const orden = f.paraPescar
+      ? '(d.order_id IS NOT NULL) DESC, o.requested_delivery_date DESC NULLS LAST, o.created_at DESC'
+      : 'o.requested_delivery_date ASC, o.created_at ASC';
 
     const { rows } = await trx.raw(
       `SELECT o.id, o.code, o.status, o.customer_id, o.warehouse_id, o.total,
@@ -793,7 +810,7 @@ export class PresaleControlService {
           AND o.delivery_type = 'route'
           AND o.deleted_at IS NULL
           ${donde}
-        ORDER BY o.requested_delivery_date ASC, o.created_at ASC
+        ORDER BY ${orden}
         LIMIT ?`,
       params,
     );
