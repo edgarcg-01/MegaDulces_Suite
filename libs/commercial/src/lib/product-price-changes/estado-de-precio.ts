@@ -125,10 +125,11 @@ export function huellaDeEstados(estados: EstadoDePrecioEnServidor[]): string {
 /**
  * `[CPK.1.8.3]` La huella de la ficha única: además de Kepler, la regla de redondeo y la versión del cálculo. La entrega la
  * vista previa, proponer la exige y aprobar la vuelve a sacar: si algo cambió, los precios ya no son los que se vieron.
+ * `[CPK.1.9.3]` También el mínimo entre unidades, sólo encendido: apagado da la huella de siempre y nada por aprobar vence.
  */
-export function huellaDeFichaUnica(estados: EstadoDePrecioEnServidor[], regla: ReglaDeRedondeo): string {
+export function huellaDeFichaUnica(estados: EstadoDePrecioEnServidor[], regla: ReglaDeRedondeo, minimo: string | null = null): string {
   return createHash('sha256')
-    .update(JSON.stringify([huellaDeEstados(estados), regla ? [regla.modo, Number(regla.topePct)] : null, VERSION_DE_LA_FICHA_UNICA]))
+    .update(JSON.stringify([huellaDeEstados(estados), regla ? [regla.modo, Number(regla.topePct)] : null, VERSION_DE_LA_FICHA_UNICA, ...(minimo == null ? [] : [Number(minimo)])]))
     .digest('hex');
 }
 
@@ -137,9 +138,10 @@ const SIN_REDONDEAR = { tope: 'cap', empate: 'tie', sin_markup: 'no_markup' } as
 const precioADto = (p: PrecioResuelto): ProductPriceSheetPriceDto => ({
   origin: ORIGEN[p.origen], base_markup: p.markupBase, exact_price: p.exacto, markup: p.markup, price: p.precio,
   not_rounded: p.sinRedondear ? SIN_REDONDEAR[p.sinRedondear] : null, suggested_price: p.sugerido,
+  ...(p.corregido ? { raised: { before: p.corregido.antes, minimum: p.corregido.minimo } } : {}),
 });
 /** `[CPK.1.8.3]` Lo sugerido y lo puesto a mano, para la vista previa y para guardarlo con la propuesta. */
-export function fichaUnicaADto(p: PlanDeFichaUnica, regla: ReglaDeRedondeo): ProductPriceSheetDto {
+export function fichaUnicaADto(p: PlanDeFichaUnica, regla: ReglaDeRedondeo, minimo: string | null = null): ProductPriceSheetDto {
   return {
     rule: regla && { mode: regla.modo, cap_pct: regla.topePct },
     units: p.unidades.map((u) => ({
@@ -148,6 +150,9 @@ export function fichaUnicaADto(p: PlanDeFichaUnica, regla: ReglaDeRedondeo): Pro
     })),
     also_changes: p.dePaso.map((d) => ({ unit: d.unidad, range: d.rango, before: d.antes, after: d.despues })),
     capture_order: p.captura.map((c) => (c.que === 'ficha' ? { what: 'sheet' as const, unit: null } : { what: 'levels' as const, unit: c.unidad })),
+    ...(minimo == null ? {} : { min_unit_gap_pct: minimo }),
+    ...(p.entreUnidades ? { unit_gap_brakes: p.entreUnidades.map((f) => ({
+      unit: f.unidad, from: f.desde, price: f.precio, minimum: f.minimo, suggested_price: f.sugerido, larger_unit: f.mayor, price_by_larger: f.porMayor, server: f.servidor })) } : {}),
   };
 }
 
@@ -384,6 +389,14 @@ export function casillasAFilas(planes: PlanDePrecioEnServidor[]): FilaCasilla[] 
   return planes.flatMap((p) => p.casillas.map((c) => ({
     server: c.servidor, kepler_table: c.tabla, row_key: c.renglon, field: c.campo, old_value: c.anterior, planned_value: c.nuevo,
   })));
+}
+
+/** `[CPK.1.9.3]` Lo guardado, de vuelta a planes: para ver cómo quedarían los precios que se están aprobando. */
+export function filasAPlanes(filas: FilaCasilla[]): PlanDePrecioEnServidor[] {
+  return [...new Set(filas.map((f) => f.server))].map((servidor) => ({
+    servidor, motivos: [], avisos: [],
+    casillas: filas.filter((f) => f.server === servidor).map((f) => ({ servidor, tabla: f.kepler_table, renglon: f.row_key, campo: f.field, anterior: f.old_value, nuevo: f.planned_value })),
+  }));
 }
 
 /** El registro guardado, agrupado por base, en el orden en que se guardó. */

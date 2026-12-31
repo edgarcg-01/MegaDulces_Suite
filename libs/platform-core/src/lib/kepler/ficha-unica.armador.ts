@@ -494,6 +494,21 @@ export function armarPlanDeFichaUnica(estados: EstadoDePrecioEnServidor[], captu
   throw new Error('armarPlanDeFichaUnica: el mínimo entre unidades no se estabiliza');
 }
 
+/**
+ * Lo que quedaría más barato que por la unidad mayor en unas bases ya con su cambio puesto (`[CPK.1.9.3]`). Para revisar otra vez al
+ * aprobar, y para avisar en un cambio de costo. Vacío = todo cumple, o la regla está apagada.
+ */
+export function cruzadosEntreUnidades(finales: EstadoDePrecioEnServidor[], minimoPct: string | null): Array<{ servidor: string; unidad: string; texto: string }> {
+  const minimo = leerMinimoEntreUnidades(minimoPct);
+  if (minimo == null) return [];
+  const pisos = pisosDe(finales, minimo);
+  return debajoDelPiso(finales, pisos).map((x) => {
+    const piso = pisos.get(x.unidad) as Piso, u = enPalabras(x.unidad);
+    return { servidor: x.servidor, unidad: x.unidad,
+      texto: `${u}${x.desde ? ` desde ${x.desde}` : ''} queda en $${x.precio}, y por ${enPalabras(piso.mayor)} sale a $${piso.porMayor} por ${u}: debe costar al menos $${enPesos(piso.centavos)}` };
+  });
+}
+
 /** Un nivel en $0 no se compara, y eso se dice. El precio normal en $0 ya lo frena `frenosDeLaFicha`. */
 function conAvisoDeCeros(plan: PlanDeFichaUnica, finales: EstadoDePrecioEnServidor[]): PlanDeFichaUnica {
   plan.planes.forEach((p, i) => {
