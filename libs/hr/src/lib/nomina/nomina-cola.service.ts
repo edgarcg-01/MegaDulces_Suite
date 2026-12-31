@@ -253,7 +253,7 @@ export class HrNominaColaService {
     if (!codigo) throw new BadRequestException('Falta el código de nómina.');
     if (!userId) throw new BadRequestException('Falta a quién se liga.');
     if (nota.length < HrNominaColaService.NOTA_MINIMA) {
-      throw new BadRequestException('Escribí por qué este código es esta persona: la nota es la firma.');
+      throw new BadRequestException('Escribe por qué este código es esta persona: la nota es la firma.');
     }
     const quien = this.quienFirma();
 
@@ -287,13 +287,13 @@ export class HrNominaColaService {
         const declarado = String(b?.reemplazaA ?? '').trim();
         if (!declarado) {
           throw new ConflictException(
-            'Ese código ya está ligado a otra persona. Para corregirlo, mandá a quién apunta hoy.',
+            'Alguien más ya ligó ese código a otra persona. Ya se ve lo que quedó: si está mal, corrígelo.',
           );
         }
         if (declarado !== apunta) {
           // ⛔ Cambió entre que la pantalla lo mostró y ahora: no se pisa lo que no se vio.
           throw new ConflictException(
-            'Ese código cambió mientras resolvías: volvé a cargar la cola antes de corregirlo.',
+            'Alguien más cambió esa liga mientras la corregías. Ya se ve lo que quedó: revísala antes de corregirla.',
           );
         }
         // Se DESACTIVA, no se borra: el único índice es parcial sobre `is_active`, así que esto

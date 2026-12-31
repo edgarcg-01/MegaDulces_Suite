@@ -155,7 +155,7 @@ const VISTAS: readonly Vista[] = ['pendientes', 'ligadas', 'nombre'];
                   </td>
                   <td role="cell" data-label="Último pago">
                     <span class="ns-fecha">{{ fecha(c.ultimoPago) }}</span>
-                    @if (urgente(c)) { <span class="ns-detalle"><i class="pi pi-clock" aria-hidden="true"></i> Cobró esta semana</span> }
+                    @if (urgente(c)) { <span class="ns-detalle"><i class="pi pi-clock" aria-hidden="true"></i> Cobró la última semana</span> }
                   </td>
                   <td role="cell" data-label="Pagos en 90 días" class="comm-num">{{ c.pagos }}</td>
                   <td role="cell" class="ns-acc dt-actions">
@@ -364,7 +364,9 @@ const VISTAS: readonly Vista[] = ['pendientes', 'ligadas', 'nombre'];
     .ns-porque { display: block; margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
     .ns-p-acc { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; margin-top: var(--sp-4); }
     .ns-guardar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
-    @media (pointer: coarse) { .ns-acc button, .ns-p-acc button, .ns-p-lista li, .ns-guardar button { min-height: 44px; } }
+    @media (pointer: coarse) {
+      .ns-acc button, .ns-p-acc button, .ns-p-lista li, .ns-guardar button, .ns-p-busca button, .ns-p-palabras button { min-height: 44px; }
+    }
   `],
 })
 export class RhNominaSinPersonaComponent {
@@ -458,8 +460,8 @@ export class RhNominaSinPersonaComponent {
     return [
       { label: 'Por ligar', value: c.casos.length, format: 'number',
         sub: 'cobraron en los últimos 90 días' },
-      { label: 'Cobraron esta semana', value: this.urgentes(), format: 'number',
-        sub: `de las que faltan · pago del ${fechaCorta(c.resumen.ultimoPago)}` },
+      { label: 'Cobraron la última semana', value: this.urgentes(), format: 'number',
+        sub: `de las que faltan · semana del pago del ${fechaCorta(c.resumen.ultimoPago)}` },
       { label: 'Ligas sin guardar', value: this.sinGuardar(), format: 'number', sub: 'ligan por su nombre' },
     ];
   });

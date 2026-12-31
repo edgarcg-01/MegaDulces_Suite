@@ -3893,7 +3893,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
   // anclada a `nomina-cola-formato.ts` y a `HrNominaColaService`.
   'rh-nomina-sin-persona': {
     title: 'Nómina sin persona — qué es ligar',
-    intro: 'Quién cobra en NomiPAQ y la Suite no sabe quién es. Mientras no se liga, su asistencia no llega a su nómina.',
+    intro: 'Quién cobra en NomiPAQ y la Suite no sabe quién es. Mientras no se liga, su asistencia no se cruza con su nómina.',
     groups: [
       {
         heading: 'Por qué aparece',
@@ -3901,6 +3901,8 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           { term: 'Nadie se llama así en la Suite', def: 'Ninguna persona de la Suite tiene ese nombre. Puede estar escrito distinto (sin segundo apellido, con otro orden) o no estar dada de alta.' },
           { term: 'Varias personas se llaman así', def: 'Hay más de una persona con ese nombre y la Suite no sabe cuál es. Hay que elegir.' },
           { term: 'En la Suite está de baja', def: 'Sigue cobrando, pero en la Suite figura como baja. Se puede ligar igual; conviene revisar su baja.' },
+          { term: 'Sólo coinciden apellidos y primer nombre', def: 'Hay una persona con los mismos apellidos y el mismo primer nombre, pero no con el nombre completo. Puede ser ella: decides tú.' },
+          { term: 'Otra persona de la nómina se llama igual', def: 'Dos personas distintas de la nómina caen en la misma persona de la Suite. Sólo una puede ser ella: la Suite la muestra, pero no la marca.' },
         ],
       },
       {
@@ -3908,7 +3910,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
         entries: [
           { term: 'Último pago', def: 'La fecha de su pago de nómina más reciente en los últimos 90 días.' },
           { term: 'Pagos en 90 días', def: 'Cuántas fechas de pago tuvo en los últimos 90 días. Quien cobra cada semana tiene 13 o 14.' },
-          { term: 'Cobraron en la última semana', def: 'Quienes cobraron en la semana del último pago de nómina: son los que la nómina de esta semana necesita primero.' },
+          { term: 'Cobraron la última semana', def: 'Quienes cobraron en los 7 días que terminan con el último pago de nómina: son los que la nómina de esta semana necesita primero.' },
         ],
       },
       {

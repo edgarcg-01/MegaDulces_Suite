@@ -106,3 +106,26 @@ describe('[NE.4.1] Nómina sin persona — reglas de la pantalla', () => {
     expect(siguientePendiente([{ codigo: 'A' }], 'A')).toBeNull();
   });
 });
+
+/**
+ * Auditoría de la pantalla del 2026-12-29. Lo que el puente llama `choque` son dos códigos de personas
+ * distintas que caen, por su nombre, en la misma persona de la Suite (`puente-padrones.ts`): no hay liga
+ * hecha. El testigo es esa definición, no lo que hoy devuelve la función.
+ */
+describe('[NE.4.1] Nómina sin persona — el choque y el juicio, en lo que de verdad son', () => {
+  it('el choque no dice que el código ya sea de otra persona: dice que otra de la nómina se llama igual', () => {
+    expect(motivoEnPalabras('choque')).toBe('Otra persona de la nómina se llama igual');
+    expect(motivoEnPalabras('choque')).not.toMatch(/ya es de otra/);
+  });
+
+  it('el juicio dice por qué hay que revisarlo', () => {
+    expect(motivoEnPalabras('juicio')).toBe('Sólo coinciden apellidos y primer nombre');
+  });
+
+  it('⛔ en un choque no se propone a nadie, aunque haya un solo candidato: ligaría dos sueldos a una persona', () => {
+    expect(propuesta(caso({ codigo: 'A', motivo: 'choque', candidatos: [cand('u1')] }))).toBeNull();
+    // Los demás motivos con un solo candidato siguen proponiéndolo.
+    expect(propuesta(caso({ codigo: 'B', motivo: 'solo-baja', candidatos: [cand('u1', 'terminated')] }))).toBe('u1');
+    expect(propuesta(caso({ codigo: 'C', motivo: 'juicio', candidatos: [cand('u2')] }))).toBe('u2');
+  });
+});

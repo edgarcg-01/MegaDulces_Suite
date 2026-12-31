@@ -65,6 +65,14 @@
 - Si el importe no coincide, o el pago cubre además otro documento que Caja no registró, se queda en la lista como «por confirmar», con el folio del egreso para comparar.
 - Si se intenta capturar otra vez desde una pantalla abierta desde antes, el sistema lo rechaza y dice con qué folio ya está. Cancelar el egreso lo devuelve a la lista.
 - Sin migración.
+### Fixed — RH › Nómina sin persona: cada motivo dice lo que es (NE.4.1 · 2026-12-29)
+- El motivo «Su código ya es de otra persona» era falso: son dos personas distintas de la nómina que caen, por su nombre, en la misma persona de la Suite. Ahora dice «Otra persona de la nómina se llama igual», y la ventana ya no deja a esa persona marcada: proponerla en los dos ligaría dos sueldos a una sola.
+- «Hay que revisarlo» ahora dice por qué: «Sólo coinciden apellidos y primer nombre». La ayuda define los dos motivos.
+- «Cobraron la última semana» se dice igual en la tira, en la fila y en la ayuda.
+- Los avisos al ligar hablan de tú, y el de «alguien más la cambió» ya no pide recargar lo que la pantalla ya recargó.
+- En pantalla táctil, «Buscar» y las palabras del nombre miden 44 px.
+- La ayuda decía que sin ligar «su asistencia no llega a su nómina»; ahora dice que no se cruza con ella.
+
 ### Added — RH › Nómina sin persona: guardar las ligas por nombre (NE.5.1 · D31 · 2026-12-29)
 - La tira dice cuántas «Ligas sin guardar» hay: personas que ligan por su nombre y cuya liga no está guardada. Debajo, «Guardar ligas (N)» las guarda todas de una vez, después de confirmar.
 - Vista nueva «Por nombre»: cada persona de la nómina con quien liga en la Suite y si ya está guardada. Se busca, se ordena (la columna «Liga» por estado, lo que falta primero) y lleva el total.

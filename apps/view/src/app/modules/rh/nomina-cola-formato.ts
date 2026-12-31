@@ -18,8 +18,9 @@ export function motivoEnPalabras(m: HrMotivoRechazoPuente): string {
     case 'sin-candidato': return 'Nadie se llama así en la Suite';
     case 'ambiguo': return 'Varias personas se llaman así';
     case 'solo-baja': return 'En la Suite está de baja';
-    case 'juicio': return 'Hay que revisarlo';
-    case 'choque': return 'Su código ya es de otra persona';
+    case 'juicio': return 'Sólo coinciden apellidos y primer nombre';
+    // Dos códigos de personas distintas caen, por su nombre, en la misma persona de la Suite. No hay liga hecha.
+    case 'choque': return 'Otra persona de la nómina se llama igual';
     default: return 'Hay que revisarlo';
   }
 }
@@ -127,8 +128,11 @@ export function personasElegibles(
  * A quién se propone ya marcado (regla 7: se propone hecho, la persona decide). Sólo cuando no hay
  * duda que resolver: un único candidato del puente (p. ej. la persona que está de baja). Con varios,
  * o sólo con resultados de búsqueda, no se marca a nadie.
+ * ⛔ En un `choque` tampoco: su único candidato es la persona en la que cayeron DOS códigos de personas
+ * distintas, y proponerla en los dos ligaría dos sueldos a una sola persona.
  */
-export function propuesta(caso: Pick<HrCasoDeLaColaDto, 'candidatos'>): string | null {
+export function propuesta(caso: Pick<HrCasoDeLaColaDto, 'candidatos'> & { motivo?: HrMotivoRechazoPuente }): string | null {
+  if (caso.motivo === 'choque') return null;
   return caso.candidatos.length === 1 ? caso.candidatos[0].userId : null;
 }
 
