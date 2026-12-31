@@ -127,6 +127,24 @@ export interface FollowUpRecountAgain {
   repeated: boolean;
 }
 
+/** `[ICR.SEG.29]` Los negativos de Kepler que se mandarían a contar. */
+export interface FollowUpNegatives {
+  /** Con salida en Kepler desde este día (`YYYY-MM-DD`). */
+  since: string;
+  total: number;
+  /** Sin ficha de Kepler en la sucursal: no se mandan. */
+  without_unit: number;
+  /** La lista ya había terminado: al mandarlos se vuelve a abrir. */
+  list_closed: boolean;
+}
+
+export interface FollowUpNegativesSent {
+  sent: number;
+  without_unit: number;
+  reopened: boolean;
+  due_at: string;
+}
+
 export interface FollowUpRemoval {
   task_id: string;
   status: 'cancelada';
@@ -244,6 +262,13 @@ export class SeguimientoApi {
   /** `[ICR.SEG.28]` Volver a contar un producto ya contado, con su motivo: lo cuenta otra persona. */
   volverAContar(countId: string, taskId: string, reason: string): Observable<FollowUpRecountAgain> {
     return this.http.post<FollowUpRecountAgain>(`${this.base}/${countId}/tasks/${taskId}/recount-again`, { reason });
+  }
+  /** `[ICR.SEG.29]` Cuántos negativos de Kepler se mandarían a contar. Sin fecha, desde el día del corte del inventario. */
+  negativos(countId: string, since: string | null): Observable<FollowUpNegatives> {
+    return this.http.get<FollowUpNegatives>(`${this.base}/${countId}/negatives`, { params: since ? { since } : {} });
+  }
+  mandarNegativos(countId: string, since: string): Observable<FollowUpNegativesSent> {
+    return this.http.post<FollowUpNegativesSent>(`${this.base}/${countId}/negatives`, { since });
   }
   misTareas(): Observable<MyFollowUpTask[]> {
     return this.http.get<MyFollowUpTask[]>(`${this.tareas}/mine`);

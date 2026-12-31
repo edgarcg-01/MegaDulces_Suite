@@ -278,6 +278,9 @@ export enum Permission {
   // `[PDV.QR]` DH — autorizar en la caja lo que la cajera no puede sola (quitar, cancelar, devolver, recibir un retiro), con el
   // QR del propio teléfono o, de respaldo, un PIN. Es de quien supervisa la sucursal; la cajera no se autoriza a sí misma.
   STORE_POS_AUTORIZAR = 'STORE_POS_AUTORIZAR',
+  // `[PDV.PV]` DM — ver «Punto de venta»: ventas, tickets y turnos de las cajas de la Suite, con lo que debe haber en la
+  // gaveta. Por eso no es de la cajera, que cuenta a ciegas.
+  STORE_POS_PANEL_VER = 'STORE_POS_PANEL_VER',
 
   // Módulo: Comercial — Clientes B2B (Fase B)
   COMMERCIAL_CUSTOMERS_VER = 'COMMERCIAL_CUSTOMERS_VER',

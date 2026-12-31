@@ -201,8 +201,8 @@ import {
                   <tr>
                     <th scope="col">Regla</th>
                     <th scope="col" title="El tope va en pesos, sin IVA; las tasas, en porcentaje">Valor</th>
-                    <th scope="col" pSortableColumn="desde">Rigió desde <p-sortIcon field="desde" /></th>
-                    <th scope="col" pSortableColumn="hasta">Hasta <p-sortIcon field="hasta" /></th>
+                    <th scope="col" pSortableColumn="desde">Rigió desde <p-sort-icon field="desde" /></th>
+                    <th scope="col" pSortableColumn="hasta">Hasta <p-sort-icon field="hasta" /></th>
                     <th scope="col">Lo dictó</th>
                   </tr>
                 </ng-template>

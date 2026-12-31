@@ -37,8 +37,9 @@ import { candado13, reconstruir13 } from '../trece-mas-trece/reconciliador';
 import { lecturasDelModelo } from '../trece-mas-trece/recuento13.service';
 import { unidadBaseDeLaFicha } from './unidad-de-la-ficha';
 import { leerEtapaDelCierre } from '../trece-mas-trece/etapa-del-cierre';
+import { LISTAS_SEGUIMIENTO } from '../seguimiento/seguimiento';
 import { FORMA_SALIDA_Y_ENTRADA, SECCION_PREVENCION, enSalidaYEntrada, type AjusteEnTresDocumentos } from './salida-y-entrada';
-import { leerPrevencionDelAjuste } from './prevencion-del-ajuste';
+import { anteLaRectificacion, cuandoSalioLaRectificacion, leerPrevencionDelAjuste } from './prevencion-del-ajuste';
 import { ACCION_YA_AJUSTADO, CLASES_DEL_COMPLEMENTO, SECCION_COMPLEMENTO, calcularComplemento, type ComplementoCalculado, type RenglonParaComplemento } from './complemento';
 import {
   DOCUMENTO_NOMBRE,
@@ -417,11 +418,20 @@ export class AjusteKeplerService {
    */
   private async enTresDocumentos(trx: Knex.Transaction, f: FolioAjuste, folio: readonly RenglonFolioEntrada[], neto: AjusteCalculado): Promise<AjusteEnTresDocumentos> {
     const etapa = await leerEtapaDelCierre(trx, f.id);
-    const prev = await leerPrevencionDelAjuste(trx, f);
-    const calc = enSalidaYEntrada(folio, neto, prev.productos, { fecha_documento: f.fecha_documento, prevencion_termino: etapa?.etapa === 'finalizado' });
+    // `[ICR.SEG.29]` Si su rectificación ya está en Kepler, volver a abrir la lista no la deshace ni la cambia.
+    const salio = await cuandoSalioLaRectificacion(trx, f.id);
+    const prev = await leerPrevencionDelAjuste(trx, f, salio);
+    const calc = enSalidaYEntrada(folio, neto, prev.productos, { fecha_documento: f.fecha_documento, prevencion_termino: salio !== null || etapa?.etapa === 'finalizado' });
     if (prev.sin_medir) calc.declarado.push(`NO MEDIDO: ${prev.sin_medir}. Sin eso no se calcula la rectificación de Prevención.`);
     if (prev.fichas_sin_leer) calc.declarado.push('NO MEDIDO: no se leyeron las fichas de Kepler de la sucursal, así que no se sabe si a algún producto de Prevención le falta la suya.');
     return calc;
+  }
+
+  /** `[ICR.SEG.29]` Lo contado después de que salió la rectificación, que no coincide con Kepler y sigue sin rectificar. */
+  private async sinRectificarDespues(trx: Knex.Transaction, countId: string, salio: string): Promise<number> {
+    const [{ n }] = await trx('commercial.inventory_count_recounts').where({ count_id: countId, status: 'hecha' }).whereIn('list', [...LISTAS_SEGUIMIENTO])
+      .whereNull('rectified_at').whereRaw('created_at > ?::timestamptz AND round(quantity - book_qty, 3) <> 0', [salio]).count<{ n: string }[]>({ n: '*' });
+    return Number(n);
   }
 
   /**
@@ -567,10 +577,13 @@ export class AjusteKeplerService {
     }
     // `[ICR.8E.33]` El inventario no termina con el ajuste inicial: falta que Prevención acabe y se rectifique lo suyo.
     const etapa = apto ? await leerEtapaDelCierre(trx, f.id) : null;
-    if (etapa?.abierta) falta.push(`Prevención lleva ${etapa.contados} de ${etapa.total} productos revisados.${etapa.etapa === 'vencido' ? ' Su plazo ya venció.' : ''}${tres ? ' Cuando termine, su rectificación se arma aquí y con ella se cierra el inventario.' : ''}`);
+    const salio = apto && tres ? await cuandoSalioLaRectificacion(trx, f.id) : null;
+    const despues = salio ? await this.sinRectificarDespues(trx, f.id, salio) : 0;
+    if (etapa?.abierta) falta.push(`Prevención lleva ${etapa.contados} de ${etapa.total} productos revisados.${etapa.etapa === 'vencido' ? ' Su plazo ya venció.' : ''}${!tres ? '' : salio ? ' La rectificación del inventario ya salió: lo que cuenten ahora se rectifica en Seguimiento, producto por producto.' : ' Cuando termine, su rectificación se arma aquí y con ella se cierra el inventario.'}`);
     // `[ICR.8E.44]` Nadie los revisó: no se cierra el inventario dándolo por bueno.
     else if (tres && calc?.sin_revisar) falta.push(`${productos(calc.sin_revisar, 'sigue como lo dejó el cierre', 'siguen como los dejó el cierre')}: ${etapa ? 'la revisión de Prevención se cerró sin contar todo' : 'Prevención no tiene su lista todavía'}.`);
     else if (!tres && etapa?.etapa === 'finalizado' && etapa.sin_rectificar) falta.push(`${productos(etapa.sin_rectificar, 'que revisó Prevención no está', 'que revisó Prevención no están')} en su documento de rectificación.`);
+    if (despues) falta.push(`${productos(despues, 'que se contó después de la rectificación no coincide', 'que se contaron después de la rectificación no coinciden')} con Kepler: falta rectificarlos en Seguimiento.`);
     if (apto && calc && !calc.lotes.length && !guardados.length && !falta.length) {
       // Un folio total sin una sola diferencia es posible, pero raro: se dice, no se celebra.
       calc.declarado.push('El cálculo no dio ninguna diferencia: no hay nada que mandar a Kepler.');
@@ -853,7 +866,10 @@ export class AjusteKeplerService {
     const f = await this.leerFolio(trx, countId);
     this.negarSiEsPrueba(f);
     // `[ICR.8E.34]` Rectificar uno por uno lo contaría dos veces: su entrada completa se arma en el ajuste del folio.
-    if (f.forma === FORMA_SALIDA_Y_ENTRADA)
+    const ante = f.forma === FORMA_SALIDA_Y_ENTRADA ? await anteLaRectificacion(trx, countId, r.recount_id) : null;
+    if (ante === 'salio_con_ella')
+      throw new ConflictException({ statusCode: 409, error: 'Conflict', code: 'YA_EN_KEPLER', message: 'Este conteo ya salió a Kepler en la rectificación del inventario.' });
+    if (ante === 'no_ha_salido')
       throw new ConflictException({ statusCode: 409, error: 'Conflict', code: 'ENTRA_CON_EL_AJUSTE', message: 'En este inventario no se rectifica producto por producto: cuando Prevención termine, todo lo que contó entra junto en el ajuste del folio.' });
     const documento: AjusteDocumento = r.rectificacion > 0 ? 'N-A-30' : 'N-D-30';
     // Dos rectificaciones a la vez del mismo folio y documento no abren dos lotes ni chocan en el número de renglón.

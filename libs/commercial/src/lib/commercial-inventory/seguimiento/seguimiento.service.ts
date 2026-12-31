@@ -24,7 +24,7 @@
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
+import { TenantContextService, TenantKnexService, todayMx } from '@megadulces/platform-core';
 import { unidadesDelProducto, type UnidadDelTelefono } from '../catalogo-del-telefono';
 import {
   CADUCA_LA_TOMA_EN_MINUTOS,
@@ -45,7 +45,11 @@ import {
 import { candado13 } from '../trece-mas-trece/reconciliador';
 import { InventoryMonitorGateway } from '../inventory-monitor.gateway';
 import { AjusteKeplerService } from '../ajuste-kepler/ajuste-kepler.service';
-import { designarPersonas, ErrorDelSeguimiento, sembrarSeguimiento, terminarSiToca as terminarLaListaSiToca, type Designacion, type Siembra } from './seguimiento.db';
+import { anteLaRectificacion } from '../ajuste-kepler/prevencion-del-ajuste';
+import {
+  agregarNegativos, designarPersonas, ErrorDelSeguimiento, leerNegativosPorContar, sembrarSeguimiento, terminarSiToca as terminarLaListaSiToca,
+  type Designacion, type NegativoPorContar, type Siembra,
+} from './seguimiento.db';
 import { capturaEnBase, leerCaptura } from './captura';
 import { armarRecorrido, indexarMapa, ordenDeAtencion, paradasDeLaTarea, paradasQueFaltan, rutaConElApartado, type UbicacionDelMapa } from './recorrido';
 
@@ -255,6 +259,28 @@ export interface FollowUpRecountAgain {
   replaced_task_id: string;
   /** Doble clic: ya se había pedido, no se repitió nada (ni se cambió el motivo). */
   repeated: boolean;
+}
+
+/** `since`: con salida en Kepler desde ese día (`YYYY-MM-DD`). Sin él, desde el día del corte del inventario. */
+export interface SendNegativesDto { since?: string }
+
+/** Los productos en negativo en Kepler que se mandarían a contar: lo que se confirma antes de mandarlos. */
+export interface FollowUpNegatives {
+  since: string;
+  /** Los que se mandan. */
+  total: number;
+  /** Sin ficha de Kepler en la sucursal: no se pueden contar en ninguna unidad, y no se mandan. */
+  without_unit: number;
+  /** La lista ya había terminado: al mandarlos se vuelve a abrir. */
+  list_closed: boolean;
+}
+
+export interface FollowUpNegativesSent {
+  /** Cero si ya estaban todos en la lista: repetirlo no duplica ni reabre nada. */
+  sent: number;
+  without_unit: number;
+  reopened: boolean;
+  due_at: string;
 }
 
 export interface FollowUpList {
@@ -931,6 +957,8 @@ export class SeguimientoService {
       if (lista?.status !== 'abierta') throw conflicto('LISTA_TERMINADA', 'La lista ya terminó: sus conteos ya no se piden otra vez.');
       if (t.status !== 'hecha' || num(t.quantity) === null) throw conflicto('SIN_RECUENTO', 'La sucursal todavía no termina de contar este producto.');
       if (t.rectified_at) throw conflicto('YA_RECTIFICADA', 'Este conteo ya se rectificó. Deshaz la rectificación y vuelve a pedirlo.');
+      // `[ICR.SEG.29]` Su cantidad ya está en Kepler con la rectificación del inventario: quitarla de aquí la dejaría sin origen.
+      if ((await anteLaRectificacion(trx, id, t.id)) === 'salio_con_ella') throw conflicto('YA_EN_KEPLER', 'Este conteo ya salió a Kepler en la rectificación del inventario: ya no se pide otra vez.');
       const contaron = ((await trx(RECUENTOS).where({ parent_id: t.id, list: LISTA_PARADA }).distinct('recounted_by')) as { recounted_by: string }[]).map((p) => p.recounted_by);
       const excluidos = [...new Set([...(t.excluded_user_ids ?? []), ...contaron, ...(t.recounted_by ? [t.recounted_by] : [])])];
       const otra = await trx('identity.users').where({ warehouse_id: t.warehouse_id, activo: true }).whereNull('deleted_at')
@@ -955,6 +983,64 @@ export class SeguimientoService {
     });
     if (!r.repeated) this.avisar(id, r.task_id, 'libre', null);
     return r;
+  }
+
+  // ── Negativos de Kepler ───────────────────────────────────────────────────────────────────
+
+  /** `[ICR.SEG.29]` Cuántos negativos se mandarían a contar. Sólo lee, y con la misma función que los manda. */
+  async negativosPorContar(countId: string, since?: string): Promise<FollowUpNegatives> {
+    const id = this.folioId(countId);
+    const desde = this.diaDeSalida(since);
+    return this.tk.run(async (trx) => {
+      const n = await this.negativosDelFolio(trx, id, desde);
+      return { since: n.desde, total: n.productos.length, without_unit: n.sin_ficha, list_closed: n.lista.status !== 'abierta' };
+    });
+  }
+
+  /**
+   * `[ICR.SEG.29]` **Mandar a contar los negativos** (Edgar, 2026-12-30: «todo lo que esté en negativos, que se le mande a la
+   * sucursal a recontar… después del inventario»). El cierre dejaba como estaba un negativo que nadie encontró, y ahí se
+   * quedaba. Entran a la lista del folio; si ya había terminado, se vuelve a abrir con su plazo completo.
+   *
+   * ⛔ No escribe en Kepler ni cambia lo que el cierre decidió: sólo pide el conteo.
+   */
+  async mandarNegativos(countId: string, dto: SendNegativesDto): Promise<FollowUpNegativesSent> {
+    const id = this.folioId(countId);
+    const uid = this.userId();
+    const desde = this.diaDeSalida(dto?.since);
+    const r = await this.tk.run(async (trx) => {
+      await candado13(trx, id);
+      const n = await this.negativosDelFolio(trx, id, desde);
+      const nombre = await this.nombres(trx, [uid, n.lista.closed_by]);
+      const cierre = n.lista.status === 'abierta' ? '' : ` La lista había terminado${n.lista.closed_by ? ` (la cerró ${nombre.get(n.lista.closed_by) ?? 'alguien sin nombre'})` : ''} y se volvió a abrir.`;
+      const a = await agregarNegativos(trx, id, n.productos, uid,
+        `${nombre.get(uid) ?? 'Sin nombre'} mandó a contarlo: está en negativo en Kepler y tuvo salida desde el ${n.desde}.${cierre}`);
+      return { ...a, enviados: n.productos.length, sin_ficha: n.sin_ficha };
+    });
+    this.logger.log(`[ICR.SEG.29] ${id}: ${r.enviados} negativo(s) a contar por ${uid}${r.reabierta ? '; se reabrió la lista' : ''}${r.sin_ficha ? `; ${r.sin_ficha} sin ficha` : ''}.`);
+    if (r.una_tarea) this.avisar(id, r.una_tarea, 'libre', null);
+    return { sent: r.enviados, without_unit: r.sin_ficha, reopened: r.reabierta, due_at: r.vence };
+  }
+
+  private diaDeSalida(since: string | undefined): string | null {
+    if (since === undefined || since === null || since === '') return null;
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(since)) ? new Date(`${since}T00:00:00Z`) : null;
+    if (!d || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== since) throw new BadRequestException('La fecha va como AAAA-MM-DD.');
+    if (since > todayMx()) throw new BadRequestException('La fecha no puede ser futura.');
+    return since;
+  }
+
+  private async negativosDelFolio(trx: Knex.Transaction, id: string, desde: string | null) {
+    const lista = (await trx(`${SEG} as s`).join('commercial.inventory_counts as c', 'c.id', 's.count_id').where({ 's.count_id': id })
+      .first('s.status', 's.closed_by', 'c.warehouse_id')) as { status: string; closed_by: string | null; warehouse_id: string } | undefined;
+    if (!lista) throw conflicto('SIN_LISTA', 'Este inventario no tiene lista de seguimiento: primero créala.');
+    const n = await leerNegativosPorContar(trx, id, desde);
+    const sucursal = await this.sucursalDe(trx, lista.warehouse_id);
+    // Sin leer ninguna ficha de la sucursal no se sabe a cuál le falta la suya: entonces no se aparta ninguno.
+    if (!n.productos.length || !(await this.hayFichas(trx, sucursal))) return { ...n, lista, sin_ficha: 0 };
+    const unidades = await this.unidadesDelODS(trx, n.productos.map((p) => p.sku), sucursal);
+    const conFicha: NegativoPorContar[] = n.productos.filter((p) => unidades.get(String(p.sku ?? '').trim())?.base);
+    return { desde: n.desde, productos: conFicha, lista, sin_ficha: n.productos.length - conFicha.length };
   }
 
   /** ¿Se leen fichas de Kepler de esta sucursal? Una vista vacía no prueba que un producto no tenga la suya. */

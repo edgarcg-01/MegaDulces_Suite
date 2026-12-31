@@ -115,9 +115,11 @@ interface FilaSaldada { folio: string; p: PrestamoEnCobroHttp; nombre: string; t
                   <ng-template #body let-f let-abierto="expanded">
                     <tr>
                       <td role="cell" class="pa-abre dt-actions">
-                        <button pButton type="button" size="small" [text]="true" severity="secondary"
-                                [icon]="abierto ? 'pi pi-chevron-down' : 'pi pi-chevron-right'" [attr.aria-expanded]="abierto"
-                                [attr.aria-label]="(abierto ? 'Cerrar' : 'Ver') + ' las semanas de ' + f.nombre" (click)="alternar(f.folio)"></button>
+                        <button pButton type="button" size="small" [text]="true" severity="secondary" [iconOnly]="true"
+                                [attr.aria-expanded]="abierto"
+                                [attr.aria-label]="(abierto ? 'Cerrar' : 'Ver') + ' las semanas de ' + f.nombre" (click)="alternar(f.folio)">
+                          <i [class]="abierto ? 'pi pi-chevron-down' : 'pi pi-chevron-right'" aria-hidden="true"></i>
+                        </button>
                       </td>
                       <td role="cell" class="dt-id">
                         <span class="pa-nombre">{{ f.nombre }}</span>

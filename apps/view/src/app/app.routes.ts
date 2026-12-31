@@ -2972,10 +2972,35 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.STORE_POS_VOID_VER, Permission.STORE_POS_VOID_CAPTURAR)]
       },
       {
+        // `[PDV.PV]` DM: lo que pasa en las cajas de la Suite. Lo que comparten sus secciones lo provee la pantalla, no esta ruta:
+        // importarlo aquí lo metería, con todo lo que usa, en lo primero que carga la app.
+        path: 'punto-de-venta',
+        loadComponent: () => import('./modules/tienda/punto-de-venta/pv-shell.component').then(m => m.PuntoDeVentaComponent),
+        canActivate: [permissionGuard(Permission.STORE_POS_PANEL_VER)],
+        children: [
+          { path: '', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-resumen.component').then(m => m.PvResumenComponent) },
+          { path: 'tickets', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-tickets.component').then(m => m.PvTicketsComponent) },
+          { path: 'turnos', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-turnos.component').then(m => m.PvTurnosComponent) },
+          { path: 'ventas', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-ventas.component').then(m => m.PvVentasComponent) },
+          {
+            // La sección que vivía en «Arqueo de caja › Por cajera», con la llave de su servidor.
+            path: 'cajeras',
+            loadComponent: () => import('./modules/tienda/punto-de-venta/pv-cajeras.component').then(m => m.PvCajerasComponent),
+            canActivate: [permissionGuard(Permission.RECONCILIATION_VER)],
+          },
+        ],
+      },
+      {
         // `[PDV.AUT]` AUT.3 R2: el límite de efectivo de las cajas lo fija quien supervisa (DL2), con su llave.
         path: 'limites-gaveta',
         loadComponent: () => import('./modules/tienda/pages/tienda-limites-gaveta.component').then(m => m.TiendaLimitesGavetaComponent),
         canActivate: [permissionGuard(Permission.STORE_POS_LIMITE_FIJAR)]
+      },
+      {
+        // `[PDV.DIS]` Lo que una caja pide autorizar a quien no está en la tienda.
+        path: 'solicitudes-caja',
+        loadComponent: () => import('./modules/tienda/pages/tienda-solicitudes-caja.component').then(m => m.TiendaSolicitudesCajaComponent),
+        canActivate: [permissionGuard(Permission.STORE_POS_AUTORIZAR)]
       },
       {
         // `[PDV.QR]` El teléfono de quien autoriza en la caja: su QR y su PIN de respaldo.

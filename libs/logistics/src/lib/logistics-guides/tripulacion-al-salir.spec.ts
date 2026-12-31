@@ -1,6 +1,6 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { LogisticsGuidesService } from './logistics-guides.service';
-import { bloqueoDeTripulacion, CHOFER_DE_KEPLER, TRIPULACION_YA_CON_HORARIO, validarTripulacion } from './guia-calculada.logic';
+import { bloqueoDeTripulacion, TRIPULACION_YA_CON_HORARIO, validarTripulacion } from './guia-calculada.logic';
 
 // [CML.HV] La tripulación se guarda AL SALIR, sin horario; el horario (y con él comisión y
 // viático) llega al regresar por `complete()`.
@@ -23,12 +23,10 @@ describe('[CML.HV] reglas de la tripulación al salir', () => {
     expect(validarTripulacion({ helper1_id: null, helper2_id: null }, { chofer_guia: CHOFER })).toEqual([]);
   });
 
-  it('NEGATIVA: sin chofer, chofer repetido, chofer distinto al de Kepler o ayudante 2 sin el 1', () => {
+  it('NEGATIVA: sin chofer, chofer repetido o ayudante 2 sin el 1', () => {
     expect(validarTripulacion({ helper1_id: AYUDANTE, helper2_id: null }, { chofer_guia: null })).toEqual(['Elige al chofer.']);
     expect(validarTripulacion({ helper1_id: CHOFER, helper2_id: null }, { chofer_guia: CHOFER }))
       .toEqual(['El chofer no puede ir también como ayudante.']);
-    expect(validarTripulacion({ driver_id: AYUDANTE2, helper1_id: null, helper2_id: null }, { chofer_guia: CHOFER }))
-      .toEqual([CHOFER_DE_KEPLER]);
     expect(validarTripulacion({ helper1_id: null, helper2_id: AYUDANTE }, { chofer_guia: CHOFER }))
       .toEqual(['Captura primero al ayudante 1.']);
   });
@@ -97,16 +95,14 @@ describe('[CML.HV] LogisticsGuidesService.guardarTripulacion', () => {
     expect(updates).toHaveLength(0);
   });
 
-  it('NEGATIVA: chofer distinto al de Kepler, embarque cerrado, guía cancelada o inexistente', async () => {
-    const a = servicio();
-    await expect(a.svc.guardarTripulacion(GID, { driver_id: AYUDANTE2, helper1_id: null, helper2_id: null })).rejects.toThrow(BadRequestException);
+  it('NEGATIVA: embarque cerrado, guía cancelada o inexistente', async () => {
     const b = servicio({ embarque: { status: 'cerrado' } });
     await expect(b.svc.guardarTripulacion(GID, { helper1_id: AYUDANTE, helper2_id: null })).rejects.toThrow(ConflictException);
     const c = servicio({ guia: { status: 'cancelada' } });
     await expect(c.svc.guardarTripulacion(GID, { helper1_id: AYUDANTE, helper2_id: null })).rejects.toThrow(/cancelada/);
     const d = servicio({ guia: null });
     await expect(d.svc.guardarTripulacion(GID, { helper1_id: AYUDANTE, helper2_id: null })).rejects.toThrow(NotFoundException);
-    for (const x of [a, b, c, d]) expect(x.updates).toHaveLength(0);
+    for (const x of [b, c, d]) expect(x.updates).toHaveLength(0);
   });
 
   it('NEGATIVA: una persona inactiva no se guarda', async () => {

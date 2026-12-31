@@ -78,6 +78,11 @@
 - Si Prevención recuenta un producto en unos lugares y no pasa por otro donde el inventario lo había contado (la bodega o un anaquel), la corrección ahora suma ese lugar con lo que se contó ahí. Antes esa mercancía desaparecía de Kepler.
 - Si lo recontado ya alcanza por sí solo todo lo que se había contado, no se suma nada: la mercancía sólo cambió de lugar.
 - La pantalla dice qué productos se sumaron así y cuáles no. Si lo contado por lugar no cuadra con el cierre, el ajuste se detiene.
+### Added — Prevención puede mandar a contar los productos en negativo (ICR.SEG.29 · 2026-12-30)
+- Almacén › Seguimiento: «Mandar negativos a contar» agrega a la lista los productos del inventario que están en negativo en Kepler y tuvieron salida desde el día del corte, o desde la fecha que elijas. Antes de mandarlos dice cuántos son.
+- Si la lista ya había terminado, se vuelve a abrir con su plazo completo. Los productos sin ficha de Kepler en la sucursal no se mandan, y se dice cuántos son.
+- **Changed:** si la rectificación del inventario ya salió a Kepler, lo que se cuente después no la cambia: se rectifica en Seguimiento, producto por producto. Un conteo que ya salió en esa rectificación no se puede volver a pedir.
+- Internal: sin migración. No escribe en Kepler.
 ### Added — Prevención puede pedir que un producto se vuelva a contar (ICR.SEG.28 · 2026-12-29)
 - Almacén › Seguimiento: en la ficha de un producto ya contado está «Volver a contar». Pide el motivo; el conteo anterior deja de valer, se conserva con su nombre y su hora, y el producto le sale a otra persona de la sucursal.
 - Sólo con la lista abierta y antes de rectificar.
@@ -212,6 +217,19 @@
 - La etiqueta de caja dice «UXC 15 PAQ» en lugar de «15 PAQ».
 - El total de cajas se puede escribir siempre («Escribir el total»), también con 10 o menos; incluye las ya escaneadas. «Lo recibido» dice cuáles se guardaron así.
 - Internal: `POST commercial/receiving/oc/received/:id/expiry`, con la regla de anular (lo de otra persona, sólo quien supervisa; con la recepción cerrada, ya no), y `GET commercial/receiving/oc/:folio/product`. Sin migración.
+### Added — Tienda: Punto de venta, lo que pasa en las cajas de la Suite (PDV.PV · 2026-12-26)
+- Una sola pantalla con lo vendido, los turnos abiertos, el efectivo que debe haber en cada gaveta, los cortes que no cuadraron y los movimientos para revisar. Cada cifra llega hasta su ticket o su turno.
+- Los tickets se buscan por folio, producto o cajera. Al abrir uno se ven sus productos, el pago, el cambio y, si se canceló o se devolvió, por qué y quién lo autorizó.
+- La ven encargadas (su sucursal), jefes de zona, Prevención y Dirección. Quien tiene su propio turno abierto no ve cuánto debe contar.
+- La sección «Caja de la Suite» de Arqueo de caja › Por cajera se muda aquí, a «Por cajera».
+- Internal: `commercial/pos/panel`, llave `STORE_POS_PANEL_VER`, migración `20261226131407`. Sólo lee el libro de la caja; no usa Kepler.
+
+### Added — Caja: autorizar a distancia (PDV.DIS · 2026-12-26)
+- Si nadie que autorice está en la tienda, la caja manda la solicitud con F9. Al jefe de zona le llega un aviso y, si en un minuto no contesta, también a Dirección. Vence a los cinco minutos. El retiro se sigue autorizando en la tienda.
+- «Solicitudes de caja» enseña en el teléfono la sucursal, qué se pide, cuánto, quién y por qué, con Autorizar y Rechazar.
+- Se prende y se apaga por sucursal en Límites de gaveta, y nace apagado en todas.
+- Arqueos por cajera compara cada autorización a distancia con lo que la caja anotó, y dice cuál no coincide.
+- Internal: llave de ruta `STORE_POS_AUTORIZAR`, `commercial/pos/remote-approvals`, migración `20261226104828`, que va antes que el código. No escribe en Kepler.
 
 ### Fixed — Compras › Vale de entrada: se avisa cuando la orden se hizo después de la factura (PQ.112.5 N2.4 · 2026-12-23)
 - Al contestar de qué producto o de cuál orden es, cada opción dice cuántos días después de la factura se hizo la orden. El resumen lo pone hasta arriba, con sus productos, para revisar que no sea un pedido nuevo que todavía no llega.

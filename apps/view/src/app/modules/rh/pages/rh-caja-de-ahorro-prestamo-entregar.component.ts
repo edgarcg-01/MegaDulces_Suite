@@ -10,6 +10,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { RadioButtonModule } from 'primeng/radiobutton';
 import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
+import { TagModule } from 'primeng/tag';
 import type { BandejaDeEntregaHttp, PrestamoHttp, ResultadoDeEntregaHttp } from '@megadulces/contracts';
 import { tap } from 'rxjs';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -77,7 +78,7 @@ const LLAVE_CUENTA = 'cah.entrega.cuenta';
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    FormsModule, RouterLink, ButtonModule, DialogModule, InputTextModule, RadioButtonModule, SelectModule, TableModule,
+    FormsModule, RouterLink, ButtonModule, DialogModule, InputTextModule, RadioButtonModule, SelectModule, TableModule, TagModule,
     LoadStateComponent, FreshnessPillComponent, MetricStripComponent, RhCajaDeAhorroCajaEfectivoComponent,
   ],
   template: `
@@ -111,16 +112,19 @@ const LLAVE_CUENTA = 'cah.entrega.cuenta';
         <app-load-state [loading]="res.isLoading() && !bandeja()" [error]="error()" [isEmpty]="false" (retry)="res.reload()">
           @if (bandeja(); as b) {
             <section class="dt-scope pe-bloque" aria-labelledby="pe-h-por">
-              <h2 id="pe-h-por" class="pe-h2">Por entregar <span class="pe-n">{{ porEntregar().length }}</span></h2>
-              @if (!porEntregar().length) {
+              <h2 id="pe-h-por" class="pe-h2">Por entregar <span class="pe-n">{{ porEntregar().length }}</span>
+                @if (vencidos().length) { <span class="pe-de">· {{ vencidos().length }} vencido(s), al final</span> }</h2>
+              @if (!porEntregarYVencidos().length) {
                 <p class="pe-vacio">Nada por entregar. Lo que Finanzas autoriza aparece aquí.</p>
               } @else {
-                <p-table [value]="porEntregar()" dataKey="p.folio" size="small"
+                <!-- [CAH.1.8][Q.0] Los vencidos van en esta misma tabla, al final: son préstamos que ya no se entregan y sólo
+                     esperan que se marquen. Una pantalla, una pregunta: «¿qué falta entregar?». -->
+                <p-table [value]="porEntregarYVencidos()" dataKey="id" size="small"
                          class="surf-table surf-table--plain dt-stack" [tableStyle]="{ 'min-width': '48rem' }">
                   <ng-template #header>
                     <tr>
                       <th scope="col" pSortableColumn="nombre">Para quién <p-sort-icon field="nombre" /></th>
-                      <th scope="col" class="comm-num" pSortableColumn="importe">Se le transfiere <p-sort-icon field="importe" /></th>
+                      <th scope="col" class="comm-num" pSortableColumn="importe">Importe sin IVA <p-sort-icon field="importe" /></th>
                       <th scope="col">Autorizó</th>
                       <th scope="col" pSortableColumn="vence">Hasta cuándo vale <p-sort-icon field="vence" /></th>
                       <th scope="col" class="pe-acc"><span class="sr-only">Acciones</span></th>
@@ -132,11 +136,17 @@ const LLAVE_CUENTA = 'cah.entrega.cuenta';
                         <span class="pe-nombre">{{ f.p.nombre }}</span>
                         <span class="pe-de">{{ f.p.employeeCode }} · {{ f.p.folio }}</span>
                       </td>
-                      <td role="cell" data-label="Se le transfiere" class="comm-num">{{ pesos(f.p.importeMinor) }}</td>
+                      <td role="cell" data-label="Importe sin IVA" class="comm-num">{{ pesos(f.p.importeMinor) }}</td>
                       <td role="cell" data-label="Autorizó">{{ f.p.autorizadoPor ?? 'Usuario que ya no existe' }}</td>
-                      <td role="cell" data-label="Hasta cuándo vale">{{ venceEnPalabras(f.p.autorizacionVence) }}</td>
+                      <td role="cell" data-label="Hasta cuándo vale">
+                        @if (f.vencida) { <p-tag severity="warn" value="Venció" /> }
+                        {{ venceEnPalabras(f.p.autorizacionVence) }}
+                      </td>
                       <td role="cell" class="pe-acc dt-actions">
-                        @if (f.efectivo) {
+                        @if (f.vencida) {
+                          <button pButton type="button" size="small" severity="secondary" [id]="'pe-ven-' + f.p.folio"
+                                  [disabled]="guardando()" (click)="abrirVencer(f.p)">Marcar vencido</button>
+                        } @else if (f.efectivo) {
                           <button pButton type="button" size="small" [id]="'pe-ent-' + f.p.folio"
                                   [disabled]="!!f.razon || guardando()" (click)="cajaEfectivo()?.abrirEfectivo(f.p)"
                                   [attr.aria-describedby]="f.razon ? 'pe-razon-' + f.p.folio : null">En efectivo</button>
@@ -155,10 +165,17 @@ const LLAVE_CUENTA = 'cah.entrega.cuenta';
                   </ng-template>
                   <ng-template #footer>
                     <tr class="pe-total dt-total">
-                      <td role="cell"><span class="pe-nombre">Total</span></td>
-                      <td role="cell" data-label="Se le transfiere" class="comm-num">{{ pesos(totalPor().minor) }}</td>
+                      <td role="cell"><span class="pe-nombre">Por entregar</span></td>
+                      <td role="cell" data-label="Por entregar, sin IVA" class="comm-num">{{ pesos(totalPor().minor) }}</td>
                       <td role="cell" colspan="3"></td>
                     </tr>
+                    @if (vencidos().length) {
+                      <tr class="pe-total dt-total">
+                        <td role="cell"><span class="pe-nombre">Vencidos, no se entregan</span></td>
+                        <td role="cell" data-label="Vencidos, sin IVA" class="comm-num">{{ pesos(totalVen().minor) }}</td>
+                        <td role="cell" colspan="3"></td>
+                      </tr>
+                    }
                   </ng-template>
                 </p-table>
               }
@@ -216,80 +233,57 @@ const LLAVE_CUENTA = 'cah.entrega.cuenta';
               }
             </section>
 
-            @if (vencidos().length) {
-              <section class="dt-scope pe-bloque" aria-labelledby="pe-h-ven">
-                <h2 id="pe-h-ven" class="pe-h2">Vencidos sin entregar <span class="pe-n">{{ vencidos().length }}</span></h2>
-                <p-table [value]="vencidos()" dataKey="p.folio" size="small"
-                         class="surf-table surf-table--plain dt-stack" [tableStyle]="{ 'min-width': '40rem' }">
-                  <ng-template #header>
-                    <tr>
-                      <th scope="col" pSortableColumn="nombre">Para quién <p-sort-icon field="nombre" /></th>
-                      <th scope="col" class="comm-num" pSortableColumn="importe">Importe sin IVA <p-sort-icon field="importe" /></th>
-                      <th scope="col" pSortableColumn="vence">Venció <p-sort-icon field="vence" /></th>
-                      <th scope="col" class="pe-acc"><span class="sr-only">Acciones</span></th>
-                    </tr>
-                  </ng-template>
-                  <ng-template #body let-f>
-                    <tr>
-                      <td role="cell" class="dt-id">
-                        <span class="pe-nombre">{{ f.p.nombre }}</span>
-                        <span class="pe-de">{{ f.p.employeeCode }} · {{ f.p.folio }}</span>
-                      </td>
-                      <td role="cell" data-label="Importe sin IVA" class="comm-num">{{ pesos(f.p.importeMinor) }}</td>
-                      <td role="cell" data-label="Venció">{{ venceEnPalabras(f.p.autorizacionVence) }}</td>
-                      <td role="cell" class="pe-acc dt-actions">
-                        <button pButton type="button" size="small" severity="secondary" [id]="'pe-ven-' + f.p.folio"
-                                [disabled]="guardando()" (click)="abrirVencer(f.p)">Marcar vencido</button>
-                      </td>
-                    </tr>
-                  </ng-template>
-                  <ng-template #footer>
-                    <tr class="pe-total dt-total">
-                      <td role="cell"><span class="pe-nombre">Total</span></td>
-                      <td role="cell" data-label="Importe sin IVA" class="comm-num">{{ pesos(totalVen().minor) }}</td>
-                      <td role="cell" colspan="2"></td>
-                    </tr>
-                  </ng-template>
-                </p-table>
-              </section>
-            }
-
             <section class="dt-scope pe-bloque" aria-labelledby="pe-h-con">
-              <h2 id="pe-h-con" class="pe-h2">Confirmadas en los últimos {{ b.diasDeRecientes }} días <span class="pe-n">{{ confirmados().length }}</span></h2>
-              @if (!confirmados().length) {
-                <p class="pe-vacio">Ninguna todavía.</p>
+              <h2 id="pe-h-con" class="pe-h2">Entregados en los últimos {{ b.diasDeRecientes }} días <span class="pe-n">{{ entregados().length }}</span></h2>
+              @if (!entregados().length) {
+                <p class="pe-vacio">Ninguno todavía.</p>
               } @else {
-                <p-table [value]="confirmados()" dataKey="id" size="small"
+                <!-- [Q.0] Las transferencias ya confirmadas y las entregas en efectivo contestan lo mismo —«¿qué ya se
+                     entregó?»—, así que van en una sola tabla; cada fila dice cómo se entregó y qué la atestigua. -->
+                <p-table [value]="entregados()" dataKey="id" size="small"
                          class="surf-table surf-table--plain dt-stack" [tableStyle]="{ 'min-width': '52rem' }">
                   <ng-template #header>
                     <tr>
                       <th scope="col" pSortableColumn="nombre">Para quién <p-sort-icon field="nombre" /></th>
                       <th scope="col" class="comm-num" pSortableColumn="importe">Importe sin IVA <p-sort-icon field="importe" /></th>
-                      <th scope="col" pSortableColumn="entregadoEl">Transferencia <p-sort-icon field="entregadoEl" /></th>
-                      <th scope="col">Movimiento del banco</th>
+                      <th scope="col" pSortableColumn="entregadoEl">Cómo se entregó <p-sort-icon field="entregadoEl" /></th>
+                      <th scope="col">Lo atestigua</th>
                     </tr>
                   </ng-template>
                   <ng-template #body let-f>
                     <tr>
-                      <td role="cell" class="dt-id">
-                        <span class="pe-nombre">{{ f.e.nombre }}</span>
-                        <span class="pe-de">{{ f.e.employeeCode }} · {{ f.que }} {{ f.e.folio }}</span>
-                      </td>
-                      <td role="cell" data-label="Importe sin IVA" class="comm-num">{{ pesos(f.e.importeMinor) }}</td>
-                      <td role="cell" data-label="Transferencia">
-                        {{ f.e.cuentaNombre ?? 'Cuenta que ya no existe' }} · {{ f.e.referencia }}
-                        <span class="pe-de">{{ diaMesHoraMx(f.e.entregadoEl) }} · {{ f.e.entregadoPor ?? 'Usuario que ya no existe' }}</span>
-                      </td>
-                      <td role="cell" data-label="Movimiento del banco">
-                        {{ f.e.movimiento ? fechaLarga(f.e.movimiento.fecha) + ' · ' + f.e.movimiento.concepto : 'Confirmada' }}
-                        <span class="pe-de">confirmó {{ f.e.ligadoPor ?? 'un usuario que ya no existe' }}</span>
-                      </td>
+                      @if (f.t; as t) {
+                        <td role="cell" class="dt-id">
+                          <span class="pe-nombre">{{ t.e.nombre }}</span>
+                          <span class="pe-de">{{ t.e.employeeCode }} · {{ t.que }} {{ t.e.folio }}</span>
+                        </td>
+                        <td role="cell" data-label="Importe sin IVA" class="comm-num">{{ pesos(t.e.importeMinor) }}</td>
+                        <td role="cell" data-label="Cómo se entregó">
+                          Transferencia · {{ t.e.cuentaNombre ?? 'Cuenta que ya no existe' }} · {{ t.e.referencia }}
+                          <span class="pe-de">{{ diaMesHoraMx(t.e.entregadoEl) }} · {{ t.e.entregadoPor ?? 'Usuario que ya no existe' }}</span>
+                        </td>
+                        <td role="cell" data-label="Lo atestigua">
+                          {{ t.e.movimiento ? fechaLarga(t.e.movimiento.fecha) + ' · ' + t.e.movimiento.concepto : 'Confirmada' }}
+                          <span class="pe-de">confirmó {{ t.e.ligadoPor ?? 'un usuario que ya no existe' }}</span>
+                        </td>
+                      } @else if (f.c; as c) {
+                        <td role="cell" class="dt-id">
+                          <span class="pe-nombre">{{ c.e.nombre }}</span>
+                          <span class="pe-de">{{ c.e.employeeCode }} · {{ c.e.folio }}</span>
+                        </td>
+                        <td role="cell" data-label="Importe sin IVA" class="comm-num">{{ pesos(c.e.importeMinor) }}</td>
+                        <td role="cell" data-label="Cómo se entregó">
+                          En efectivo · {{ c.e.entregadoPor ?? 'Usuario que ya no existe' }}
+                          <span class="pe-de">{{ diaMesHoraMx(c.e.entregadoEl) }} · testigo {{ c.e.testigo ?? 'que ya no existe' }}</span>
+                        </td>
+                        <td role="cell" data-label="Lo atestigua">Motivo: {{ c.e.motivo }}</td>
+                      }
                     </tr>
                   </ng-template>
                   <ng-template #footer>
                     <tr class="pe-total dt-total">
                       <td role="cell"><span class="pe-nombre">Total</span></td>
-                      <td role="cell" data-label="Importe sin IVA" class="comm-num">{{ pesos(totalCon().minor) }}</td>
+                      <td role="cell" data-label="Importe sin IVA" class="comm-num">{{ pesos(totalEntregados()) }}</td>
                       <td role="cell" colspan="2"></td>
                     </tr>
                   </ng-template>
@@ -297,46 +291,6 @@ const LLAVE_CUENTA = 'cah.entrega.cuenta';
               }
               <p class="pe-nota">Se transfiere a la cuenta de nómina de la persona, desde una cuenta de la empresa; en efectivo sólo con
                 motivo, desde la caja de la caja de ahorro. Los importes no llevan impuestos.</p>
-            </section>
-
-            <section class="dt-scope pe-bloque" aria-labelledby="pe-h-efe">
-              <h2 id="pe-h-efe" class="pe-h2">Entregados en efectivo en los últimos {{ b.diasDeRecientes }} días <span class="pe-n">{{ enEfectivo().length }}</span></h2>
-              @if (!enEfectivo().length) {
-                <p class="pe-vacio">Ninguno.</p>
-              } @else {
-                <p-table [value]="enEfectivo()" dataKey="e.folio" size="small"
-                         class="surf-table surf-table--plain dt-stack" [tableStyle]="{ 'min-width': '52rem' }">
-                  <ng-template #header>
-                    <tr>
-                      <th scope="col" pSortableColumn="nombre">Para quién <p-sort-icon field="nombre" /></th>
-                      <th scope="col" class="comm-num" pSortableColumn="importe">Importe sin IVA <p-sort-icon field="importe" /></th>
-                      <th scope="col" pSortableColumn="entregadoEl">Entregó <p-sort-icon field="entregadoEl" /></th>
-                      <th scope="col">Por qué en efectivo</th>
-                    </tr>
-                  </ng-template>
-                  <ng-template #body let-f>
-                    <tr>
-                      <td role="cell" class="dt-id">
-                        <span class="pe-nombre">{{ f.e.nombre }}</span>
-                        <span class="pe-de">{{ f.e.employeeCode }} · {{ f.e.folio }}</span>
-                      </td>
-                      <td role="cell" data-label="Importe sin IVA" class="comm-num">{{ pesos(f.e.importeMinor) }}</td>
-                      <td role="cell" data-label="Entregó">
-                        {{ f.e.entregadoPor ?? 'Usuario que ya no existe' }}
-                        <span class="pe-de">{{ diaMesHoraMx(f.e.entregadoEl) }} · testigo {{ f.e.testigo ?? 'que ya no existe' }}</span>
-                      </td>
-                      <td role="cell" data-label="Por qué en efectivo">{{ f.e.motivo }}</td>
-                    </tr>
-                  </ng-template>
-                  <ng-template #footer>
-                    <tr class="pe-total dt-total">
-                      <td role="cell"><span class="pe-nombre">Total</span></td>
-                      <td role="cell" data-label="Importe sin IVA" class="comm-num">{{ pesos(totalEfe()) }}</td>
-                      <td role="cell" colspan="2"></td>
-                    </tr>
-                  </ng-template>
-                </p-table>
-              }
             </section>
           }
         </app-load-state>
@@ -506,11 +460,23 @@ export class RhCajaDeAhorroPrestamoEntregarComponent {
   readonly confirmados = computed<FilaDeTransferencia[]>(() => filasConfirmadas(this.bandeja()));
   readonly vencidos = computed<FilaVencida[]>(() =>
     (this.bandeja()?.vencidos ?? []).map((p) => ({ p, nombre: p.nombre, importe: Number(p.importeMinor), vence: p.autorizacionVence ?? '' })));
-  readonly cuentas = computed(() => this.bandeja()?.cuentas ?? []);
+  readonly cuentas = computed(() => [...(this.bandeja()?.cuentas ?? [])]);
   readonly totalPor = computed(() => sumaDeImportes(this.porEntregar().map((f) => f.p)));
   readonly totalSin = computed(() => sumaDeImportes(this.sinConfirmar().map((f) => f.e)));
   readonly totalVen = computed(() => sumaDeImportes(this.vencidos().map((f) => f.p)));
   readonly totalCon = computed(() => sumaDeImportes(this.confirmados().map((f) => f.e)));
+  /** [Q.0] Lo que falta entregar y, al final, lo vencido: una sola tabla. */
+  readonly porEntregarYVencidos = computed(() => [
+    ...this.porEntregar().map((f) => ({ ...f, id: f.p.folio, vencida: false })),
+    ...this.vencidos().map((f) => ({ ...f, id: f.p.folio, vencida: true, razon: null, efectivo: false })),
+  ]);
+  /** [Q.0] Lo ya entregado, por transferencia confirmada o en efectivo, lo más nuevo primero. */
+  readonly entregados = computed(() => [
+    ...this.confirmados().map((t) => ({ id: 't-' + t.id, nombre: t.nombre, importe: t.importe, entregadoEl: t.entregadoEl, t, c: null })),
+    ...this.enEfectivo().map((c) => ({ id: 'c-' + c.e.folio, nombre: c.nombre, importe: c.importe, entregadoEl: c.entregadoEl, t: null, c })),
+  ].sort((a, b) => (a.entregadoEl < b.entregadoEl ? 1 : a.entregadoEl > b.entregadoEl ? -1 : 0)));
+  readonly totalEntregados = computed(() =>
+    String(BigInt(this.totalCon().minor) + this.enEfectivo().reduce((s, f) => s + BigInt(f.e.importeMinor), 0n)));
 
   // ── Los diálogos ──
   readonly dlg = signal<'entregar' | 'ligar' | 'vencer' | null>(null);

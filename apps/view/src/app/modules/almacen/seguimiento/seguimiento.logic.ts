@@ -381,6 +381,9 @@ export function lineaDeHistoria(linea: string): string {
   // `[ICR.SEG.28]` La de «Volver a contar», con el mismo día corto. Sólo esa frase: una nota ajena no se toca.
   const v = r ? null : l.match(/^(\d{4}-\d{2}-\d{2}) (.+ pidió volver a contarlo: .+)$/);
   if (v) return `${diaCorto(v[1] + 'T12:00:00')}: ${v[2]}`;
+  // `[ICR.SEG.29]` La de los negativos trae dos días: el que se mandó y desde cuándo tuvo salida.
+  const g = r ? null : l.match(/^(\d{4}-\d{2}-\d{2}) (.+ mandó a contarlo: .+ desde el )(\d{4}-\d{2}-\d{2})(\..*)$/);
+  if (g) return `${diaCorto(g[1] + 'T12:00:00')}: ${g[2]}${diaCorto(g[3] + 'T12:00:00')}${g[4]}`;
   if (!r) return l;
   const tecleado = r[2]
     .split(' + ')

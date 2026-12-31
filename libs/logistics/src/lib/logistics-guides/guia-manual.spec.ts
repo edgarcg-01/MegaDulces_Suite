@@ -202,11 +202,11 @@ describe('LogisticsGuidesService.complete', () => {
     });
   });
 
-  it('el chofer de Kepler no se cambia aquí', async () => {
+  it('el chofer que ya trae la guía se cambia aquí mientras falte el horario [EMB.SIN-TRIPULACION]', async () => {
     const { svc, updates } = completar();
-    await expect(svc.complete(GID, { ...BODY, driver_id: 'cccccccc-0000-4000-8000-000000000099' }))
-      .rejects.toThrow('El chofer viene de Kepler y no se cambia aquí: corrígelo en Kepler.');
-    expect(updates).toHaveLength(0);
+    await svc.complete(GID, { ...BODY, driver_id: 'cccccccc-0000-4000-8000-000000000099' });
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatchObject({ driver_id: 'cccccccc-0000-4000-8000-000000000099', driver_commission: 98.04 });
   });
 
   it('si Kepler no trajo chofer, se elige aquí; sin él no se completa', async () => {

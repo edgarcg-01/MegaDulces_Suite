@@ -66,10 +66,10 @@ const DESGLOSE: DesgloseDeOperacion = {
     ],
   }],
 };
-/** El reporte después de que la hoja nació: Kepler resolvió al chofer contra el padrón. */
+/** El reporte después de que la hoja nació: nace SIN chofer, lo elige Logística [EMB.SIN-TRIPULACION]. */
 const CON_HOJA: ReporteDePagos = {
   ...REPORTE,
-  operaciones: [o({ ...SIN_HOJA, shipment_id: 's-b', shipment_folio: 'EMB-B', guide_id: 'g-b', driver_id: 'd2', faltan: ['horario', 'cargadores'] }), SIN_HORARIO, COMPLETA],
+  operaciones: [o({ ...SIN_HOJA, shipment_id: 's-b', shipment_folio: 'EMB-B', guide_id: 'g-b', driver_id: null, faltan: ['chofer', 'horario', 'cargadores'] }), SIN_HORARIO, COMPLETA],
 };
 
 function montar(
@@ -136,11 +136,13 @@ describe('LogisticaPagosViajesComponent', () => {
     expect(c.filtrados().map((x) => x.guia)).toEqual(['0000001']);
   });
 
-  it('sin hoja: guardar al chofer CREA la hoja, relee y completa la guía sin mandar chofer (vino de Kepler)', async () => {
+  it('sin hoja: guardar al chofer CREA la hoja (sin chofer), relee y completa la guía con el chofer elegido [EMB.SIN-TRIPULACION]', async () => {
     const { c, http } = montar();
     reporte(http).flush(REPORTE);
     c.abrir(c.operaciones()[0]);
     desglose(http).flush(DESGLOSE);
+    // Kepler trae a PERSONA DOS (d2), pero el chofer se elige: aquí, PERSONA UNO.
+    c.elegirChofer('d1');
     c.ayudante1.set('a1');
     c.salida.set(new Date(2026, 9, 10, 5, 7));
     c.llegada.set(new Date(2026, 9, 10, 16, 45));
@@ -153,7 +155,7 @@ describe('LogisticaPagosViajesComponent', () => {
     reporte(http).flush(CON_HOJA);
     await tick();
     const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/guides/g-b/complete'));
-    expect(post.request.body).toEqual({ helper1_id: 'a1', helper2_id: null, departure_time: '05:07', arrival_time: '16:45', overnight: false });
+    expect(post.request.body).toEqual({ helper1_id: 'a1', helper2_id: null, departure_time: '05:07', arrival_time: '16:45', overnight: false, driver_id: 'd1' });
     post.flush({ id: 'g-b', number: 'G', driver_commission: 180, helper1_commission: 120, helper2_commission: 0, per_diem_total: 200 });
     await tick();
     reporte(http).flush(CON_HOJA);
@@ -748,7 +750,7 @@ describe('LogisticaPagosViajesComponent', () => {
     expect(c.errorPeek()).toBeNull();
   });
 
-  it('[CML.K] la hoja nació SIN chofer pero Kepler sí lo identificó: al cerrar se manda el de Kepler (antes se atoraba)', async () => {
+  it('[CML.K] la hoja nació SIN chofer y Kepler sí lo identificó: el de Kepler no se toma solo; se manda el que se elige [EMB.SIN-TRIPULACION]', async () => {
     const { c, http } = montar();
     // Kepler trae al chofer en el viaje (d2, en el padrón) pero la hoja nació sin él.
     const sinChofer = o({ ...SIN_HOJA, shipment_id: 's-x', shipment_folio: 'EMB-X', guide_id: 'g-x', driver_id: null });
@@ -757,11 +759,13 @@ describe('LogisticaPagosViajesComponent', () => {
     desglose(http).flush(DESGLOSE);
     c.salida.set(new Date(2026, 9, 10, 6, 0));
     c.llegada.set(new Date(2026, 9, 10, 15, 0));
+    expect(c.erroresTripulacion(c.op()!)).toEqual(['Elige al chofer.']);
+    c.elegirChofer('d1');
     expect(c.erroresTripulacion(c.op()!)).toEqual([]);
     const listo = c.guardarTripulacion(c.op()!);
     await tick();
     const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/guides/g-x/complete'));
-    expect(post.request.body.driver_id).toBe('d2');
+    expect(post.request.body.driver_id).toBe('d1');
     post.flush({ id: 'g-x', number: 'G', driver_commission: 150, helper1_commission: 0, helper2_commission: 0, per_diem_total: 80 });
     await tick();
     reporte(http).flush(REPORTE);

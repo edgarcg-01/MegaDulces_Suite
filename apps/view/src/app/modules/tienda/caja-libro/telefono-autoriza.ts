@@ -8,7 +8,8 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom, timeout } from 'rxjs';
-import { claveDeLlave, codigoFirmado, mensajeDeCodigo, type MiAutorizacion } from '@megadulces/contracts/pos/autorizacion-caja';
+import { mensajeDeRespuesta, type ContestarADistancia, type DecisionADistancia } from '@megadulces/contracts/pos/autorizacion-a-distancia';
+import { aBase32, claveDeLlave, codigoFirmado, mensajeDeCodigo, type MiAutorizacion } from '@megadulces/contracts/pos/autorizacion-caja';
 import { environment } from '../../../../environments/environment';
 
 export interface LlaveLocal {
@@ -35,6 +36,12 @@ export async function crearLlave(): Promise<{ privada: CryptoKey; publica: strin
 export async function firmarCodigo(l: Pick<LlaveLocal, 'key_code' | 'privada' | 'desfase_ms'>, ahoraMs: number): Promise<string> {
   const mensaje = mensajeDeCodigo(l.key_code, ahoraMs + l.desfase_ms, crypto.getRandomValues(new Uint8Array(4)));
   return codigoFirmado(mensaje, new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, l.privada, new TextEncoder().encode(mensaje))));
+}
+
+/** `[PDV.DIS]` Firma la decisión sobre el contenido tal cual llegó: es lo que la pantalla mostró. */
+export async function firmarRespuesta(l: Pick<LlaveLocal, 'key_code' | 'privada'>, id: string, decision: DecisionADistancia, contenido: string): Promise<ContestarADistancia> {
+  const m = new TextEncoder().encode(mensajeDeRespuesta(id, decision, contenido));
+  return { decision, key_code: l.key_code, firma: aBase32(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, l.privada, m))) };
 }
 
 /** Cómo se llama este equipo en «Mi teléfono»: lo que la persona reconoce, no el navegador completo. */

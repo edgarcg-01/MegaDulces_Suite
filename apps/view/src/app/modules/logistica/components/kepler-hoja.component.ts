@@ -15,6 +15,10 @@ export interface DatosKepler {
   rutas: string | null;
   unidad: string | null;
   placas: string | null;
+  /**
+   * El chofer que escribió Kepler (c84). [EMB.SIN-TRIPULACION] Ninguna de las dos hojas lo presenta
+   * como chofer del embarque: el embarque nace sin tripulación y la pone Logística en la guía.
+   */
   chofer: string | null;
   surtio: string | null;
   checo: string | null;
@@ -57,6 +61,8 @@ export function datosDeKepler(h: NuevoEmbarqueHoja): DatosKepler {
 /**
  * EMB.12 — El viaje de Kepler dentro del embarque ya creado. Sólo lectura: lo que Kepler escribió
  * no se cambia en la Suite. Las paradas llevan lo que el chofer registró en cada entrega.
+ * [EMB.SIN-TRIPULACION] Sin «Chofer»: la tripulación es la de la guía (pestaña Guías del embarque),
+ * no la que escribió Kepler.
  */
 @Component({
   selector: 'app-kepler-hoja',
@@ -105,7 +111,6 @@ export class KeplerHojaComponent {
       { label: 'Tipo', value: d.tipo },
       { label: 'Unidad', value: d.unidad },
       { label: 'Placas', value: d.placas },
-      { label: 'Chofer', value: d.chofer },
       { label: 'Rutas', value: d.rutas, wide: true },
       { label: 'Paradas', value: d.paradas },
       { label: 'Cajas', value: d.cajas },
