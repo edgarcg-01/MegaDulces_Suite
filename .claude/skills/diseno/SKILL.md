@@ -130,6 +130,12 @@ Ficha de pantalla: /compras/oc-abiertas
 Los renglones 6 a 8 del ejemplo son ilustrativos. La compuerta todavía exige sólo del 1 al 5: los nuevos se
 contestan igual, pero que falten no frena el commit.
 
+⛔ **En una maqueta sí frenan las ocho** (`[EA.2.11]`, Edgar, 2026-12-31). La ficha va en un `ficha.md` junto a la
+maqueta (no se sube), con un renglón más: `Revisión: <quién vio sólo las capturas, qué no entendió y qué corregiste>`.
+El hook `frena-maqueta.js` no deja subirla sin eso, ni si en la conversación no consta un agente con capturas. Un
+manual o un reporte pasan solos; si frena algo que no es una maqueta de la suite, su `ficha.md` dice
+`Ficha de pantalla: no aplica — <por qué>`.
+
 Si el cambio no toca ninguna decisión de diseño (un tipo, un import, un renombre):
 `Ficha de pantalla: no aplica — <por qué, en una frase>`. El hook `commit-msg` frena el commit sin ficha; el
 push avisa y el CI marca lo que se coló (`commit-tree`, `--no-verify`). Si armas el commit con

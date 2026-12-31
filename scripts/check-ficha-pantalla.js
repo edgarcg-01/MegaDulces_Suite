@@ -78,7 +78,7 @@ const PLANTILLA = `Ficha de pantalla: /ruta/de/la/pantalla
 // Los renglones 6 a 8 (aprobados por Edgar el 2026-12-30) se piden pero todavía no frenan: `fichaDe` exige del 1 al 5.
 
 const ENCABEZADO = /^\s*ficha de pantalla\s*:\s*(.*?)\s*$/i;
-const RESPUESTA = /^\s*([1-5])\s*[.)]\s*(.*?)\s*$/;
+const RESPUESTA = /^\s*([1-8])\s*[.)]\s*(.*?)\s*$/;
 const SIN_LLENAR = (s) => /^<[^>]*>$/.test(s) || s === '/ruta/de/la/pantalla';
 
 /** Un `Revert "…"` deshace un cambio que ya tuvo su ficha; no se le pide otra. */
@@ -87,8 +87,10 @@ const exento = (titulo) => /^Revert "/.test(titulo) || /^Merge /.test(titulo);
 /**
  * ¿El mensaje trae una ficha válida? Devuelve { ok, tipo: 'ficha' | 'no-aplica' | null, motivo }.
  * Basta UNA ficha válida (un commit puede tocar varias pantallas y contestar por la principal).
+ * `hasta`: cuántas respuestas exige. El commit, cinco; el candado de maquetas (`hooks/frena-maqueta.js`), las ocho.
  */
-function fichaDe(mensaje) {
+function fichaDe(mensaje, hasta = 5) {
+  const pedidas = Array.from({ length: hasta }, (_, k) => String(k + 1));
   // Un comentario de git (`# Ficha…`) no cuenta: el encabezado exige que el renglón EMPIECE con «Ficha».
   const lineas = String(mensaje || '').split(/\r?\n/);
   const problemas = [];
@@ -105,15 +107,15 @@ function fichaDe(mensaje) {
     }
     if (valor.length < 2 || SIN_LLENAR(valor)) { problemas.push('la ficha no dice qué pantalla es'); continue; }
     const resp = {};
-    for (let j = i + 1; j < lineas.length && j <= i + 12; j++) {
+    for (let j = i + 1; j < lineas.length && j <= i + (hasta > 5 ? 60 : 12); j++) {
       if (ENCABEZADO.test(lineas[j])) break;
       const r = lineas[j].match(RESPUESTA);
       if (!r || resp[r[1]] !== undefined) continue;
       const cuerpo = r[2].includes(':') ? r[2].slice(r[2].indexOf(':') + 1).trim() : r[2];
       resp[r[1]] = cuerpo;
     }
-    const faltan = ['1', '2', '3', '4', '5'].filter((k) => resp[k] === undefined);
-    const vacias = ['1', '2', '3', '4', '5'].filter((k) => resp[k] !== undefined && (resp[k].length < 3 || SIN_LLENAR(resp[k])));
+    const faltan = pedidas.filter((k) => resp[k] === undefined);
+    const vacias = pedidas.filter((k) => resp[k] !== undefined && (resp[k].length < 3 || SIN_LLENAR(resp[k])));
     if (!faltan.length && !vacias.length) return { ok: true, tipo: 'ficha', motivo: valor };
     if (faltan.length) problemas.push(`le faltan las respuestas ${faltan.join(', ')}`);
     if (vacias.length) problemas.push(`las respuestas ${vacias.join(', ')} están vacías o son la plantilla`);

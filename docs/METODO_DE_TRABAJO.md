@@ -245,10 +245,12 @@ inventario. Tres de esos commits eran de la sesión que escribía el análisis d
 
 ### A.9 Qué lo hace cumplir hoy, y qué falta
 
-Hoy lo empujan cuatro cosas:
+Hoy lo empujan cinco cosas:
 - `CLAUDE.md`, que cada sesión carga y que enlaza aquí.
 - El hook `recuerda-diseno.js`, que le pone enfrente a la sesión el criterio de diseño en tres momentos: cuando
   el mensaje habla de una interfaz, antes de crear una maqueta o un artefacto y al tocar una pantalla.
+- El hook `frena-maqueta.js`, que no deja subir una maqueta de la suite sin su `ficha.md` de ocho preguntas ni sin
+  que un agente nuevo haya visto sus capturas.
 - El `commit-msg`, que frena un commit de pantalla sin las cinco primeras preguntas de su ficha
   (`check-ficha-pantalla.js`).
 - Las compuertas del `pre-push` y del CI.

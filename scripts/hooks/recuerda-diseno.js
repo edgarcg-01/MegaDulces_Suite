@@ -22,7 +22,8 @@
  * Cada momento avisa **una vez por sesión**: repetirlo en cada edición sería ruido, y el ruido enseña a no leer.
  * El criterio largo se dice en el primero que ocurra; los siguientes sólo dicen lo propio de su momento.
  *
- * ⚠️ No frena nada, y si algo falla no estorba (sale 0 sin decir nada). Lo que frena son las compuertas.
+ * ⚠️ No frena nada, y si algo falla no estorba (sale 0 sin decir nada). Lo que frena son las compuertas y, al subir una
+ * maqueta sin ficha ni revisión, `frena-maqueta.js` (`[EA.2.11]`).
  * ⚠️ El repo es público: aquí no van cifras del negocio ni enlaces privados.
  * La prueba negativa: `npm run hooks:recuerda-diseno:self`.
  */
@@ -92,7 +93,7 @@ const CRITERIO =
 
 const AL_DIBUJAR =
   'Vas a crear o cambiar algo que una persona va a mirar. Si es una maqueta de la suite, antes de subirla:\n' +
-  '- La ficha de ocho preguntas ya está contestada, y la maqueta recorre el trabajo de principio a fin, no una pantalla.\n' +
+  '- La ficha de ocho preguntas está en un `ficha.md` junto a la maqueta, con su renglón «Revisión:»; sin eso no se sube. La maqueta recorre el trabajo de principio a fin, no una pantalla.\n' +
   '- Trae los casos que salen distinto: vacío, no cargó, no se guardó, detenido y llegó de menos o de más.\n' +
   '- Contaste su scroll, sus botones y sus cifras, y quitaste lo que no ayuda a decidir.\n' +
   '- Sumaste cada cifra contra su lista. Los datos inventados se declaran como inventados.\n' +
