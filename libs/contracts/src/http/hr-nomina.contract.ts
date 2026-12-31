@@ -45,6 +45,33 @@ export interface HrResumenPuenteDto {
   cierra: boolean;
 }
 
+/**
+ * `[NE.5.1]` D31 · Si una liga por nombre ya está guardada en `hr.person_aliases`. Para pagar sólo
+ * cuenta la liga guardada (plan de R1), nunca el empate calculado al vuelo: por eso se distingue.
+ */
+export type HrEstadoLigaPorNombre =
+  /** Guardada, y apunta a la misma persona que dice su nombre. */
+  | 'guardada'
+  /** Su nombre liga con una persona y nadie la ha guardado. */
+  | 'sin-guardar'
+  /** Alguien ligó ese código a mano con otra persona: manda la de a mano y ésta no se guarda. */
+  | 'otra-persona';
+
+/** Una liga por nombre del puente. Sin nombres, como el resto del puente. */
+export interface HrEmpatePuenteDto {
+  codigo: string;
+  /** A quién liga su nombre. */
+  userId: string;
+  estado: HrEstadoLigaPorNombre;
+}
+
+/** Cuántas ligas por nombre hay en cada estado. Suman `resumen.ligados`. */
+export interface HrConteoPorNombreDto {
+  guardadas: number;
+  sinGuardar: number;
+  otraPersona: number;
+}
+
 /** Lo que devuelve la consulta: el empate calculado, sin escribir nada. */
 export interface HrPuenteNominaDto {
   resumen: HrResumenPuenteDto;
@@ -53,6 +80,10 @@ export interface HrPuenteNominaDto {
   rechazos: HrRechazoPuenteDto[];
   /** Códigos que YA tienen alias apuntando a otra persona: no se pisan, se reportan. */
   conflictos: HrConflictoAliasDto[];
+  /** `[NE.5.1]` Cada liga por nombre, con si ya está guardada. */
+  empates: HrEmpatePuenteDto[];
+  /** `[NE.5.1]` Lo mismo, contado. */
+  porNombre: HrConteoPorNombreDto;
 }
 
 /** Un código que ya está registrado, apuntando a alguien distinto del que calcula el puente. */
@@ -142,6 +173,33 @@ export interface HrCasoResueltoDto extends HrCasoDeLaColaDto {
   ligadoEl: string | null;
 }
 
+/** La liga vigente de un código, con su firma. */
+export interface HrLigaGuardadaDto {
+  persona: { userId: string; nombre: string; status: string };
+  /** Por qué es esa persona: la firma de quien ligó a mano, o «Mismo nombre…» si la guardó «Guardar ligas». */
+  nota: string | null;
+  /** Quién la guardó, por su nombre en la Suite; vacío si no se sabe. */
+  ligadoPor: string;
+  /** Cuándo, `YYYY-MM-DD`. */
+  ligadoEl: string | null;
+}
+
+/**
+ * `[NE.5.1]` D31 · Una persona de la nómina que el puente liga por su nombre, con los nombres de los
+ * dos lados para que RH vea a quién guarda antes de guardarlo.
+ */
+export interface HrLigaPorNombreDto {
+  codigo: string;
+  nombreNomina: string;
+  ultimoPago: string | null;
+  pagos: number;
+  /** A quién liga su nombre. Si ya no está en la Suite, `nombre` viene vacío. */
+  persona: { userId: string; nombre: string; status: string };
+  estado: HrEstadoLigaPorNombre;
+  /** La liga guardada hoy para ese código: la misma persona, o la de a mano en `otra-persona`. */
+  guardada: HrLigaGuardadaDto | null;
+}
+
 export interface HrColaNominaDto {
   resumen: HrResumenPuenteDto;
   porMotivo: Record<HrMotivoRechazoPuente, number>;
@@ -149,6 +207,10 @@ export interface HrColaNominaDto {
   casos: HrCasoDeLaColaDto[];
   /** `[NE.4.1]` Lo que el puente no liga por nombre pero ya tiene alias vigente. */
   resueltos: HrCasoResueltoDto[];
+  /** `[NE.5.1]` Quienes ligan por su nombre, guardados o no. */
+  ligasPorNombre: HrLigaPorNombreDto[];
+  /** `[NE.5.1]` Lo mismo, contado. */
+  porNombre: HrConteoPorNombreDto;
 }
 
 /** Lo que manda la pantalla para resolver UN caso. */

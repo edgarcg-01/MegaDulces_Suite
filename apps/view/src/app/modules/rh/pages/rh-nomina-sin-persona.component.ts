@@ -11,10 +11,13 @@ import { RadioButtonModule } from 'primeng/radiobutton';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { TextareaModule } from 'primeng/textarea';
-import { MessageService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ToastModule } from 'primeng/toast';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
-import type { HrCasoDeLaColaDto, HrCasoResueltoDto, HrColaNominaDto, HrPersonaBuscadaDto } from '@megadulces/contracts';
+import type {
+  HrCasoDeLaColaDto, HrCasoResueltoDto, HrColaNominaDto, HrEstadoLigaPorNombre, HrLigaPorNombreDto, HrPersonaBuscadaDto,
+} from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
@@ -26,11 +29,14 @@ import { RhService } from '../rh.service';
 import { NominaColaService } from '../nomina-cola.service';
 import { EnviosEnVuelo } from '../cheques-nomina-formato';
 import {
-  NOTA_MINIMA, busquedasPropuestas, cobroEnLaUltimaSemana, estadoDePersona, fechaCorta, motivoEnPalabras,
-  ordenarCasos, ordenarResueltos, palabrasDelNombre, personasElegibles, propuesta, puedeLigar, siguientePendiente,
+  NOTA_MINIMA, busquedasPropuestas, casoDeLaCola, casoDeLigaPorNombre, cobroEnLaUltimaSemana,
+  estadoDeLiga, estadoDePersona, fechaCorta, iconoDeLiga, motivoEnPalabras, ordenDeLiga, ordenarCasos, ordenarLigasPorNombre,
+  ordenarResueltos, palabrasDelNombre, personasElegibles, propuesta, puedeLigar, resultadoDelGuardado,
+  siguientePendiente, tituloDelGuardado, type CasoEnVentana, type LigaACorregir,
 } from '../nomina-cola-formato';
 
-type Vista = 'pendientes' | 'ligadas';
+type Vista = 'pendientes' | 'ligadas' | 'nombre';
+const VISTAS: readonly Vista[] = ['pendientes', 'ligadas', 'nombre'];
 
 /**
  * `[NE.4.1]` — **Nómina sin persona**: quién cobra en NomiPAQ y la Suite no sabe quién es.
@@ -63,14 +69,26 @@ type Vista = 'pendientes' | 'ligadas';
  *
  * ⛔ Nunca se liga solo ni con un clic suelto: hay que elegir a la persona y firmar por qué
  * (la base también lo exige). El botón se apaga en el primer clic: un doble clic no manda dos.
+ *
+ * ── `[NE.5.1]` D31 (firmada por Edgar el 2026-12-29): «Guardar ligas» ──────────────────────────
+ * Para pagar sólo cuenta la liga GUARDADA, y el puente estaba en 0 porque nadie la guardaba. Ficha:
+ * 1. Ve, en orden: en la tira, junto a «Por ligar», cuántas ligas por nombre faltan de guardar; debajo,
+ *    «Guardar ligas (N)», la única acción principal (no sale en «Ligadas»); luego la cola, como antes.
+ *    Lo ya ligado salió de la tira: una bandeja lleva arriba sólo lo que te toca (auditoría del 29-dic).
+ * 2. No ve: cómo empató cada nombre ni identificadores. Las ligas por nombre, a un clic («Por nombre»).
+ * 3. Alcance: «Por nombre» se busca por nombre de nómina, código o persona, se ordena, lleva el total,
+ *    y cada renglón se corrige ahí: antes de guardar, ligándolo a otra persona; después, corrigiendo.
+ * 4. Ligas: lo guardado es lo que van a usar las cuentas de nómina de R1.
+ * 5. Le toca: sí; guardar y corregir ligas viven aquí, con la llave del puente.
+ * Guardar pide confirmación con el conteo, no pisa una liga hecha a mano a otra persona, y lo dice.
  */
 @Component({
   selector: 'app-rh-nomina-sin-persona',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [MessageService],
+  providers: [ConfirmationService, MessageService],
   imports: [
-    FormsModule, ButtonModule, InputTextModule, RadioButtonModule, TableModule, TagModule, TextareaModule, ToastModule,
+    FormsModule, ButtonModule, InputTextModule, RadioButtonModule, TableModule, TagModule, TextareaModule, ToastModule, ConfirmDialogModule,
     LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SidePeekComponent, SegmentedComponent, ContextHelpComponent,
   ],
   template: `
@@ -78,7 +96,7 @@ type Vista = 'pendientes' | 'ligadas';
       <header class="surf-page-head">
         <div>
           <h1>Nómina sin persona</h1>
-          <p class="ns-sub">Quién cobra en la nómina sin su persona en la Suite.</p>
+          <p class="ns-sub">Quién es en la Suite cada persona de la nómina.</p>
         </div>
         <div class="ns-head-acc">
           <app-freshness-pill measures="fetch" [since]="leidoEl()" />
@@ -88,16 +106,26 @@ type Vista = 'pendientes' | 'ligadas';
 
       <app-metric-strip [items]="kpis()" ariaLabel="Nómina sin persona" />
 
+      @if (sinGuardar() > 0 && vista() !== 'ligadas') {
+        <div class="ns-guardar" role="group" aria-label="Ligas sin guardar">
+          <button pButton type="button" icon="pi pi-save" id="ns-guardar-ligas"
+                  [disabled]="guardando()" [loading]="guardando()" (click)="confirmarGuardado()">Guardar ligas ({{ sinGuardar() }})</button>
+          @if (vista() !== 'nombre') {
+            <button pButton type="button" [text]="true" severity="secondary" (click)="elegirVista('nombre')">Ver cuáles</button>
+          }
+        </div>
+      }
+
       <div class="ns-barra" role="group" aria-label="Qué mostrar">
         <app-segmented [options]="vistas()" [value]="vista()" (valueChange)="elegirVista($event)" ariaLabel="Qué mostrar" />
         <input pInputText type="search" class="ns-buscar" enterkeyhint="search" autocomplete="off"
                placeholder="Buscar por nombre o código" aria-label="Buscar por nombre o código"
                [ngModel]="q()" (ngModelChange)="q.set($event)" />
-        <span class="ns-cuenta" aria-live="polite">{{ visibles().length }} de {{ universo() }}</span>
+        <span class="ns-cuenta" aria-live="polite">{{ cuantasVisibles() }} de {{ universo() }}</span>
       </div>
 
       <app-load-state [loading]="res.isLoading() && !cola()" [error]="error()"
-                      [isEmpty]="!!cola() && !visibles().length" [emptyIcon]="vista() === 'pendientes' && !q() ? 'pi-check-circle' : 'pi-inbox'"
+                      [isEmpty]="!!cola() && !cuantasVisibles()" [emptyIcon]="vista() === 'pendientes' && !q() ? 'pi-check-circle' : 'pi-inbox'"
                       [emptyTitle]="tituloVacio()" (retry)="res.reload()">
         <div class="dt-scope">
           @if (vista() === 'pendientes') {
@@ -127,7 +155,7 @@ type Vista = 'pendientes' | 'ligadas';
                   </td>
                   <td role="cell" data-label="Último pago">
                     <span class="ns-fecha">{{ fecha(c.ultimoPago) }}</span>
-                    @if (urgente(c)) { <span class="ns-detalle"><i class="pi pi-clock" aria-hidden="true"></i> Cobró esta semana</span> }
+                    @if (urgente(c)) { <span class="ns-detalle"><i class="pi pi-clock" aria-hidden="true"></i> Cobró la última semana</span> }
                   </td>
                   <td role="cell" data-label="Pagos en 90 días" class="comm-num">{{ c.pagos }}</td>
                   <td role="cell" class="ns-acc dt-actions">
@@ -139,6 +167,50 @@ type Vista = 'pendientes' | 'ligadas';
               <ng-template #footer>
                 <tr>
                   <td role="cell" colspan="5">Total: {{ visibles().length }} {{ visibles().length === 1 ? 'persona' : 'personas' }}</td>
+                </tr>
+              </ng-template>
+            </p-table>
+          } @else if (vista() === 'nombre') {
+            <p-table [value]="visiblesPorNombre()" dataKey="codigo" [sortMode]="'single'"
+                     class="surf-table surf-table--plain surf-table--sticky dt-stack"
+                     [tableStyle]="{ 'min-width': '48rem' }">
+              <ng-template #header>
+                <tr>
+                  <th scope="col" pSortableColumn="nombreNomina">Persona en la nómina <p-sort-icon field="nombreNomina" /></th>
+                  <th scope="col" pSortableColumn="persona.nombre">Su nombre liga con <p-sort-icon field="persona.nombre" /></th>
+                  <th scope="col" pSortableColumn="ordenLiga">Liga <p-sort-icon field="ordenLiga" /></th>
+                  <th scope="col" pSortableColumn="ultimoPago">Último pago <p-sort-icon field="ultimoPago" /></th>
+                  <th scope="col" class="ns-acc"><span class="sr-only">Corregir</span></th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-l>
+                <tr>
+                  <td role="cell" class="dt-id">
+                    <span class="ns-nombre">{{ l.nombreNomina || 'Sin nombre en la nómina' }}</span>
+                    <span class="ns-codigo">Código de nómina {{ l.codigo }}</span>
+                  </td>
+                  <td role="cell" data-label="Su nombre liga con">
+                    <span class="ns-motivo">{{ l.persona.nombre || 'Ya no está en la Suite' }}</span>
+                    <span class="ns-detalle">{{ estado(l.persona.status) }}</span>
+                  </td>
+                  <td role="cell" data-label="Liga">
+                    <span class="ns-motivo"><i [class]="'pi ' + icono(l.estado)" aria-hidden="true"></i> {{ estadoLiga(l.estado) }}</span>
+                    @if (l.estado === 'otra-persona' && l.guardada) {
+                      <span class="ns-detalle">con {{ l.guardada.persona.nombre || 'una persona que ya no está en la Suite' }}</span>
+                    } @else if (l.guardada) {
+                      <span class="ns-detalle">{{ l.guardada.ligadoPor || '—' }} · {{ fecha(l.guardada.ligadoEl) }}</span>
+                    }
+                  </td>
+                  <td role="cell" data-label="Último pago"><span class="ns-fecha">{{ fecha(l.ultimoPago) }}</span></td>
+                  <td role="cell" class="ns-acc dt-actions">
+                    <button pButton type="button" size="small" [text]="true" severity="secondary" icon="pi pi-pencil"
+                            [id]="'ns-corregir-nombre-' + l.codigo" (click)="abrirLigaPorNombre(l)">Corregir</button>
+                  </td>
+                </tr>
+              </ng-template>
+              <ng-template #footer>
+                <tr>
+                  <td role="cell" colspan="5">Total: {{ visiblesPorNombre().length }} {{ visiblesPorNombre().length === 1 ? 'persona' : 'personas' }}</td>
                 </tr>
               </ng-template>
             </p-table>
@@ -189,7 +261,7 @@ type Vista = 'pendientes' | 'ligadas';
       <app-side-peek [open]="!!abierto()" (openChange)="!$event && cerrar()" [width]="560" [sucio]="sucio()"
                      [title]="abierto()?.nombreNomina || 'Sin nombre en la nómina'" [subtitle]="subtituloPeek()">
         @if (abierto(); as c) {
-          <p class="ns-p-motivo"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ motivo(c) }}</p>
+          <p class="ns-p-motivo"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ c.porQue }}</p>
           <p class="ns-p-meta">Último pago {{ fecha(c.ultimoPago) }} · {{ c.pagos }} {{ c.pagos === 1 ? 'pago' : 'pagos' }} en 90 días</p>
 
           @if (corrigiendo(); as r) {
@@ -255,6 +327,7 @@ type Vista = 'pendientes' | 'ligadas';
         }
       </app-side-peek>
 
+      <p-confirmdialog />
       <p-toast position="bottom-right" />
     </section>
   `,
@@ -290,13 +363,17 @@ type Vista = 'pendientes' | 'ligadas';
     .ns-textarea { width: 100%; }
     .ns-porque { display: block; margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
     .ns-p-acc { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; margin-top: var(--sp-4); }
-    @media (pointer: coarse) { .ns-acc button, .ns-p-acc button, .ns-p-lista li { min-height: 44px; } }
+    .ns-guardar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+    @media (pointer: coarse) {
+      .ns-acc button, .ns-p-acc button, .ns-p-lista li, .ns-guardar button, .ns-p-busca button, .ns-p-palabras button { min-height: 44px; }
+    }
   `],
 })
 export class RhNominaSinPersonaComponent {
   private readonly svc = inject(NominaColaService);
   private readonly rh = inject(RhService);
   private readonly avisos = inject(MessageService);
+  private readonly confirmacion = inject(ConfirmationService);
   private readonly location = inject(Location);
   private readonly route = inject(ActivatedRoute);
 
@@ -305,7 +382,9 @@ export class RhNominaSinPersonaComponent {
   // ── La cola ───────────────────────────────────────────────────────────────────────────────
 
   readonly leidoEl = signal<number | null>(null);
-  readonly res = rxResource({ stream: () => this.svc.cola().pipe(tap(() => this.leidoEl.set(Date.now()))) });
+  readonly res = rxResource({
+    stream: () => this.svc.cola().pipe(tap(() => { this.leidoEl.set(Date.now()); this.trasGuardar.set(null); })),
+  });
   readonly cola = computed<HrColaNominaDto | null>(() => (this.res.hasValue() ? this.res.value() : null));
   readonly error = computed(() => {
     const e = this.res.error() as HttpErrorResponse | undefined;
@@ -314,12 +393,25 @@ export class RhNominaSinPersonaComponent {
 
   readonly pendientes = computed(() => ordenarCasos(this.cola()?.casos ?? []));
   readonly ligadas = computed(() => ordenarResueltos(this.cola()?.resueltos ?? []));
+  /** Cada renglón lleva el lugar de su estado: la columna «Liga» se ordena por él, no por la palabra. */
+  readonly ligasPorNombre = computed(() =>
+    ordenarLigasPorNombre((this.cola()?.ligasPorNombre ?? []).map((l) => ({ ...l, ordenLiga: ordenDeLiga(l.estado) }))));
   readonly urgentes = computed(() => this.pendientes().filter((c) => this.urgente(c)).length);
+  /**
+   * `[NE.5.1]` Lo que cuenta el botón: lo dice el servidor, no se recuenta aquí. Al guardar, manda lo
+   * que contestó el guardado hasta que llega la lectura nueva: el botón no vuelve con la cifra vieja.
+   */
+  private readonly trasGuardar = signal<number | null>(null);
+  readonly sinGuardar = computed(() => {
+    const tras = this.trasGuardar();
+    const leido = this.cola()?.porNombre.sinGuardar ?? 0;
+    return tras ?? leido;
+  });
 
   // ── Vista y búsqueda, en la dirección ─────────────────────────────────────────────────────
 
   private readonly qp = this.route.snapshot.queryParamMap;
-  readonly vista = signal<Vista>(this.qp.get('vista') === 'ligadas' ? 'ligadas' : 'pendientes');
+  readonly vista = signal<Vista>(VISTAS.find((v) => v === this.qp.get('vista')) ?? 'pendientes');
   readonly q = signal(this.qp.get('q') ?? '');
 
   readonly vistas = computed<SegOption[]>(() => {
@@ -327,6 +419,7 @@ export class RhNominaSinPersonaComponent {
     return [
       { label: 'Por ligar', value: 'pendientes', count: c ? c.casos.length : undefined },
       { label: 'Ligadas', value: 'ligadas', count: c ? c.resueltos.length : undefined },
+      { label: 'Por nombre', value: 'nombre', count: c ? c.ligasPorNombre.length : undefined },
     ];
   });
 
@@ -334,22 +427,42 @@ export class RhNominaSinPersonaComponent {
     filtrarPorBusqueda(this.pendientes(), this.q(), (c) => [c.nombreNomina, c.codigo]));
   readonly visiblesLigadas = computed(() =>
     filtrarPorBusqueda(this.ligadas(), this.q(), (r) => [r.nombreNomina, r.codigo, r.persona.nombre]));
-  readonly universo = computed(() => (this.vista() === 'pendientes' ? this.pendientes().length : this.ligadas().length));
+  readonly visiblesPorNombre = computed(() =>
+    filtrarPorBusqueda(this.ligasPorNombre(), this.q(), (l) => [l.nombreNomina, l.codigo, l.persona.nombre]));
+  /** Lo que se ve y de cuántos, de la vista elegida (antes contaba siempre la cola, en las tres vistas). */
+  readonly cuantasVisibles = computed(() => {
+    // Las tres se leen siempre: un switch que corte dejaría al computed sin rastrear las demás.
+    const [p, l, n] = [this.visibles().length, this.visiblesLigadas().length, this.visiblesPorNombre().length];
+    const v = this.vista();
+    return v === 'pendientes' ? p : v === 'ligadas' ? l : n;
+  });
+  readonly universo = computed(() => {
+    const [p, l, n] = [this.pendientes().length, this.ligadas().length, this.ligasPorNombre().length];
+    const v = this.vista();
+    return v === 'pendientes' ? p : v === 'ligadas' ? l : n;
+  });
 
   readonly tituloVacio = computed(() => {
     if (this.q().trim()) return 'Nadie con esa búsqueda';
-    return this.vista() === 'pendientes' ? 'Nada pendiente: toda la nómina tiene persona' : 'Nadie ligado a mano todavía';
+    const v = this.vista();
+    if (v === 'pendientes') return 'Nada pendiente';
+    if (v === 'ligadas') return 'Ninguna liga hecha desde «Por ligar»';
+    return 'Nadie liga por su nombre';
   });
 
+  /**
+   * Bandeja: arriba, sólo lo que te toca. `[NE.5.1]` Las ligas sin guardar también te tocan; lo ya
+   * ligado no va aquí, vive a un clic en «Ligadas» con su conteo.
+   */
   readonly kpis = computed<MetricStripItem[]>(() => {
     const c = this.cola();
     if (!c) return [];
     return [
       { label: 'Por ligar', value: c.casos.length, format: 'number',
         sub: 'cobraron en los últimos 90 días' },
-      { label: 'Cobraron esta semana', value: this.urgentes(), format: 'number',
-        sub: `de las que faltan · pago del ${fechaCorta(c.resumen.ultimoPago)}` },
-      { label: 'Ligadas a mano', value: c.resueltos.length, format: 'number', sub: 'se pueden corregir' },
+      { label: 'Cobraron la última semana', value: this.urgentes(), format: 'number',
+        sub: `de las que faltan · semana del pago del ${fechaCorta(c.resumen.ultimoPago)}` },
+      { label: 'Ligas sin guardar', value: this.sinGuardar(), format: 'number', sub: 'ligan por su nombre' },
     ];
   });
 
@@ -366,21 +479,25 @@ export class RhNominaSinPersonaComponent {
   }
 
   elegirVista(v: string): void {
-    this.vista.set(v === 'ligadas' ? 'ligadas' : 'pendientes');
+    this.vista.set(VISTAS.find((x) => x === v) ?? 'pendientes');
   }
 
   // ── Lo que la plantilla pregunta ──────────────────────────────────────────────────────────
 
   motivo(c: Pick<HrCasoDeLaColaDto, 'motivo'>) { return motivoEnPalabras(c.motivo); }
+  estadoLiga(e: HrEstadoLigaPorNombre) { return estadoDeLiga(e); }
+  icono(e: HrEstadoLigaPorNombre) { return iconoDeLiga(e); }
   estado(s: string | null | undefined) { return estadoDePersona(s); }
   fecha(f: string | null | undefined) { return fechaCorta(f); }
   urgente(c: HrCasoDeLaColaDto) { return cobroEnLaUltimaSemana(c.ultimoPago, this.cola()?.resumen.ultimoPago); }
 
   // ── La ventana: elegir a la persona y firmar ─────────────────────────────────────────────
 
-  readonly abierto = signal<HrCasoDeLaColaDto | null>(null);
+  readonly abierto = signal<CasoEnVentana | null>(null);
   /** Si se abrió para corregir: la liga de hoy. */
-  readonly corrigiendo = signal<HrCasoResueltoDto | null>(null);
+  readonly corrigiendo = signal<LigaACorregir | null>(null);
+  /** A quién no se ofrece: la persona de la liga que se corrige, o con quien liga su nombre. */
+  private readonly excluida = signal<string | null>(null);
   readonly qPersona = signal('');
   readonly buscando = signal(false);
   /** Lo último que se buscó y no trajo a nadie se dice con su texto. */
@@ -392,10 +509,11 @@ export class RhNominaSinPersonaComponent {
   readonly palabras = computed(() => palabrasDelNombre(this.abierto()?.nombreNomina));
   readonly elegibles = computed(() => {
     const c = this.abierto();
+    const excluida = this.excluida();
     if (!c) return [];
-    const actual = this.corrigiendo()?.persona.userId ?? null;
-    // Al corregir, la persona de hoy no se ofrece: elegirla otra vez no cambia nada.
-    return personasElegibles(c.candidatos, this.encontradas()).filter((p) => p.userId !== actual);
+    // Al corregir, la persona de hoy no se ofrece: elegirla otra vez no cambia nada. Tampoco, en una
+    // liga por nombre sin guardar, la persona con quien ya liga: para eso está «Guardar ligas».
+    return personasElegibles(c.candidatos, this.encontradas()).filter((p) => p.userId !== excluida);
   });
   readonly notaOk = computed(() => this.nota().trim().length >= NOTA_MINIMA);
   readonly listo = computed(() =>
@@ -417,16 +535,26 @@ export class RhNominaSinPersonaComponent {
 
   abrir(c: HrCasoDeLaColaDto): void {
     this.corrigiendo.set(null);
-    this.prepararVentana(c, propuesta(c));
+    this.prepararVentana(casoDeLaCola(c), propuesta(c), null);
   }
 
   abrirCorreccion(r: HrCasoResueltoDto): void {
     this.corrigiendo.set(r);
-    this.prepararVentana(r, null);
+    this.prepararVentana(casoDeLaCola(r), null, r.persona.userId);
   }
 
-  private prepararVentana(c: HrCasoDeLaColaDto, propuesto: string | null): void {
+  /**
+   * `[NE.5.1]` Corregir una liga por nombre. Guardada: se corrige como cualquier liga, declarando a
+   * quién apunta hoy. Sin guardar: se liga a mano con otra persona, y «Guardar ligas» ya no la toca.
+   */
+  abrirLigaPorNombre(l: HrLigaPorNombreDto): void {
+    this.corrigiendo.set(l.guardada);
+    this.prepararVentana(casoDeLigaPorNombre(l), null, l.guardada?.persona.userId ?? l.persona.userId);
+  }
+
+  private prepararVentana(c: CasoEnVentana, propuesto: string | null, excluida: string | null): void {
     this.abierto.set(c);
+    this.excluida.set(excluida);
     this.elegido.set(propuesto);
     this.propuestoAlAbrir.set(propuesto);
     this.nota.set('');
@@ -442,6 +570,7 @@ export class RhNominaSinPersonaComponent {
   cerrar(): void {
     this.abierto.set(null);
     this.corrigiendo.set(null);
+    this.excluida.set(null);
     this.encontradas.set(null);
     this.elegido.set(null);
     this.nota.set('');
@@ -505,8 +634,10 @@ export class RhNominaSinPersonaComponent {
           detail: `${c.nombreNomina || 'Código ' + c.codigo} es ${persona || 'la persona elegida'}.`,
         });
         this.res.reload();
-        // Bandeja: al resolver uno, se abre el siguiente por ligar.
-        const sig = r ? null : siguientePendiente(antes, c.codigo);
+        // Bandeja: al resolver uno de la cola, se abre el siguiente por ligar. Una liga por nombre no
+        // es de la cola: abrir «el siguiente» ahí abriría a otra persona que nadie pidió.
+        const deLaCola = !r && antes.some((x) => x.codigo === c.codigo);
+        const sig = deLaCola ? siguientePendiente(antes, c.codigo) : null;
         if (sig) this.abrir(sig);
         else this.cerrar();
       },
@@ -516,6 +647,48 @@ export class RhNominaSinPersonaComponent {
         this.avisos.add({ severity: 'error', summary: r ? 'No se corrigió la liga' : 'No se ligó', detail: motivoHttp(e, 'ligar a la persona') });
         // 409: alguien más la ligó o la corrigió mientras tanto. Se relee para mostrar lo que quedó.
         if (e.status === 409) { this.res.reload(); this.cerrar(); }
+      },
+    });
+  }
+
+  // ── `[NE.5.1]` D31 · Guardar las ligas por nombre ────────────────────────────────────────────
+
+  readonly guardando = signal(false);
+
+  /**
+   * Se confirma con el conteo: escribe una liga por persona. ⭐ Sale si ya hay un guardado en vuelo:
+   * el `[disabled]` del botón no alcanza, con `OnPush` el segundo clic del pánico cabe antes.
+   */
+  confirmarGuardado(): void {
+    const n = this.sinGuardar();
+    if (!n || this.guardando()) return;
+    this.confirmacion.confirm({
+      header: n === 1 ? 'Guardar 1 liga por nombre' : `Guardar ${n} ligas por nombre`,
+      message: 'Cada una se puede corregir después en «Por nombre».',
+      acceptLabel: 'Guardar ligas', rejectLabel: 'Cancelar',
+      accept: () => this.guardarLigas(),
+    });
+  }
+
+  private guardarLigas(): void {
+    if (this.guardando()) return;
+    this.guardando.set(true);
+    this.svc.guardarLigasPorNombre().subscribe({
+      next: (r) => {
+        this.trasGuardar.set(r.porNombre.sinGuardar);
+        this.guardando.set(false);
+        this.avisos.add({
+          severity: r.insertados > 0 ? 'success' : 'info', summary: tituloDelGuardado(r), detail: resultadoDelGuardado(r), life: 8000,
+        });
+        this.res.reload();
+        // Si ya no quedan, el botón desaparece con el foco: pasa al siguiente paso, ligar al primero de la cola.
+        if (!r.porNombre.sinGuardar) {
+          setTimeout(() => (document.querySelector<HTMLElement>('[id^="ns-ligar-"]') ?? document.querySelector<HTMLElement>('.ns-buscar'))?.focus());
+        }
+      },
+      error: (e: HttpErrorResponse) => {
+        this.guardando.set(false);
+        this.avisos.add({ severity: 'error', summary: 'No se guardaron las ligas', detail: motivoHttp(e, 'guardar las ligas'), life: 9000 });
       },
     });
   }
