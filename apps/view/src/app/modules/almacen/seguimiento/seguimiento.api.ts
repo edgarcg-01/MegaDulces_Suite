@@ -63,6 +63,27 @@ export interface FollowUpRecount {
   kepler_read_at: string | null;
 }
 
+/**
+ * `[ICR.SEG.32]` Una unidad que la sucursal encontró y la ficha de Kepler no tiene (DS27): «¿cuántas `held_unit` trae una `holder_unit`?».
+ * `said` = lo que dijo la sucursal; vacío = nadie supo.
+ */
+export interface FollowUpUnitDoubt { unit: string; holder_unit: string; held_unit: string; said: number[] }
+/** Lo contado en un lugar, como lo encontraron. `factor` nulo = la unidad que falta. */
+export interface FollowUpPlaceCount {
+  bin_code: string | null;
+  parts: { unit: string; quantity: number; factor: number | null }[];
+  counted_by: Persona;
+  counted_at: string | null;
+}
+export interface FollowUpUnitConfirmation {
+  task_id: string;
+  status: string;
+  quantity: number | null;
+  pending_units: string[];
+  repeated: boolean;
+  list_closed: boolean;
+}
+
 export interface FollowUpRow {
   task_id: string;
   item_id: string;
@@ -95,6 +116,9 @@ export interface FollowUpRow {
   cancel_reason: string | null;
   /** `[ICR.SEG.5]` Quién la rectificó y en qué lote del ajuste a Kepler. Opcional: una API anterior no lo manda. */
   rectified?: FollowUpRectified | null;
+  /** `[ICR.SEG.32]` Lo que Prevención confirma antes de que el conteo valga, y lo contado en cada lugar. Una API anterior no los manda. */
+  unit_doubts?: FollowUpUnitDoubt[];
+  place_counts?: FollowUpPlaceCount[];
 }
 
 /** `[ICR.SEG.5]` La rectificación ya guardada: va al lote del ajuste del inventario (N-A-30 entrada, N-D-30 salida). */
@@ -207,25 +231,30 @@ export interface FollowUpRouteStep { key: string; zone: string | null; aisle: st
 export interface FollowUpCountedStop {
   task_id: string;
   bin_code: string | null;
-  quantity: number;
+  /** `null` = contado en una unidad que Kepler no conoce: falta que Prevención diga cuánto trae. */
+  quantity: number | null;
   unit: string;
   unit_factor_source: string | null;
   counted_by: string;
 }
 export interface MyFollowUpRoute { tasks: MyFollowUpTask[]; steps: FollowUpRouteStep[]; counted: FollowUpCountedStop[] }
-/** `bin_code: null` = «Lo que no tiene lugar» (sólo un producto sin ubicación en el mapa). */
+/**
+ * `bin_code: null` = «Lo que no tiene lugar» (sólo un producto sin ubicación en el mapa).
+ * `[ICR.SEG.32]` `holds`: con una unidad fuera de la ficha, cuántas trae según la persona; sin él, no supo.
+ */
 export interface CountFollowUpStop {
   bin_code: string | null;
   quantity?: number;
   unit?: string;
-  parts?: { unit: string; quantity: number }[];
+  holds?: number;
+  parts?: { unit: string; quantity: number; holds?: number }[];
   /** `[ICR.SEG.31]` Las otras ubicaciones donde también está: se guardan con ésta, o no se guarda ninguna. */
-  also?: { bin_code: string; quantity?: number; unit?: string; parts?: { unit: string; quantity: number }[] }[];
+  also?: { bin_code: string; quantity?: number; unit?: string; holds?: number; parts?: { unit: string; quantity: number; holds?: number }[] }[];
 }
 /** `[ICR.SEG.31]` Una ubicación de la sucursal: `zone` = `T` tienda, `B` bodega. */
 export interface FollowUpPlace { code: string; zone: string | null; aisle: string | null }
 export interface CountedFollowUpStop {
-  stop: { task_id: string; bin_code: string | null; quantity: number; unit: string; unit_factor: number; repeated: boolean };
+  stop: { task_id: string; bin_code: string | null; quantity: number | null; unit: string; unit_factor: number | null; repeated: boolean };
   /** `hecha` con la suma cuando ya se contaron todas sus ubicaciones; si no, las que faltan. */
   task: { status: string; quantity: number | null; pending_stops: (string | null)[] };
   list: { status: 'abierta' | 'terminada'; close_reason: string | null };
@@ -271,6 +300,10 @@ export class SeguimientoApi {
   /** `[ICR.SEG.28]` Volver a contar un producto ya contado, con su motivo: lo cuenta otra persona. */
   volverAContar(countId: string, taskId: string, reason: string): Observable<FollowUpRecountAgain> {
     return this.http.post<FollowUpRecountAgain>(`${this.base}/${countId}/tasks/${taskId}/recount-again`, { reason });
+  }
+  /** `[ICR.SEG.32]` Prevención dice cuánto trae una unidad que Kepler no conoce; con eso el conteo empieza a valer. */
+  confirmarUnidad(countId: string, taskId: string, unit: string, holds: number): Observable<FollowUpUnitConfirmation> {
+    return this.http.post<FollowUpUnitConfirmation>(`${this.base}/${countId}/tasks/${taskId}/unit`, { unit, holds });
   }
   /** `[ICR.SEG.29]` Cuántos negativos de Kepler se mandarían a contar. Sin fecha, desde el día del corte del inventario. */
   negativos(countId: string, since: string | null): Observable<FollowUpNegatives> {

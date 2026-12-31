@@ -22,10 +22,11 @@ import { SegmentedComponent, type SegOption } from '../../../shared/components/s
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { motivoHttp } from '../shared/http-motivo';
 import {
-  SeguimientoApi, type FollowUpCandidate, type FollowUpInbox, type FollowUpItem, type FollowUpList, type FollowUpNegatives, type FollowUpRow,
+  SeguimientoApi, type FollowUpCandidate, type FollowUpInbox, type FollowUpItem, type FollowUpList, type FollowUpNegatives, type FollowUpRow, type FollowUpUnitDoubt,
 } from '../seguimiento/seguimiento.api';
 import {
-  avisoDelPulso, cantidad, cantidadConSigno, coincide, colaDeLaOpcion, conteos, diaYHora, dinero, filtrar, lineaDeHistoria, lineaDePersona, nombreDeUnidad, personas, porQueNoSeRectifica,
+  avisoDelPulso, cantidad, cantidadConSigno, coincide, colaDeLaOpcion, conteos, diaYHora, dichoDeLaDuda, dinero, enPalabras, faltaEquivalencia, filtrar, leerLoQueTrae, lineaDeHistoria,
+  lineaDePersona, loContadoPorLugar, nombreDeUnidad, personas, porQueNoSeRectifica, preguntaDeLaDuda, totalConLaEquivalencia,
   rectificable, resultado, resumen, sePuedeVolverAContar, sinFichaPorContar, textoDeRectificada, textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
   aplicaExtras, hayExtras, keplerParaFiltro, motivosParaFiltro, ordenar, personasParaFiltro, SIN_EXTRAS,
   type Direccion, type FiltrosExtra, type OpcionDeFiltro, type Orden,
@@ -56,6 +57,8 @@ function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }
  * `[ICR.SEG.5]` (C3 de C2b) Prevención rectifica producto por producto (DS9): un clic en la fila o en la ficha y la
  * diferencia contra Kepler al recontar entra al lote del ajuste del inventario (N-A-30 entrada, N-D-30 salida). Se deshace
  * en la ficha mientras el lote no salga a Kepler; la escritura en Kepler la corre Sistemas con su ensayo (DS11).
+ *
+ * `[ICR.SEG.32]` Lo que la sucursal contó en una unidad que Kepler no tiene espera aquí: Prevención dice cuánto trae y el conteo vale (DS27).
  */
 @Component({
   selector: 'app-almacen-seguimiento',
@@ -259,6 +262,36 @@ function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }
                 <span class="p-button-label">Volver a contar</span>
               </button>
             }
+          } @else if (espera(r)) {
+            <ul class="sg-lugares">
+              @for (l of porLugar(r); track $index) {
+                <li><b>{{ l.bin }}</b> {{ l.dicho }} <span class="sg-tenue sg-bloque">{{ l.quien || 'Sin nombre' }} · {{ hora(l.cuando) }}</span></li>
+              }
+            </ul>
+            @for (d of r.unit_doubts; track d.unit) {
+              <div class="sg-duda" role="group" [attr.aria-label]="pregunta(d)">
+                <label class="sg-campo" [for]="'sg-trae-' + d.unit">{{ pregunta(d) }}</label>
+                <p class="sg-tenue" [id]="'sg-dijo-' + d.unit">{{ dijo(d) }} Kepler no tiene ese dato para este producto.</p>
+                @if (puedeGestionar()) {
+                  <div class="sg-duda-fila">
+                    <input pInputText [id]="'sg-trae-' + d.unit" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" class="sg-trae"
+                           [ngModel]="loQueTrae()[d.unit] ?? ''" (ngModelChange)="ponerLoQueTrae(d.unit, $event)" [disabled]="!!confirmando()"
+                           (keydown.enter)="confirmarUnidad(r, d)" [attr.aria-describedby]="'sg-dijo-' + d.unit + ' sg-error-unidad'" />
+                    <button pButton type="button" size="small" [disabled]="respuestaDe(r, d).valor === null || !!confirmando()" [loading]="confirmando() === d.unit" (click)="confirmarUnidad(r, d)">
+                      <span class="p-button-label">Confirmar</span>
+                    </button>
+                  </div>
+                  @if (respuestaDe(r, d).error; as e) { <p class="sg-error" role="alert">{{ e }}</p> }
+                  @if (quedaEn(r, d); as q) { <p role="status">El conteo queda en <b>{{ q }}</b>.</p> }
+                }
+              </div>
+            }
+            @if (errorUnidad(); as e) { <p id="sg-error-unidad" class="sg-error" role="alert">{{ e }}</p> }
+            @if (puedeGestionar() && puedeRepetir(r)) {
+              <button pButton type="button" size="small" severity="secondary" [outlined]="true" (click)="abrirRepetir(r)">
+                <span class="p-button-label">Volver a contar</span>
+              </button>
+            }
           } @else if (r.status === 'cancelada') {
             <p>No se contó. Motivo: {{ r.cancel_reason || 'sin motivo escrito' }}.</p>
           } @else if (sinFicha(r)) {
@@ -394,7 +427,7 @@ function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }
               [style]="{ width: '30rem', maxWidth: '96vw' }" [dismissableMask]="!repitiendo()" [closable]="!repitiendo()" [closeOnEscape]="!repitiendo()">
       @if (porRepetir(); as r) {
         <p><b>{{ r.name || r.sku || 'Producto sin nombre' }}</b></p>
-        <p>{{ r.recount?.counted_by?.name || 'Alguien sin nombre' }} contó {{ cant(r.recount?.quantity, r.unit_base) }}. Ese conteo deja de valer y lo cuenta otra persona.</p>
+        <p>{{ loQueSeConto(r) }} Ese conteo deja de valer y lo cuenta otra persona.</p>
         <label class="sg-campo" for="sg-repetir-motivo">Motivo</label>
         <input pInputText id="sg-repetir-motivo" class="sg-ancho" maxlength="200" [ngModel]="motivoRepetir()" (ngModelChange)="motivoRepetir.set($event)"
                [disabled]="repitiendo()" (keydown.enter)="repetir()" autocomplete="off" />
@@ -468,6 +501,13 @@ function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }
     .sg-h { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 700; color: var(--text-main); }
     .sg-datos { display: grid; grid-template-columns: minmax(9rem, auto) 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
     .sg-datos + button { margin-top: var(--sp-2); }
+    .sg-lugares { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-main); }
+    .sg-lugares b { font-family: var(--font-mono); }
+    .sg-duda { margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); }
+    .sg-duda .sg-campo { margin-top: 0; }
+    .sg-duda-fila { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; }
+    .sg-trae { width: 7rem; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    @media (pointer: coarse) { .sg-duda-fila button, .sg-trae { min-height: 44px; } }
     .sg-datos dt { color: var(--text-muted); }
     .sg-datos dd { margin: 0; color: var(--text-main); }
     .sg-datos--num dd { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -533,6 +573,10 @@ export class AlmacenSeguimientoComponent {
   readonly motivoRepetir = signal('');
   readonly repitiendo = signal(false);
   readonly errorRepetir = signal<string | null>(null);
+  /** `[ICR.SEG.32]` Lo que Prevención teclea en «¿Cuántas piezas trae el paquete?», por unidad, y la que se está guardando. */
+  readonly loQueTrae = signal<Readonly<Record<string, string>>>({});
+  readonly confirmando = signal<string | null>(null);
+  readonly errorUnidad = signal<string | null>(null);
   /** `[ICR.SEG.29]` Los negativos que se mandarían a contar, y desde qué día de salida. */
   readonly verNegativos = signal(false);
   readonly negativos = signal<FollowUpNegatives | null>(null);
@@ -583,6 +627,8 @@ export class AlmacenSeguimientoComponent {
     const c = this.cuantos();
     return [
       { label: 'Todos', value: 'todos', count: c.todos },
+      // Lo que espera una respuesta de Prevención va primero, y sólo si hay (ley 11).
+      ...(c.equivalencia ? [{ label: 'Falta equivalencia', value: 'equivalencia', count: c.equivalencia }] : []),
       { label: 'Mal conteo', value: 'mal_conteo', count: c.mal_conteo },
       { label: 'Diferencia', value: 'diferencia', count: c.diferencia },
       { label: 'Por contar', value: 'por_contar', count: c.por_contar },
@@ -624,6 +670,10 @@ export class AlmacenSeguimientoComponent {
   readonly res = (r: FollowUpRow) => resultado(r, this.fichasLeidas());
   readonly sinFicha = (r: FollowUpRow) => sinFichaPorContar(r, this.fichasLeidas());
   readonly uxcDe = uxc;
+  readonly espera = faltaEquivalencia;
+  readonly porLugar = loContadoPorLugar;
+  readonly pregunta = preguntaDeLaDuda;
+  readonly dijo = dichoDeLaDuda;
   readonly linea = lineaDePersona;
   readonly rectificada = textoDeRectificada;
   readonly puedeRectificar = (r: FollowUpRow) => rectificable(r, this.uid());
@@ -734,6 +784,9 @@ export class AlmacenSeguimientoComponent {
 
   abrir(r: FollowUpRow): void {
     this.abierta.set(r);
+    // Si toda la sucursal dijo lo mismo, se propone; con dos respuestas distintas la escribe Prevención.
+    this.loQueTrae.set(Object.fromEntries((r.unit_doubts ?? []).filter((d) => d.said.length === 1).map((d) => [d.unit, String(d.said[0])])));
+    this.errorUnidad.set(null);
     this.ficha.set(null);
     this.errorFicha.set(null);
     const id = this.countId();
@@ -819,6 +872,48 @@ export class AlmacenSeguimientoComponent {
         this.errorSacar.set(motivoHttp(e, 'sacarlo de la lista'));
       },
     });
+  }
+
+  ponerLoQueTrae(unidad: string, texto: string): void {
+    this.loQueTrae.update((x) => ({ ...x, [unidad]: texto }));
+    this.errorUnidad.set(null);
+  }
+
+  respuestaDe(r: FollowUpRow, d: FollowUpUnitDoubt): { valor: number | null; error: string | null } {
+    return leerLoQueTrae(r.unit_base ?? '', d.unit, this.loQueTrae()[d.unit]);
+  }
+
+  /** «3.42 paquetes»: se ve lo que va a valer el conteo antes de confirmar; `null` si falta otra unidad. */
+  quedaEn(r: FollowUpRow, d: FollowUpUnitDoubt): string | null {
+    const n = totalConLaEquivalencia(r, d.unit, this.respuestaDe(r, d).valor);
+    return n === null ? null : enPalabras(n, r.unit_base);
+  }
+
+  /** `[ICR.SEG.32]` Prevención dice cuánto trae la unidad y el conteo empieza a valer. */
+  confirmarUnidad(r: FollowUpRow, d: FollowUpUnitDoubt): void {
+    const id = this.countId();
+    const trae = this.respuestaDe(r, d).valor;
+    if (!id || trae === null || this.confirmando()) return;
+    this.confirmando.set(d.unit);
+    this.errorUnidad.set(null);
+    this.api.confirmarUnidad(id, r.task_id, d.unit, trae).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (x) => {
+        this.confirmando.set(null);
+        const queda = x.quantity !== null ? `El conteo quedó en ${enPalabras(x.quantity, r.unit_base)}.` : 'Confirmado. Todavía falta otra parte del conteo.';
+        this.toast.add({ severity: 'success', summary: x.repeated ? 'Ya estaba confirmado.' : queda });
+        if (this.abierta()?.task_id === r.task_id) this.abrir(r);
+        this.cargarLista(id);
+      },
+      error: (e) => {
+        this.confirmando.set(null);
+        this.errorUnidad.set(motivoHttp(e, 'confirmar cuánto trae'));
+      },
+    });
+  }
+
+  loQueSeConto(r: FollowUpRow): string {
+    if (r.recount) return `${r.recount.counted_by.name || 'Alguien sin nombre'} contó ${cantidad(r.recount.quantity, r.unit_base)}.`;
+    return `Se contó ${loContadoPorLugar(r).map((l) => `${l.dicho} en ${l.bin}`).join(' y ')}.`;
   }
 
   abrirRepetir(r: FollowUpRow): void {

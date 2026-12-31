@@ -228,6 +228,46 @@ export function decimalesDeUnidad(u: unknown): 0 | typeof DECIMALES_DE_LO_QUE_SE
 /** Los rótulos que siempre se ofrecen para contar, en el orden de la tabla. */
 export const UNIDADES_QUE_SE_OFRECEN: readonly string[] = Object.freeze(UNIDADES_DE_MEDIDA.filter((u) => u.se_ofrece).map((u) => u.codigo));
 
+// ─────────────────────────────────────────────────────────────────────────────
+// `[ICR.SEG.32]` CUÁNTO TRAE UNA UNIDAD QUE LA FICHA NO TIENE — la pregunta y su factor, una sola vez para el servidor y las pantallas
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Qué tan grande es cada unidad: sólo decide quién trae a quién en la pregunta. Lo que se pesa cabe en todas, por eso es lo menor. */
+const TAMANO: Readonly<Record<string, number>> = Object.freeze({ KG: 0, PZA: 1, PAQ: 2, CJA: 3, CUB: 4, BTO: 5 });
+/** Un gramaje (`500`) cabe hasta en el kilo; un rótulo que no se conoce se trata como pieza. */
+const tamanoDe = (u: unknown): number => (esGramajeDeKepler(u) ? -1 : TAMANO[rotuloDeKepler(u) ?? ''] ?? 1);
+
+/**
+ * ⭐ «¿Cuántas piezas trae el paquete?», se cuente en paquetes o en piezas: siempre se pregunta cuántas chicas trae la grande, que es lo
+ * que dice el empaque. Nadie contesta «¿cuántos paquetes es una pieza?». Con dos del mismo tamaño, la que no es la base trae a la base. Puro.
+ */
+export function quienTraeAQuien(base: unknown, otra: unknown): { mayor: string; menor: string } {
+  const b = rotuloDeKepler(base) ?? '';
+  const o = rotuloDeKepler(otra) ?? '';
+  return tamanoDe(b) > tamanoDe(o) ? { mayor: b, menor: o } : { mayor: o, menor: b };
+}
+
+/** El tope de lo que puede traer una unidad: más que esto es un dedazo (un código de barras en el campo). */
+export const LO_MAS_QUE_TRAE = 100_000;
+
+/** Cuántas trae: mayor que cero, entero salvo que lo de adentro se pese (kilos). Puro. */
+export function esLoQueTrae(base: unknown, otra: unknown, trae: unknown): trae is number {
+  if (typeof trae !== 'number' || !Number.isFinite(trae) || trae <= 0 || trae > LO_MAS_QUE_TRAE) return false;
+  return Number(trae.toFixed(decimalesDeUnidad(quienTraeAQuien(base, otra).menor))) === trae;
+}
+
+/** Cuántas unidades base son una `otra`, a partir de la respuesta a la pregunta; `null` si la respuesta no sirve (no se inventa). Puro. */
+export function factorDeLoQueTrae(base: unknown, otra: unknown, trae: unknown): number | null {
+  if (!esLoQueTrae(base, otra, trae)) return null;
+  return quienTraeAQuien(base, otra).mayor === rotuloDeKepler(otra) ? trae : 1 / trae;
+}
+
+/** Las unidades que se ofrecen además de las de la ficha, en el orden de la tabla. Puro. */
+export function unidadesFueraDeLaFicha(ficha: readonly unknown[]): string[] {
+  const hay = new Set(ficha.map((u) => rotuloDeKepler(u)));
+  return UNIDADES_QUE_SE_OFRECEN.filter((u) => !hay.has(u));
+}
+
 /** Una cantidad a los decimales que guarda la base: quita el ruido de la coma flotante (0.1 × 3). Puro. */
 export function redondearCantidad(n: number): number {
   return +n.toFixed(DECIMALES_DE_LO_QUE_SE_MIDE);

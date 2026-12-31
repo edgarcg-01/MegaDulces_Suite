@@ -24,6 +24,9 @@ import { diaCorto, enPalabras, rotuloCorto, tituloDeTarea, vacioDeLaLista } from
  * el sistema suma los lugares de cada producto (DS13). Arriba y grande: el pasillo y la ubicación; el cambio de pasillo
  * se anuncia. La cantidad, en las unidades de la ficha, mezcladas si hace falta (DS17).
  *
+ * `[ICR.SEG.32]` «Más unidades»: se cuenta en lo que se encontró, aunque la ficha no lo tenga (DS27). Se pregunta cuánto trae; quien no
+ * sabe lo deja vacío y se guarda igual: lo confirma Prevención.
+ *
  * `[ICR.SEG.31]` «Agregar otra ubicación»: si el producto también está en bodega o en otro anaquel, se anota ahí mismo y se
  * guarda todo junto. Reemplaza a «Lo vi en otro lugar», que se usó 2 veces en 839 conteos y llegaba tarde (DS26).
  *
@@ -81,13 +84,21 @@ import { diaCorto, enPalabras, rotuloCorto, tituloDeTarea, vacioDeLaLista } from
                      [ngModel]="cap.texto()" (ngModelChange)="cap.texto.set($event); error.set(null)" (keydown.enter)="alTerminar()"
                      [attr.aria-invalid]="!!cap.errorNumero()" aria-describedby="bc-error" />
             </label>
-            @if (cap.unidades().length > 1) {
-              <div class="bc-chips" role="group" aria-label="En qué unidad contaste">
-                @for (u of cap.unidades(); track u.unit) {
-                  <button type="button" class="bc-chip bc-chip--unidad" [class.bc-chip--sel]="u.unit === cap.unidad()" [attr.aria-pressed]="u.unit === cap.unidad()"
-                          [attr.aria-label]="u.texto" (click)="cap.unidad.set(u.unit)">{{ corto(u.unit) }}</button>
-                }
-              </div>
+            <div class="bc-chips" role="group" aria-label="En qué unidad contaste">
+              @for (u of cap.botones(); track u.unit) {
+                <button type="button" class="bc-chip bc-chip--unidad" [class.bc-chip--sel]="u.unit === cap.unidad()" [attr.aria-pressed]="u.unit === cap.unidad()"
+                        [attr.aria-label]="u.texto" (click)="escogerUnidad(cap, u.unit)">{{ corto(u.unit) }}</button>
+              }
+              @if (cap.hayMas()) { <button type="button" class="bc-chip bc-chip--mas" (click)="verMasUnidades(cap, $event)">Más unidades</button> }
+            </div>
+            @if (cap.preguntaTrae(); as p) {
+              <label class="bc-campo">
+                <span class="bc-campo-et">{{ p }}</span>
+                <input #traeCampo type="text" (focus)="alEnfocar($event)" inputmode="decimal" enterkeyhint="done" autocomplete="off" class="bc-num"
+                       [ngModel]="cap.textoTrae()" (ngModelChange)="cap.ponerTrae($event); error.set(null)" (keydown.enter)="alTerminarTrae()"
+                       [attr.aria-invalid]="!!cap.errorTrae()" aria-describedby="bc-trae-pista bc-error" />
+              </label>
+              <p id="bc-trae-pista" class="bc-nota">Si no sabes, déjalo vacío: Prevención lo confirma antes de sumarlo.</p>
             }
             <p class="sr-only" aria-live="polite">{{ cap.anuncio() }}</p>
             @if (cap.cuenta(); as c) { <p class="bc-total">{{ c }}</p> }
@@ -134,17 +145,25 @@ import { diaCorto, enPalabras, rotuloCorto, tituloDeTarea, vacioDeLaLista } from
                          [ngModel]="otras.cap.texto()" (ngModelChange)="otras.cap.texto.set($event); otras.error.set(null)" (keydown.enter)="alTerminarOtra()"
                          [attr.aria-invalid]="!!otras.cap.errorNumero()" aria-describedby="bc-otra-error" />
                 </label>
-                @if (otras.cap.unidades().length > 1) {
-                  <div class="bc-chips" role="group" aria-label="En qué unidad contaste ahí">
-                    @for (u of otras.cap.unidades(); track u.unit) {
-                      <button type="button" class="bc-chip bc-chip--unidad" [class.bc-chip--sel]="u.unit === otras.cap.unidad()" [attr.aria-pressed]="u.unit === otras.cap.unidad()"
-                              [attr.aria-label]="u.texto" (click)="otras.cap.unidad.set(u.unit)">{{ corto(u.unit) }}</button>
-                    }
-                  </div>
+                <div class="bc-chips" role="group" aria-label="En qué unidad contaste ahí">
+                  @for (u of otras.cap.botones(); track u.unit) {
+                    <button type="button" class="bc-chip bc-chip--unidad" [class.bc-chip--sel]="u.unit === otras.cap.unidad()" [attr.aria-pressed]="u.unit === otras.cap.unidad()"
+                            [attr.aria-label]="u.texto" (click)="escogerUnidad(otras.cap, u.unit)">{{ corto(u.unit) }}</button>
+                  }
+                  @if (otras.cap.hayMas()) { <button type="button" class="bc-chip bc-chip--mas" (click)="verMasUnidades(otras.cap, $event)">Más unidades</button> }
+                </div>
+                @if (otras.cap.preguntaTrae(); as p) {
+                  <label class="bc-campo">
+                    <span class="bc-campo-et">{{ p }}</span>
+                    <input #otraTrae type="text" (focus)="alEnfocar($event)" inputmode="decimal" enterkeyhint="done" autocomplete="off" class="bc-num"
+                           [ngModel]="otras.cap.textoTrae()" (ngModelChange)="otras.cap.ponerTrae($event); otras.error.set(null)" (keydown.enter)="alTerminarOtraTrae()"
+                           [attr.aria-invalid]="!!otras.cap.errorTrae()" aria-describedby="bc-otra-trae bc-otra-error" />
+                  </label>
+                  <p id="bc-otra-trae" class="bc-nota">Si no sabes, déjalo vacío: Prevención lo confirma.</p>
                 }
                 <p class="sr-only" aria-live="polite">{{ otras.cap.anuncio() }}</p>
                 @if (otras.cap.cuenta(); as c) { <p class="bc-total">{{ c }}</p> }
-                @if (otras.error() || otras.cap.errorNumero(); as e) { <p id="bc-otra-error" class="bc-error" role="alert">{{ e }}</p> }
+                @if (otras.error() || otras.cap.errorNumero() || otras.cap.errorTrae(); as e) { <p id="bc-otra-error" class="bc-error" role="alert">{{ e }}</p> }
                 <div class="bc-otra-pie">
                   <button #agregarBtn pButton type="button" severity="secondary" [outlined]="true" (click)="agregarUbicacion()"><span class="p-button-label">Agregar</span></button>
                   @if (otras.cap.puedeAgregar()) {
@@ -170,11 +189,12 @@ import { diaCorto, enPalabras, rotuloCorto, tituloDeTarea, vacioDeLaLista } from
                   }
                 </ul>
                 @if (sumaTotal(); as t) { <p class="bc-total" role="status">Total: {{ t }}</p> }
+                @else if (cap.sinEquivalencia() || otras.sinEquivalencia()) { <p class="bc-nota" role="status">Sin total: Prevención confirma cuánto trae la unidad.</p> }
               </section>
             }
           }
 
-          @if (error() || cap.errorNumero(); as e) { <p id="bc-error" class="bc-error" role="alert">{{ e }}</p> }
+          @if (error() || cap.errorNumero() || (otras.abierto() ? null : cap.errorTrae()); as e) { <p id="bc-error" class="bc-error" role="alert">{{ e }}</p> }
 
           <div #barra class="bc-barra">
             @if (cap.unidades().length) {
@@ -245,6 +265,7 @@ import { diaCorto, enPalabras, rotuloCorto, tituloDeTarea, vacioDeLaLista } from
     .bc-chip { min-height: 2.75rem; padding: 0 var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
       background: var(--card-bg); color: var(--text-main); font-size: var(--fs-body); cursor: pointer; }
     .bc-chip--sel { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); font-weight: 700; }
+    .bc-chip--mas { color: var(--text-muted); border-style: dashed; }
     .bc-chip--unidad { min-width: 4.5rem; font-weight: 700; font-family: var(--font-mono); letter-spacing: .02em; }
     .bc-total { margin: 0; font-size: var(--fs-body); font-weight: 600; color: var(--text-main); font-variant-numeric: tabular-nums; }
     .bc-mixta, .bc-otras { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
@@ -289,6 +310,8 @@ export class AlmacenSeguimientoRecorridoComponent {
   @ViewChild('campo') private campo?: ElementRef<HTMLInputElement>;
   @ViewChild('otraCampo') private otraCampo?: ElementRef<HTMLInputElement>;
   @ViewChild('otraCuanto') private otraCuanto?: ElementRef<HTMLInputElement>;
+  @ViewChild('traeCampo') private traeCampo?: ElementRef<HTMLInputElement>;
+  @ViewChild('otraTrae') private otraTrae?: ElementRef<HTMLInputElement>;
   @ViewChild('agregarBtn', { read: ElementRef }) private agregarBtn?: ElementRef<HTMLButtonElement>;
   @ViewChild('abrirOtraBtn', { read: ElementRef }) private abrirOtraBtn?: ElementRef<HTMLButtonElement>;
   @ViewChild('guardarBtn', { read: ElementRef }) private guardarBtn?: ElementRef<HTMLButtonElement>;
@@ -313,7 +336,6 @@ export class AlmacenSeguimientoRecorridoComponent {
     return s.despues ? `${aqui} · después: ${s.despues}` : aqui;
   });
 
-  readonly cap = new CapturaMixta(() => this.sigue()?.tarea ?? null);
   /** `[ICR.SEG.16]` El folio que ya se está oyendo, para no suscribirse en cada recarga. */
   private oyendo: string | null = null;
   /** `[ICR.SEG.16]` Llegó un aviso mientras la persona tecleaba: se aplica cuando termina, nunca encima. */
@@ -321,6 +343,7 @@ export class AlmacenSeguimientoRecorridoComponent {
   /** `[ICR.SEG.31]` Las otras ubicaciones de este producto, que se guardan junto con la de aquí. */
   readonly otras = new OtrasUbicaciones(() => this.sigue()?.tarea ?? null, () => this.sigue()?.bin ?? null,
     () => (this.ruta()?.counted ?? []).filter((c) => c.task_id === this.sigue()?.tarea.task_id && !!c.bin_code).map((c) => c.bin_code as string));
+  readonly cap = new CapturaMixta(() => this.sigue()?.tarea ?? null, this.otras.trae);
   /** Lo escrito que se recuperó de este teléfono: se dice, para que nadie lo guarde sin mirarlo. */
   readonly recuperado = signal(false);
   /** «52 piezas»: la de aquí más las otras. Sin contar la de aquí todavía no hay total que decir. */
@@ -362,7 +385,7 @@ export class AlmacenSeguimientoRecorridoComponent {
     limpiarBorradoresViejos();
     effect(() => {
       const s = this.sigue();
-      const b = { texto: this.cap.texto(), unidad: this.cap.unidad(), partes: this.cap.partes(), otras: this.otras.lista() };
+      const b = { texto: this.cap.texto(), unidad: this.cap.unidad(), partes: this.cap.partes(), otras: this.otras.lista(), trae: this.otras.trae() };
       if (s) guardarBorrador(this.yo(), s.tarea.task_id, s.bin, b);
     });
     window.addEventListener('resize', this.alCambiarDeTamano);
@@ -459,7 +482,7 @@ export class AlmacenSeguimientoRecorridoComponent {
     const s = this.sigue();
     const b = s ? leerBorrador(this.yo(), s.tarea.task_id, s.bin) : null;
     if (b) this.cap.poner(b.texto, b.unidad, b.partes);
-    this.otras.reiniciar(b?.otras);
+    this.otras.reiniciar(b?.otras, b?.trae);
     this.recuperado.set(!!b);
     this.confirmarNoHay.set(false);
     setTimeout(() => this.campo?.nativeElement.focus(), 0);
@@ -503,14 +526,18 @@ export class AlmacenSeguimientoRecorridoComponent {
       if (sobra > 0) caja.scrollBy({ top: sobra });
       return;
     }
-    // Con el número, también los botones de la unidad (DS17): con el teclado abierto hay que poder elegirla.
-    const chips = campo.matches('input.bc-num') ? campo.closest('label')?.nextElementSibling : null;
-    const u = chips?.matches('.bc-chips') ? chips.getBoundingClientRect() : undefined;
+    // Con el número, también los botones de la unidad (DS17): con el teclado abierto hay que poder elegirla. Y con «¿cuántas trae?», su
+    // pista: sin leer «Si no sabes, déjalo vacío», quien no sabe inventa un número.
+    const junto = campo.closest('.bc-chips') ?? (campo.matches('input.bc-num') ? campo.closest('label')?.nextElementSibling : null);
+    const u = junto?.matches('.bc-chips, .bc-nota') ? junto.getBoundingClientRect() : undefined;
     // En el panel, además «Agregar», que va después de las unidades.
     const pie = campo.closest('.bc-otra')?.querySelector('.bc-otra-pie')?.getBoundingClientRect();
     const abajo = Math.max(c.bottom, u?.height ? u.bottom : 0, pie?.height ? pie.bottom : 0);
     const tapado = abajo + 8 - barra.getBoundingClientRect().top;
-    if (tapado > 0) caja.scrollBy({ top: tapado });
+    // [ICR.SEG.32] Con los botones en dos renglones y la pregunta de cuánto trae no todo cabe: el campo donde se escribe nunca se va por arriba.
+    const techo = caja instanceof HTMLElement ? caja.getBoundingClientRect().top : 0;
+    const sube = Math.min(tapado, Math.max(c.top - techo - 8, 0));
+    if (sube > 0) caja.scrollBy({ top: sube });
   }
 
   /**
@@ -525,8 +552,40 @@ export class AlmacenSeguimientoRecorridoComponent {
     return window;
   }
 
+  /** `[ICR.SEG.32]` Escoge la unidad y sigue con lo que falta: el número, o cuánto trae. Si no falta nada, el teclado no se vuelve a abrir. */
+  escogerUnidad(cap: CapturaMixta, unidad: string): void {
+    cap.escoger(unidad);
+    const aqui = cap === this.cap;
+    if (!cap.texto().trim()) this.enfocar(() => (aqui ? this.campo : this.otraCuanto));
+    else if (cap.preguntaTrae()) this.enfocar(() => (aqui ? this.traeCampo : this.otraTrae));
+  }
+
+  /** El botón desaparece al desplegar: el foco pasa a la primera unidad nueva, para quien va con teclado. */
+  verMasUnidades(cap: CapturaMixta, ev: Event): void {
+    const grupo = (ev.currentTarget as HTMLElement).parentElement;
+    const antes = cap.botones().length;
+    cap.todasLasUnidades.set(true);
+    setTimeout(() => {
+      const primera = grupo?.querySelectorAll<HTMLElement>('.bc-chip--unidad')[antes];
+      primera?.focus();
+      this.destapar(primera ?? null);
+    }, 0);
+  }
+
+  alTerminarTrae(): void {
+    this.guardarBtn?.nativeElement.focus();
+  }
+
+  alTerminarOtraTrae(): void {
+    this.agregarBtn?.nativeElement.focus();
+  }
+
   /** Con una sola unidad, «Listo» del teclado guarda; con varias, el foco va a «Guardar conteo» (puede seguir con otra). */
   alTerminar(): void {
+    if (this.cap.preguntaTrae()) {
+      this.enfocar(() => this.traeCampo);
+      return;
+    }
     if (this.cap.unidades().length > 1) {
       this.guardarBtn?.nativeElement.focus();
       return;
@@ -568,7 +627,8 @@ export class AlmacenSeguimientoRecorridoComponent {
   }
 
   alTerminarOtra(): void {
-    if (this.otras.cap.unidades().length > 1) this.agregarBtn?.nativeElement.focus();
+    if (this.otras.cap.preguntaTrae()) this.enfocar(() => this.otraTrae);
+    else if (this.otras.cap.unidades().length > 1) this.agregarBtn?.nativeElement.focus();
     else this.agregarUbicacion();
   }
 
@@ -613,7 +673,7 @@ export class AlmacenSeguimientoRecorridoComponent {
     const s = this.sigue();
     if (!s || !this.puedeGuardar() || !this.panelListo()) return;
     const l = this.cap.lectura();
-    this.enviar({ bin_code: s.bin, ...(l?.cuerpo ?? { quantity: 0, unit: this.cap.unidad() ?? undefined }) }, l?.dicho ?? null, s.bin);
+    this.enviar({ bin_code: s.bin, ...(l ? this.cap.conLoQueTrae(l.cuerpo) : { quantity: 0, unit: this.cap.unidad() ?? undefined }) }, l?.dicho ?? null, s.bin);
   }
 
   /** ⛔ Lo que se quedó a medias en el panel nunca se pierde en silencio: si está completo entra, y si no, se dice qué le falta. */
@@ -637,7 +697,7 @@ export class AlmacenSeguimientoRecorridoComponent {
     const otras = this.otras.lista();
     this.enviando.set(true);
     this.error.set(null);
-    this.api.contarParada(t.task_id, otras.length ? { ...cuerpo, also: otras.map((o) => ({ bin_code: o.bin, ...o.cuerpo })) } : cuerpo)
+    this.api.contarParada(t.task_id, otras.length ? { ...cuerpo, also: otras.map((o) => ({ bin_code: o.bin, ...this.cap.conLoQueTrae(o.cuerpo) })) } : cuerpo)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {

@@ -542,6 +542,26 @@ guardar el último lugar del mapa el producto cierra (DS24), así que la bodega 
 ⚠️ **Lo que no hace:** no cambia el mapa. Si el producto vive en esa bodega, el siguiente inventario lo encuentra porque el
 recorrido ya usa los lugares contados (S.4), pero la ubicación asignada sigue siendo la de antes.
 
+### S.8 «Más unidades»: contar en la unidad que se encontró (`[ICR.SEG.32]`, 2026-12-31)
+
+**De dónde sale.** Edgar, 2026-12-31, por tercera vez (18, 21 y 31-dic): *«siempre debemos agregar que seleccionen las unidades de
+medida que encuentren»*. El teléfono sólo ofrecía las unidades de la ficha de Kepler: de 181 productos por contar, 106 iban por
+paquete sin dejar anotar piezas sueltas y 7 no mostraban ningún botón. **DS27** (firmada el mismo día): la unidad siempre se escoge,
+aunque la ficha traiga una sola; lo que Kepler no sabe convertir lo confirma Prevención antes de que el conteo valga.
+
+- **En el teléfono:** los botones de unidad salen siempre y «Más unidades» abre las que la ficha no trae, también en cada ubicación
+  que se agrega. Si Kepler no sabe cuánto trae esa unidad, se pregunta («¿Cuántas piezas trae el paquete?»). Quien no sabe lo deja
+  vacío y se guarda lo que encontró.
+- **Nada se convierte con un número supuesto.** Ese conteo se guarda sin total (`quantity` nula, `sin_equivalencia`) y el producto
+  no cierra. No es cero ni diferencia: la lista de Prevención dice «Falta la equivalencia».
+- **En Prevención** (Almacén › Seguimiento): en la ficha del producto se ve lo contado en cada lugar y se escribe cuánto trae la
+  unidad. Si la sucursal dio una sola respuesta, ya viene puesta. Antes de confirmar se ve en cuánto queda el conteo.
+- **Lo confirmado vale sólo para ese conteo.** No cambia la ficha ni el catálogo: la unidad y lo que trae una caja son de Recepción.
+- **La lista no termina** mientras un producto espere su equivalencia. Se puede «Volver a contar» sin confirmarla.
+
+⚠️ **Puede quedar en fracción:** 5 piezas de un producto que va por paquete de 12 son 0.42 paquetes. Es lo que hay; al rectificar se
+decide si Kepler lo acepta así.
+
 ---
 
 ## 0. La conclusión, antes de los detalles

@@ -24,6 +24,7 @@
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
+import { esLoQueTrae, quienTraeAQuien, rotuloDeKepler, unidadDeMedida, UNIDADES_QUE_SE_OFRECEN } from '@megadulces/contracts';
 import { TenantContextService, TenantKnexService, todayMx } from '@megadulces/platform-core';
 import { unidadesDelProducto, type UnidadDelTelefono } from '../catalogo-del-telefono';
 import {
@@ -52,7 +53,10 @@ import {
   agregarNegativos, desdeCuandoHayNegativosNuevos, designarPersonas, elAjusteYaEstaEnKepler, ErrorDelSeguimiento, leerNegativosPorContar, sembrarSeguimiento, terminarSiToca as terminarLaListaSiToca,
   type Designacion, type NegativoPorContar, type Siembra,
 } from './seguimiento.db';
-import { capturaEnBase, leerCaptura, leerOtrasUbicaciones, type CapturaEnBase } from './captura';
+import {
+  capturaEnBase, conLaEquivalencia, leerCaptura, leerOtrasUbicaciones, mensajeSinEquivalencia, mismaCaptura, SIN_EQUIVALENCIA_TODAVIA, sumaDeLasPartes,
+  type CapturaEnBase, type ParteContada, type ParteGuardada,
+} from './captura';
 import { armarRecorrido, indexarMapa, ordenDeAtencion, paradasDeLaTarea, paradasQueFaltan, rutaConElApartado, type UbicacionDelMapa } from './recorrido';
 
 const SEG = 'commercial.inventory_count_followups';
@@ -171,6 +175,26 @@ export interface FollowUpRecount {
   kepler_read_at: string | null;
 }
 
+/**
+ * `[ICR.SEG.32]` Una unidad que la sucursal encontró y la ficha de Kepler no tiene (DS27). La pregunta siempre es cuántas chicas trae la
+ * grande: «¿Cuántas `held_unit` trae una `holder_unit`?».
+ */
+export interface FollowUpUnitDoubt {
+  unit: string;
+  holder_unit: string;
+  held_unit: string;
+  /** Lo que dijo la sucursal, sin repetir; vacío = nadie supo. */
+  said: number[];
+}
+
+/** Lo contado en un lugar de un producto que espera una equivalencia. `factor` nulo = esa unidad es la que falta. */
+export interface FollowUpPlaceCount {
+  bin_code: string | null;
+  parts: { unit: string; quantity: number; factor: number | null }[];
+  counted_by: Persona;
+  counted_at: string | null;
+}
+
 export interface FollowUpRow {
   task_id: string;
   item_id: string;
@@ -206,6 +230,10 @@ export interface FollowUpRow {
   map_bins: string[];
   counted_bins: string[];
   recount: FollowUpRecount | null;
+  /** `[ICR.SEG.32]` Lo que Prevención tiene que confirmar antes de que el conteo valga. Vacío = nada. */
+  unit_doubts: FollowUpUnitDoubt[];
+  /** Con una duda de unidad, lo contado en cada lugar tal como lo encontraron; si no, vacío. */
+  place_counts: FollowUpPlaceCount[];
   verdict: Veredicto | null;
   /** Recuento menos Kepler al recontar, en la unidad base: lo que se escribiría en Kepler. */
   rectification: number | null;
@@ -252,6 +280,22 @@ export interface FollowUpRemoval {
 }
 
 export interface RecountAgainDto { reason?: string }
+
+/** `holds` contesta «¿Cuántas piezas trae el paquete?» para esa unidad (`FollowUpUnitDoubt`). */
+export interface ConfirmUnitDto { unit?: string; holds?: number }
+
+export interface FollowUpUnitConfirmation {
+  task_id: string;
+  /** `hecha` = ya no falta nada y el conteo vale; si no, falta otra unidad u otro lugar. */
+  status: string;
+  /** La suma en la unidad base, cuando quedó `hecha`. */
+  quantity: number | null;
+  /** Las unidades que todavía esperan. */
+  pending_units: string[];
+  /** Doble clic: ya estaba confirmada con esa misma respuesta. */
+  repeated: boolean;
+  list_closed: boolean;
+}
 
 export interface FollowUpRecountAgain {
   /** La tarea nueva, la que hay que contar. */
@@ -348,7 +392,8 @@ export interface FollowUpRouteStep { key: string; zone: string | null; aisle: st
 export interface FollowUpCountedStop {
   task_id: string;
   bin_code: string | null;
-  quantity: number;
+  /** `null` = se contó en una unidad que Kepler no conoce y Prevención todavía no confirma cuánto trae. */
+  quantity: number | null;
   unit: string;
   unit_factor_source: string | null;
   counted_by: string;
@@ -361,20 +406,24 @@ export interface CountFollowUpStopDto {
   /** La ubicación de la parada; `null` = «Lo que no tiene lugar» (sólo para un producto sin ubicación en el mapa). */
   bin_code?: string | null;
   quantity?: number;
+  /** Cualquiera de las que se ofrecen (`UNIDADES_QUE_SE_OFRECEN`), esté o no en la ficha de Kepler. */
   unit?: string;
-  parts?: { unit: string; quantity: number }[];
+  /** `[ICR.SEG.32]` Si la unidad no está en la ficha, cuántas trae según la persona; sin él, no supo. */
+  holds?: number | null;
+  parts?: { unit: string; quantity: number; holds?: number | null }[];
   /**
    * `[ICR.SEG.31]` Las otras ubicaciones donde la persona encontró el mismo producto («me manda a tienda y también hay en
    * bodega»), cada una con lo que hay ahí. Se guardan con ésta o no se guarda ninguna.
    */
-  also?: { bin_code?: string; quantity?: number; unit?: string; parts?: { unit: string; quantity: number }[] }[];
+  also?: { bin_code?: string; quantity?: number; unit?: string; holds?: number | null; parts?: { unit: string; quantity: number; holds?: number | null }[] }[];
 }
 
 /** `[ICR.SEG.31]` Una ubicación de la sucursal: `zone` = `T` tienda, `B` bodega. */
 export interface FollowUpPlace { code: string; zone: string | null; aisle: string | null }
 
 export interface CountedFollowUpStop {
-  stop: { task_id: string; bin_code: string | null; quantity: number; unit: string; unit_factor: number; repeated: boolean };
+  /** `quantity` y `unit_factor` nulos = guardado como se encontró; falta que Prevención confirme cuánto trae la unidad. */
+  stop: { task_id: string; bin_code: string | null; quantity: number | null; unit: string; unit_factor: number | null; repeated: boolean };
   /** La tarea: `hecha` con la suma cuando ya se contaron todas sus ubicaciones; si no, las que faltan. */
   task: { status: string; quantity: number | null; pending_stops: (string | null)[] };
   list: { status: 'abierta' | 'terminada'; close_reason: string | null };
@@ -408,8 +457,36 @@ interface TareaParaContar {
  * La línea que deja cada captura en la nota de la tarea: «2026-12-18 contó 1 CJA + 2 PAQ (352 PZA) en TA033, por <uid>».
  * ⛔ Prevención la lee con `lineaDeHistoria` (el teléfono y la bandeja): cambiar su forma la deja sin leer.
  */
-function notaDelRecuento(ahora: Date, tecleado: string, cantidad: number, base: string, codigo: string | null, uid: string): string {
-  return `${ahora.toISOString().slice(0, 10)} contó ${tecleado} (${cantidad} ${base})${codigo ? ` en ${codigo}` : ''}, por ${uid}`;
+function notaDelRecuento(ahora: Date, tecleado: string, cantidad: number | null, base: string, codigo: string | null, uid: string): string {
+  return `${ahora.toISOString().slice(0, 10)} contó ${tecleado} (${cantidad === null ? 'falta la equivalencia' : `${cantidad} ${base}`})${codigo ? ` en ${codigo}` : ''}, por ${uid}`;
+}
+
+/** «1 paquete», «12 piezas», «0.5 kilos»; un gramaje (`500`) conserva su rótulo. */
+const enPalabras = (n: number, u: string): string => {
+  const f = unidadDeMedida(u);
+  return `${n} ${f ? (n === 1 ? f.singular : f.plural) : `de ${u}`}`;
+};
+
+/** La columna de `[ICR.SEG.32]`, leída sin exigir que ya exista: una base sin esa migración la lee vacía. */
+const QTY_PARTS = `to_jsonb(r) -> 'qty_parts' AS qty_parts`;
+
+/** Lo que Prevención ve de un producto que espera una equivalencia: qué unidades faltan y lo que dijo cada persona. */
+function dudaDeLaFila(lugares: FollowUpPlaceCount[] | undefined, base: string | null): Pick<FollowUpRow, 'unit_doubts' | 'place_counts'> {
+  if (!lugares || !base) return { unit_doubts: [], place_counts: [] };
+  const faltan = new Map<string, Set<number>>();
+  for (const p of lugares.flatMap((l) => l.parts as (FollowUpPlaceCount['parts'][number] & { said?: number | null })[])) {
+    if (p.factor !== null) continue;
+    const dicho = faltan.get(p.unit) ?? new Set<number>();
+    if (p.said) dicho.add(p.said);
+    faltan.set(p.unit, dicho);
+  }
+  return {
+    unit_doubts: [...faltan].map(([unit, said]) => {
+      const q = quienTraeAQuien(base, unit);
+      return { unit, holder_unit: q.mayor, held_unit: q.menor, said: [...said] };
+    }),
+    place_counts: lugares.map((l) => ({ ...l, parts: l.parts.map((p) => ({ unit: p.unit, quantity: p.quantity, factor: p.factor })) })),
+  };
 }
 
 /** Las filas de la escalera de Kepler que pide `unidadesDelProducto`. */
@@ -643,6 +720,7 @@ export class SeguimientoService {
     const sucursal = folio ? await this.sucursalDe(trx, folio.warehouse_id) : null;
     const unidades = await this.unidadesDelODS(trx, filas.map((f) => f['sku'] as string | null), sucursal);
     const nombre = await this.nombres(trx, filas.flatMap((f) => [f['taken_by'] as string | null, f['recounted_by'] as string | null, f['rectified_by'] as string | null]));
+    const dudas = await this.dudasDeUnidad(trx, filas.filter((f) => VIVAS.includes(String(f['status']))).map((f) => String(f['task_id'])));
     const salida: FollowUpRow[] = filas.map((f) => {
       const u = unidades.get(String(f['sku'] ?? '').trim()) ?? { base: null, unidades: [] };
       const hecha = f['status'] === 'hecha' && num(f['quantity']) !== null;
@@ -688,6 +766,7 @@ export class SeguimientoService {
               kepler_read_at: iso(f['book_read_at']),
             }
           : null,
+        ...dudaDeLaFila(dudas.get(String(f['task_id'])), u.base),
         verdict: lectura.veredicto,
         rectification: lectura.rectificacion,
         rectification_value: lectura.rectificacion !== null && costo !== null && costo > 0 ? Math.round(lectura.rectificacion * costo * 100) / 100 : null,
@@ -713,6 +792,30 @@ export class SeguimientoService {
       excluidos: new Map(filas.map((f) => [String(f['item_id']), (f['excluded'] as string[] | null) ?? []])),
       contaron: new Map(filas.map((f) => [String(f['item_id']), (f['counted_by'] as string[] | null) ?? []])),
     };
+  }
+
+  /** `[ICR.SEG.32]` De esas tareas, las que esperan una equivalencia, con lo contado en cada uno de sus lugares. */
+  private async dudasDeUnidad(trx: Knex.Transaction, taskIds: readonly string[]): Promise<Map<string, FollowUpPlaceCount[]>> {
+    const salida = new Map<string, FollowUpPlaceCount[]>();
+    if (!taskIds.length) return salida;
+    const filas = (await trx(`${RECUENTOS} as r`)
+      .leftJoin('commercial.warehouse_bins as b', 'b.id', 'r.bin_id')
+      .where('r.list', LISTA_PARADA)
+      .whereIn('r.parent_id', trx(RECUENTOS).select('parent_id').where({ list: LISTA_PARADA, qty_factor_source: SIN_EQUIVALENCIA_TODAVIA }).whereRaw('parent_id = ANY(?::uuid[])', [[...taskIds]]))
+      .orderBy('r.recounted_at')
+      .select('r.parent_id', 'b.code', 'r.quantity', 'r.qty_unit', 'r.qty_factor', 'r.recounted_by', 'r.recounted_at', trx.raw(QTY_PARTS))) as
+      { parent_id: string; code: string | null; quantity: string | null; qty_unit: string; qty_factor: string | null; recounted_by: string; recounted_at: Date; qty_parts: ParteGuardada[] | null }[];
+    const nombre = await this.nombres(trx, filas.map((f) => f.recounted_by));
+    for (const f of filas) {
+      const factor = num(f.qty_factor);
+      const parts = f.qty_parts?.map((p) => ({ unit: p.unit, quantity: p.quantity, factor: p.factor, said: p.holds }))
+        ?? [{ unit: f.qty_unit, quantity: factor ? redondear((num(f.quantity) ?? 0) / factor) : num(f.quantity) ?? 0, factor, said: null }];
+      const lugar: FollowUpPlaceCount = {
+        bin_code: f.code === null ? null : String(f.code).trim(), parts, counted_by: { user_id: String(f.recounted_by), name: nombre.get(String(f.recounted_by)) ?? null }, counted_at: iso(f.recounted_at),
+      };
+      salida.set(String(f.parent_id), [...(salida.get(String(f.parent_id)) ?? []), lugar]);
+    }
+    return salida;
   }
 
   /** La tabla de una lista: cada producto con lo que dijo Kepler, el inventario y la sucursal. */
@@ -965,7 +1068,11 @@ export class SeguimientoService {
       const t = await this.recuentoDelSeguimiento(trx, id, taskId);
       const lista = (await trx(SEG).where({ count_id: id }).forUpdate().first('status')) as { status: string } | undefined;
       if (lista?.status !== 'abierta') throw conflicto('LISTA_TERMINADA', 'La lista ya terminó: sus conteos ya no se piden otra vez.');
-      if (t.status !== 'hecha' || num(t.quantity) === null) throw conflicto('SIN_RECUENTO', 'La sucursal todavía no termina de contar este producto.');
+      // `[ICR.SEG.32]` Con una unidad por confirmar también se pide: si la unidad está mal puesta, no hay equivalencia que la arregle.
+      const espera = t.status === 'tomada' && (await this.dudasDeUnidad(trx, [t.id])).has(t.id);
+      if (!espera && (t.status !== 'hecha' || num(t.quantity) === null)) throw conflicto('SIN_RECUENTO', 'La sucursal todavía no termina de contar este producto.');
+      const ultima = espera ? await this.ultimaParada(trx, t.id) : null;
+      if (ultima) t.recounted_by = ultima.recounted_by;
       if (t.rectified_at) throw conflicto('YA_RECTIFICADA', 'Este conteo ya se rectificó. Deshaz la rectificación y vuelve a pedirlo.');
       // `[ICR.SEG.29]` Su cantidad ya está en Kepler con la rectificación del inventario: quitarla de aquí la dejaría sin origen.
       if ((await anteLaRectificacion(trx, id, t.id)) === 'salio_con_ella') throw conflicto('YA_EN_KEPLER', 'Este conteo ya salió a Kepler en la rectificación del inventario: ya no se pide otra vez.');
@@ -981,6 +1088,7 @@ export class SeguimientoService {
       // Primero deja su lugar (una tarea por producto) y luego nace la otra, en la misma transacción.
       await trx(RECUENTOS).where({ id: t.id }).update({
         list: LISTA_SUSTITUIDA, status: 'cancelada', cancel_reason: motivo, updated_at: trx.raw('clock_timestamp()'), updated_by: uid,
+        ...(ultima ? { recounted_by: ultima.recounted_by, recounted_at: ultima.recounted_at, qty_factor_source: SIN_EQUIVALENCIA_TODAVIA } : {}),
         note: nota(`${quien} pidió volver a contarlo: ${motivo}`),
       });
       const [nueva] = (await trx(RECUENTOS).insert({
@@ -993,6 +1101,69 @@ export class SeguimientoService {
     });
     if (!r.repeated) this.avisar(id, r.task_id, 'libre', null);
     return r;
+  }
+
+  /**
+   * `[ICR.SEG.32]` **Prevención dice cuánto trae una unidad que Kepler no conoce** (DS27) y el conteo empieza a valer: se convierte en cada
+   * lugar donde se contó así, y si ya no falta nada el producto cierra con su suma. Lo tecleado no cambia; queda quién lo confirmó y cuándo.
+   *
+   * ⛔ Vale sólo para este conteo: no toca la ficha de Kepler ni el catálogo (la unidad y lo que trae son de Recepción). Lo confirmado no
+   * se corrige encima: si estuvo mal, se vuelve a contar.
+   */
+  async confirmarUnidad(countId: string, taskId: string, dto: ConfirmUnitDto): Promise<FollowUpUnitConfirmation> {
+    const id = this.folioId(countId);
+    const uid = this.userId();
+    if (!UUID.test(taskId ?? '')) throw new BadRequestException('task_id inválido');
+    const unidad = rotuloDeKepler(dto?.unit) ?? '';
+    if (!UNIDADES_QUE_SE_OFRECEN.includes(unidad)) throw new BadRequestException('unit: una de las unidades en que se puede contar');
+    const trae = Number(dto?.holds);
+    const r = await this.tk.run(async (trx): Promise<FollowUpUnitConfirmation> => {
+      await candado13(trx, id);
+      const t = await this.recuentoDelSeguimiento(trx, id, taskId);
+      const base = (await this.unidadesDelODS(trx, [t.sku], await this.sucursalDe(trx, t.warehouse_id))).get(String(t.sku ?? '').trim())?.base;
+      if (!base) throw conflicto('SIN_FICHA_EN_KEPLER', 'Este producto no tiene ficha de Kepler en la sucursal: no se sabe a qué unidad convertir.');
+      if (!esLoQueTrae(base, unidad, trae)) throw new BadRequestException('holds: un número mayor que cero, entero salvo que se pese');
+      const paradas = (await trx(`${RECUENTOS} as r`).where({ 'r.parent_id': t.id, 'r.list': LISTA_PARADA }).forUpdate()
+        .select('r.id', trx.raw(QTY_PARTS))) as { id: string; qty_parts: ParteGuardada[] | null }[];
+      const enEsa = paradas.flatMap((p) => p.qty_parts ?? []).filter((p) => p.unit === unidad);
+      const faltan = (ps: typeof paradas) => [...new Set(ps.flatMap((p) => p.qty_parts ?? []).filter((p) => p.factor === null).map((p) => p.unit))];
+      if (!enEsa.length) throw conflicto('SIN_DUDA_DE_UNIDAD', 'Nadie contó este producto en esa unidad.');
+      if (enEsa.every((p) => p.factor !== null)) {
+        if (enEsa.some((p) => p.holds !== trae)) throw conflicto('UNIDAD_YA_CONFIRMADA', 'Esa unidad ya se confirmó con otro número. Si estuvo mal, pide volver a contar el producto.');
+        return { task_id: t.id, status: t.status, quantity: num(t.quantity), pending_units: faltan(paradas), repeated: true, list_closed: false };
+      }
+      const ahora = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t as Date;
+      for (const p of paradas) {
+        const partes = p.qty_parts && conLaEquivalencia(p.qty_parts, base, unidad, trae, uid, ahora.toISOString());
+        if (!partes || !p.qty_parts?.some((x) => x.unit === unidad && x.factor === null)) continue;
+        const suma = sumaDeLasPartes(partes);
+        p.qty_parts = partes;
+        await trx(RECUENTOS).where({ id: p.id }).update({
+          qty_parts: JSON.stringify(partes), quantity: suma, qty_factor: suma === null ? null : 1,
+          qty_factor_source: suma === null ? SIN_EQUIVALENCIA_TODAVIA : 'prevencion', updated_at: ahora, updated_by: uid,
+        });
+      }
+      const q = quienTraeAQuien(base, unidad);
+      const quien = (await this.nombres(trx, [uid])).get(uid) ?? 'Sin nombre';
+      await trx(RECUENTOS).where({ id: t.id }).update({
+        note: trx.raw(`concat_ws(chr(10), NULLIF(note, ''), to_char(clock_timestamp() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') || ' ' || ?::text)`,
+          [`${quien} confirmó que ${enPalabras(1, q.mayor)} trae ${enPalabras(trae, q.menor)}`]),
+        updated_at: ahora, updated_by: uid,
+      });
+      await this.cerrarLasCompletas(trx, id, uid);
+      const fin = await this.terminarSiToca(trx, id, uid);
+      const despues = (await trx(RECUENTOS).where({ id: t.id }).first('status', 'quantity')) as { status: string; quantity: string | null };
+      this.logger.log(`[ICR.SEG.32] ${t.sku}: 1 ${q.mayor} trae ${trae} ${q.menor}, confirmado por ${uid}; quedó ${despues.status}.`);
+      return { task_id: t.id, status: despues.status, quantity: num(despues.quantity), pending_units: faltan(paradas), repeated: false, list_closed: fin.estado === 'terminada' };
+    });
+    if (!r.repeated && r.status === 'hecha') this.avisar(id, r.task_id, 'hecha', null);
+    return r;
+  }
+
+  /** La última captura de un producto contado por lugares: quién, cuándo y lo que Kepler tenía entonces. */
+  private async ultimaParada(trx: Knex.Transaction, taskId: string): Promise<{ recounted_by: string; recounted_at: Date; book_qty: string | null; book_read_at: Date | null }> {
+    return (await trx(RECUENTOS).where({ parent_id: taskId, list: LISTA_PARADA }).orderBy('recounted_at', 'desc')
+      .first('recounted_by', 'recounted_at', 'book_qty', 'book_read_at')) as { recounted_by: string; recounted_at: Date; book_qty: string | null; book_read_at: Date | null };
   }
 
   // ── Negativos de Kepler ───────────────────────────────────────────────────────────────────
@@ -1169,14 +1340,17 @@ export class SeguimientoService {
       // `[ICR.SEG.14]` Lo que se empezó a contar por lugar se termina por lugar: la suma la hace el recorrido.
       if (await this.tieneParadas(trx, t.id)) throw conflicto('USA_EL_RECORRIDO', 'Este producto ya lo empezaste a contar por lugar: termínalo en el recorrido.');
       const { u, captura } = await this.capturaDeLaTarea(trx, t, leida.partes);
-      const cantidad = captura.cantidad;
+      const { cantidad, factor } = captura;
+      // `[ICR.SEG.32]` Este camino cierra el producto de una vez y un producto cerrado lleva cantidad: lo que espera una equivalencia va por lugar.
+      if (cantidad === null || factor === null)
+        throw conflicto('UNIDAD_SIN_EQUIVALENCIA', mensajeSinEquivalencia(u.base, captura.partes?.find((p) => p.factor === null)?.unit ?? '', u.unidades));
 
       // Doble clic: la misma captura devuelve lo mismo; lo asentado no se cambia. Se compara la suma en la unidad base:
       // «1 caja + 2 paquetes» repetido como «352 piezas» es la misma captura.
       if (t.status === 'hecha' && t.recounted_by === uid) {
         if (num(t.quantity) !== cantidad) throw conflicto('TAREA_YA_HECHA', 'Ese producto ya lo contaste; lo asentado no se cambia. Avisa a Prevención si te equivocaste.');
         const fin = await this.terminarSiToca(trx, t.count_id, uid);
-        return this.respuesta(trx, uid, t.id, cantidad, t.qty_unit ?? captura.unidad, num(t.qty_factor) ?? captura.factor, true, fin);
+        return this.respuesta(trx, uid, t.id, cantidad, t.qty_unit ?? captura.unidad, num(t.qty_factor) ?? factor, true, fin);
       }
 
       await this.listaYTareaVivas(trx, t, uid);
@@ -1203,7 +1377,7 @@ export class SeguimientoService {
       });
       if (kepler === null) this.logger.warn(`[ICR.SEG.3] tarea ${t.id}: contada sin leer Kepler; su rectificación queda NO MEDIDA.`);
       const despues = await this.terminarSiToca(trx, t.count_id, uid);
-      const r = await this.respuesta(trx, uid, t.id, cantidad, captura.unidad, captura.factor, false, despues);
+      const r = await this.respuesta(trx, uid, t.id, cantidad, captura.unidad, factor, false, despues);
       this.avisar(t.count_id, t.id, 'hecha', (await this.nombres(trx, [uid])).get(uid) ?? null);
       return r;
     });
@@ -1325,11 +1499,11 @@ export class SeguimientoService {
       .whereIn('r.parent_id', [...taskIds])
       .orderBy('r.recounted_at')
       .select('r.parent_id', 'b.code', 'r.quantity', 'r.qty_unit', 'r.qty_factor_source', 'r.recounted_by')) as
-      { parent_id: string; code: string | null; quantity: string; qty_unit: string; qty_factor_source: string | null; recounted_by: string }[];
+      { parent_id: string; code: string | null; quantity: string | null; qty_unit: string; qty_factor_source: string | null; recounted_by: string }[];
     return filas.map((f) => ({
       task_id: String(f.parent_id),
       bin_code: f.code === null ? null : String(f.code).trim(),
-      quantity: Number(f.quantity),
+      quantity: num(f.quantity),
       unit: f.qty_unit,
       unit_factor_source: f.qty_factor_source,
       counted_by: String(f.recounted_by),
@@ -1353,6 +1527,9 @@ export class SeguimientoService {
    * `[ICR.SEG.31]` Con `also`, el producto se guarda en todas sus ubicaciones a la vez, en esta transacción (Edgar, 2026-12-31: «me
    * manda a tienda pero yo sé que existe en bodega»). ⛔ Una por una no servía: al guardar el último lugar del mapa el producto
    * cierra (DS24) y la bodega ya no se podía agregar.
+   *
+   * `[ICR.SEG.32]` En una unidad que la ficha no tiene, el lugar queda contado como se encontró y con la cantidad vacía; el producto no
+   * cierra hasta que Prevención confirma cuánto trae (`confirmarUnidad`).
    */
   async contarParada(taskId: string, dto: CountFollowUpStopDto): Promise<CountedFollowUpStop> {
     const uid = this.userId();
@@ -1372,30 +1549,29 @@ export class SeguimientoService {
     return this.tk.run(async (trx) => {
       await this.deUnaEnUna(trx, uid);
       const t = await this.tareaParaContar(trx, taskId);
-      const { u, captura } = await this.capturaDeLaTarea(trx, t, leida.partes);
+      const { u, captura, convertir } = await this.capturaDeLaTarea(trx, t, leida.partes);
       const bin = codigo ? await this.ubicacionDelAlmacen(trx, t.warehouse_id, codigo) : null;
       const lugares: { bin: { id: string; code: string } | null; captura: CapturaEnBase }[] = [{ bin, captura }];
       for (const o of otras.lugares) {
         const b = await this.ubicacionDelAlmacen(trx, t.warehouse_id, o.codigo);
         if (lugares.some((x) => x.bin?.id === b.id)) throw conflicto('UBICACION_REPETIDA', `La ubicación ${b.code} viene dos veces: anota ahí todo lo que hay.`);
-        const c = capturaEnBase(o.partes, u.base, u.unidades);
-        if ('sinEquivalencia' in c) throw conflicto('UNIDAD_SIN_EQUIVALENCIA', c.sinEquivalencia);
-        lugares.push({ bin: b, captura: c });
+        lugares.push({ bin: b, captura: convertir(o.partes) });
       }
 
       // Doble clic: la parada ya está. Misma suma en la unidad base = la misma captura.
-      const yaEstan = (await trx(RECUENTOS).where({ parent_id: t.id, list: LISTA_PARADA })
-        .select('bin_id', 'quantity', 'qty_unit', 'qty_factor', 'recounted_by')) as { bin_id: string | null; quantity: string; qty_unit: string; qty_factor: string; recounted_by: string }[];
+      const yaEstan = (await trx(`${RECUENTOS} as r`).where({ 'r.parent_id': t.id, 'r.list': LISTA_PARADA })
+        .select('r.bin_id', 'r.quantity', 'r.qty_unit', 'r.qty_factor', 'r.recounted_by', trx.raw(QTY_PARTS))) as
+        { bin_id: string | null; quantity: string | null; qty_unit: string; qty_factor: string | null; recounted_by: string; qty_parts: ParteGuardada[] | null }[];
       const yaDe = (b: { id: string } | null) => yaEstan.find((x) => (x.bin_id ?? null) === (b?.id ?? null));
       for (const l of lugares) {
         const ya = yaDe(l.bin);
-        if (ya && (ya.recounted_by !== uid || num(ya.quantity) !== l.captura.cantidad))
+        if (ya && (ya.recounted_by !== uid || !mismaCaptura({ quantity: num(ya.quantity), qty_parts: ya.qty_parts }, l.captura)))
           throw conflicto('PARADA_YA_CONTADA', `Ese producto ya está contado en ${l.bin && l.bin !== bin ? l.bin.code : 'este lugar'}; lo asentado no se cambia. Avisa a Prevención si te equivocaste.`);
       }
       const nuevos = lugares.filter((l) => !yaDe(l.bin));
       if (!nuevos.length) {
-        const ya = yaDe(bin) as { qty_unit: string; qty_factor: string };
-        return this.respuestaDeParada(trx, uid, t, codigo, captura.cantidad, ya.qty_unit, num(ya.qty_factor) ?? captura.factor, true);
+        const ya = yaDe(bin) as (typeof yaEstan)[number];
+        return this.respuestaDeParada(trx, uid, t, codigo, num(ya.quantity), ya.qty_unit, num(ya.qty_factor), true);
       }
 
       await this.listaYTareaVivas(trx, t, uid, true);
@@ -1419,6 +1595,7 @@ export class SeguimientoService {
         qty_unit: l.captura.unidad,
         qty_factor: l.captura.factor,
         qty_factor_source: l.captura.fuente,
+        ...(l.captura.partes ? { qty_parts: JSON.stringify(l.captura.partes) } : {}),
         recounted_by: uid,
         recounted_at: ahora,
         book_qty: kepler,
@@ -1442,7 +1619,7 @@ export class SeguimientoService {
   }
 
   private async respuestaDeParada(
-    trx: Knex.Transaction, uid: string, t: TareaParaContar, binCode: string | null, cantidad: number, unidad: string, factor: number, repetida: boolean,
+    trx: Knex.Transaction, uid: string, t: TareaParaContar, binCode: string | null, cantidad: number | null, unidad: string, factor: number | null, repetida: boolean,
   ): Promise<CountedFollowUpStop> {
     const tarea = (await trx(RECUENTOS).where({ id: t.id }).first('status', 'quantity')) as { status: string; quantity: string | null };
     const tarea_ = { task_id: t.id, ...(await this.ubicacionesDelProducto(trx, t)) };
@@ -1463,6 +1640,8 @@ export class SeguimientoService {
    *
    * Hasta el 2026-12-28 cerraban cuando la persona terminaba su recorrido (DS19). Con DS20 ese recorrido pasó a ser la
    * lista de toda la sucursal: en 8 Esquinas había 25 productos completos y Prevención leía «0 de 241».
+   *
+   * `[ICR.SEG.32]` ⛔ Un lugar contado en una unidad sin equivalencia tiene la cantidad vacía: sumarla como cero sería un faltante falso.
    */
   private async cerrarLasCompletas(trx: Knex.Transaction, countId: string, actor: string | null): Promise<number> {
     const tareas = (await trx(`${RECUENTOS} as r`)
@@ -1484,20 +1663,21 @@ export class SeguimientoService {
     let cerradas = 0;
     for (const t of tareas) {
       const contadas = todas.filter((p) => p.task_id === t.id);
+      if (contadas.some((p) => p.quantity === null)) continue;
       if (paradasQueFaltan({ task_id: t.id, ...(lugares.get(t.id) ?? { map_bins: [], counted_bins: [] }) }, mapa, contadas).length) continue;
       const u = (await this.unidadesDelODS(trx, [t.sku], await this.sucursalDe(trx, t.warehouse_id))).get(String(t.sku ?? '').trim());
       if (!u?.base) {
         this.logger.warn(`[ICR.SEG.14] tarea ${t.id}: completa pero sin ficha de Kepler en la sucursal; sigue viva para Prevención.`);
         continue;
       }
-      const ultima = (await trx(RECUENTOS).where({ parent_id: t.id, list: LISTA_PARADA }).orderBy('recounted_at', 'desc')
-        .first('recounted_by', 'recounted_at', 'book_qty', 'book_read_at')) as { recounted_by: string; recounted_at: Date; book_qty: string | null; book_read_at: Date | null };
+      const ultima = await this.ultimaParada(trx, t.id);
+      const fuentes = new Set(contadas.map((p) => p.unit_factor_source));
       const n = await trx(RECUENTOS).where({ id: t.id, status: 'tomada' }).update({
         status: 'hecha',
-        quantity: Math.round(contadas.reduce((s, p) => s + p.quantity, 0) * 1000) / 1000,
+        quantity: redondear(contadas.reduce((s, p) => s + (p.quantity as number), 0)),
         qty_unit: u.base,
         qty_factor: 1,
-        qty_factor_source: contadas.every((p) => p.unit_factor_source === 'nativa') ? 'nativa' : 'erp_resuelto',
+        qty_factor_source: fuentes.has('prevencion') ? 'prevencion' : fuentes.size === 1 && fuentes.has('nativa') ? 'nativa' : 'erp_resuelto',
         recounted_by: ultima.recounted_by,
         recounted_at: ultima.recounted_at,
         book_qty: ultima.book_qty,
@@ -1616,14 +1796,23 @@ export class SeguimientoService {
     return t;
   }
 
-  /** La unidad y su factor, sólo de la ficha de Kepler de la sucursal (ODS); cada parte con su factor, la suma en la base. */
-  private async capturaDeLaTarea(trx: Knex.Transaction, t: TareaParaContar, partes: Parameters<typeof capturaEnBase>[0]) {
+  /**
+   * La unidad y su factor, de la ficha de Kepler de la sucursal (ODS) y de lo que Prevención ya confirmó de este producto; cada parte con
+   * su factor, la suma en la base. `convertir` sirve para los demás lugares de la misma captura.
+   */
+  private async capturaDeLaTarea(trx: Knex.Transaction, t: TareaParaContar, partes: readonly ParteContada[]) {
     const sucursal = await this.sucursalDe(trx, t.warehouse_id);
     const u = (await this.unidadesDelODS(trx, [t.sku], sucursal)).get(String(t.sku ?? '').trim());
     if (!u?.base) throw conflicto('SIN_FICHA_EN_KEPLER', 'Este producto no tiene ficha de Kepler en la sucursal: no se puede saber en qué unidad se cuenta. Avisa a Prevención.');
-    const captura = capturaEnBase(partes, u.base, u.unidades);
-    if ('sinEquivalencia' in captura) throw conflicto('UNIDAD_SIN_EQUIVALENCIA', captura.sinEquivalencia);
-    return { u: { ...u, base: u.base }, captura };
+    const base = u.base;
+    const contadas = (await trx(`${RECUENTOS} as r`).where({ 'r.parent_id': t.id, 'r.list': LISTA_PARADA }).select(trx.raw(QTY_PARTS))) as { qty_parts: ParteGuardada[] | null }[];
+    const confirmadas = new Map(contadas.flatMap((x) => x.qty_parts ?? []).filter((p) => p.factor !== null && !!p.confirmed_by).map((p) => [p.unit, p]));
+    const convertir = (ps: readonly ParteContada[]): CapturaEnBase => {
+      const c = capturaEnBase(ps, base, u.unidades, confirmadas);
+      if ('sinEquivalencia' in c) throw conflicto('UNIDAD_SIN_EQUIVALENCIA', c.sinEquivalencia);
+      return c;
+    };
+    return { u: { ...u, base }, captura: convertir(partes), convertir };
   }
 
   /**

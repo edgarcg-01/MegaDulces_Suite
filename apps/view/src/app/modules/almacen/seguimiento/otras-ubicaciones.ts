@@ -1,8 +1,8 @@
 import { computed, signal } from '@angular/core';
-import { CapturaMixta, type CuerpoDeCaptura } from './captura-mixta';
+import { CapturaMixta, type CuerpoDeCaptura, type LoQueTrae } from './captura-mixta';
 import { nombreDeZona } from './recorrido.logic';
 import type { FollowUpPlace, MyFollowUpTask } from './seguimiento.api';
-import { enBase, leerUbicacion, type ParteContada } from './seguimiento.logic';
+import { enBase, leerUbicacion, unidadesDeMas, type ParteContada } from './seguimiento.logic';
 
 /** Otra ubicación donde está el mismo producto, con lo que hay ahí. */
 export interface OtraUbicacion { bin: string; zona: string | null; cuerpo: CuerpoDeCaptura; dicho: string; partes: ParteContada[] }
@@ -18,7 +18,9 @@ const SUGERENCIAS = 5;
 export class OtrasUbicaciones {
   readonly abierto = signal(false);
   readonly codigo = signal('');
-  readonly cap = new CapturaMixta(() => this.tarea());
+  /** `[ICR.SEG.32]` Lo que trae cada unidad que la ficha no tiene. Es del producto: la captura de aquí usa el mismo. */
+  readonly trae = signal<LoQueTrae>({});
+  readonly cap = new CapturaMixta(() => this.tarea(), this.trae);
   readonly lista = signal<OtraUbicacion[]>([]);
   readonly error = signal<string | null>(null);
   /** Las de la sucursal; `null` = no se han leído (o no se pudo): entonces valida el servidor al guardar. */
@@ -75,7 +77,7 @@ export class OtrasUbicaciones {
     const partes = this.cap.todas();
     const error = !c ? 'Escribe o escanea la ubicación.'
       : this.porQueNo(c) ?? (this.lugares() && !this.lugares()!.some((x) => x.code === c) ? `La ubicación ${c} no existe en esta sucursal.`
-        : this.cap.errorNumero() ?? (!l || !partes.length ? `Escribe cuánto hay en ${c}.` : null));
+        : this.cap.errorNumero() ?? this.cap.errorTrae() ?? (!l || !partes.length ? `Escribe cuánto hay en ${c}.` : null));
     this.error.set(error);
     if (error || !c || !l) return false;
     this.lista.update((x) => [...x, { bin: c, zona: this.zonaDe(c), cuerpo: l.cuerpo, dicho: l.dicho, partes }]);
@@ -87,8 +89,9 @@ export class OtrasUbicaciones {
     this.lista.update((x) => x.filter((o) => o.bin !== bin));
   }
 
-  reiniciar(lista: OtraUbicacion[] = []): void {
+  reiniciar(lista: OtraUbicacion[] = [], trae: LoQueTrae = {}): void {
     this.lista.set(lista);
+    this.trae.set(trae);
     this.cerrar();
   }
 
@@ -97,6 +100,12 @@ export class OtrasUbicaciones {
     const t = this.tarea();
     return t ? enBase([...deAqui, ...this.lista().flatMap((o) => o.partes)], t) : null;
   }
+
+  /** `[ICR.SEG.32]` ¿Alguna de las otras lleva una unidad que Kepler no conoce? */
+  readonly sinEquivalencia = computed(() => {
+    const fuera = this.tarea() ? unidadesDeMas(this.tarea()!) : [];
+    return this.lista().some((o) => o.partes.some((p) => fuera.includes(p.unit)));
+  });
 
   private vaciarPanel(): void {
     this.codigo.set('');
