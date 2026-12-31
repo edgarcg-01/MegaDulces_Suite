@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import type {
-  CerrarReclamoRequest, DecidirReclamoRequest, DecisionDeReclamo, DecisionDelReclamo, EstadoDeReclamo, ReclamosSinDecidirResponse, TipoDeReclamo,
+  CerrarReclamoRequest, DecidirReclamoRequest, DecisionDeReclamo, EstadoDeReclamo, ReclamoDeRecepcion, ReclamosSinDecidirResponse, TipoDeReclamo,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -18,59 +18,7 @@ export type ClaimKind = TipoDeReclamo;
 export type ClaimStatus = EstadoDeReclamo;
 export type ClaimResponsibleKind = 'supplier' | 'branch';
 
-export interface ReceivingClaim {
-  id: string;
-  folio: string;                 // vale VE-YYYY-NNNNN, o el folio del vale de Kepler si viene de una OC
-  /** `[PQ.112.19]` La OC recibida en la Suite de la que sale; `null` en un reclamo de vale de la Suite. */
-  entry_write_id: string | null;
-  oc_folio: string | null;
-  /** Quién contó ese producto, y quién cerró la recepción: pueden ser personas distintas. */
-  counted_by: string | null;
-  closed_by: string | null;
-  /** Lo que Compras decidió (la vigente) y todas, en orden. */
-  decision: DecisionDeReclamo | null;
-  decisions: DecisionDelReclamo[];
-  source_ref: string | null;     // sucursal/folio del documento del ERP
-  kind: ClaimKind;
-  status: ClaimStatus;
-  sku: string | null;
-  product_name: string | null;
-  product_id: string | null;
-  expected_qty: number;
-  received_qty: number;
-  /** null = falta capturarla (dañado / producto incorrecto). */
-  qty_claimed: number | null;
-  /** Unidad DEL DOCUMENTO (PZA/PAQ/CJA…) o 'ambigua'. Nunca se asume pieza. */
-  qty_unit: string | null;
-  unit_cost: number | null;
-  /** Estimación para priorizar. null = sin costo en el documento (NO es $0). */
-  amount: number | null;
-  /** `con_impuesto`: sale del vale de Kepler. `erp_line`: del documento, SIN impuestos. No se suman juntos. */
-  amount_source: 'erp_line' | 'sin_dato' | 'con_impuesto';
-  responsible_kind: ClaimResponsibleKind;
-  responsible_code: string | null;
-  /** Nombre tal cual lo trae el documento. Nunca una sucursal deducida. */
-  responsible_label: string | null;
-  supplier_id: string | null;
-  supplier_name: string | null;
-  responsible_warehouse_id: string | null;
-  responsible_warehouse_code: string | null;
-  responsible_warehouse_name: string | null;
-  warehouse_id: string;
-  warehouse_code: string | null;
-  warehouse_name: string | null;
-  opened_at: string;
-  claimed_at: string | null;
-  claimed_by_username: string | null;
-  claim_channel: string | null;
-  resolved_at: string | null;
-  resolved_by_username: string | null;
-  resolution_note: string | null;
-  notes: string | null;
-  age_days: number;
-  vale_closed_at?: string | null;
-  vale_status?: string | null;
-}
+export type ReceivingClaim = ReclamoDeRecepcion;
 
 export interface ReceivingClaimKpis {
   open_count: number;

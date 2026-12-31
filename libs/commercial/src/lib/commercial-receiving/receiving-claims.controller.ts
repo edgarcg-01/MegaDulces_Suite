@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { RolesGuard, RequirePermissions, Permission } from '@megadulces/platform-core';
-import type { CerrarReclamoRequest, DecidirReclamoRequest } from '@megadulces/contracts';
+import type { CerrarReclamoRequest, DecidirReclamoRequest, ReclamoDeRecepcion, ReclamosSinDecidirResponse } from '@megadulces/contracts';
 import { ReceivingClaimsService } from './receiving-claims.service';
 
 /**
@@ -86,7 +86,7 @@ export class ReceivingClaimsController {
   @Get('undecided')
   @RequirePermissions(Permission.COMPRAS_COSTO_DECIDIR)
   @ApiOperation({ summary: 'Cuántos reclamos esperan que Compras decida (la campana).' })
-  undecided() {
+  undecided(): Promise<ReclamosSinDecidirResponse> {
     return this.service.undecided();
   }
 
@@ -100,7 +100,7 @@ export class ReceivingClaimsController {
   @Post(':id/decide')
   @RequirePermissions(Permission.COMPRAS_COSTO_DECIDIR)
   @ApiOperation({ summary: 'Compras decide qué se hace con lo que no cuadró: nota de crédito, devolución, llega después, el vale está mal o nos lo quedamos.' })
-  decide(@Param('id') id: string, @Body() body: DecidirReclamoRequest) {
+  decide(@Param('id') id: string, @Body() body: DecidirReclamoRequest): Promise<ReclamoDeRecepcion> {
     return this.service.decide(id, body);
   }
 
@@ -127,7 +127,7 @@ export class ReceivingClaimsController {
     summary:
       'Cierra el reclamo: accepted (lo reconoció) · discarded (era error de conteo nuestro, exige motivo y NO penaliza el fill rate) · written_off (perdido).',
   })
-  resolve(@Param('id') id: string, @Body() body: CerrarReclamoRequest) {
+  resolve(@Param('id') id: string, @Body() body: CerrarReclamoRequest): Promise<ReclamoDeRecepcion> {
     return this.service.resolve(id, body || {});
   }
 }

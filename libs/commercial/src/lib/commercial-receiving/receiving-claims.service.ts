@@ -18,6 +18,7 @@ import {
   type DecidirReclamoRequest,
   type DecisionDelReclamo,
   type DecisionDeReclamo,
+  type ReclamoDeRecepcion,
   type ReclamosSinDecidirResponse,
 } from '@megadulces/contracts';
 import type { Knex } from 'knex';
@@ -551,7 +552,7 @@ export class ReceivingClaimsService {
    * queda en `decision` y todas, con quién y cuándo, en `decisions`. Repetir la misma no agrega otra, salvo que traiga una nota
    * distinta: el folio de la nota de crédito se escribe después de haberla pedido.
    */
-  async decide(id: string, dto: DecidirReclamoRequest) {
+  async decide(id: string, dto: DecidirReclamoRequest): Promise<ReclamoDeRecepcion> {
     this.uuid(id, 'id');
     return this.tk.run(async (trx) => {
       const current = await this.lockTx(trx, id);
@@ -646,7 +647,7 @@ export class ReceivingClaimsService {
   }
 
   /** Cierra el reclamo con el resultado de la negociación. */
-  async resolve(id: string, dto: Partial<CerrarReclamoRequest>) {
+  async resolve(id: string, dto: Partial<CerrarReclamoRequest>): Promise<ReclamoDeRecepcion> {
     this.uuid(id, 'id');
     const action = String(dto?.resolution || '').trim();
     if (!['accepted', 'discarded', 'written_off'].includes(action))
