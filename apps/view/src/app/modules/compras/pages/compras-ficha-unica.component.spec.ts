@@ -180,6 +180,24 @@ describe('[CPK.1.8.5] proponer markup y precios', () => {
     c.proponer();
     expect(svc.proponer.mock.calls[1][0].fingerprint).toBe('huella-2');
   });
+
+  it('⛔ si Kepler cambió, la columna «Hoy» también se lee otra vez; si no se puede leer, se recalcula', async () => {
+    const { fix, svc, c, pausa } = await montar();
+    pon(fix, NORMAL, '18'); c.motivo.set('Baja de markup'); await pausa();
+    const viejo = () => throwError(() => ({ status: 409, error: { code: 'VISTA_PREVIA_VIEJA', message: 'Los precios cambiaron' } }));
+    svc.estado.mockReturnValueOnce(of({ ...ESTADO, servers: ESTADO.servers.map((s) => ({ ...s, markups: ['24', '15', null] as typeof s.markups, prices: ['49.60', '1104', null] as typeof s.prices })) }));
+    svc.proponer.mockReturnValueOnce(viejo());
+    c.proponer(); await pausa();
+    expect(texto(fix, '.cfu')).toContain('$49.60');
+    expect(texto(fix, '.cfu')).not.toContain('$48.40');
+    expect([c.deHoy()[0].hoy.markup, c.estado()?.servers[0].markups[0]]).toEqual(['24', '24']);
+    expect(c.hojas()[0].normal?.valor).toBe('18');
+    svc.estado.mockReturnValueOnce(throwError(() => ({ status: 500 })));
+    svc.proponer.mockReturnValueOnce(viejo());
+    c.proponer(); await pausa();
+    expect(svc.vistaPrevia).toHaveBeenCalledTimes(3);
+    expect(c.sePuede()).toBe(true);
+  });
 });
 
 describe('[CPK.1.8.5] decidir y capturar', () => {
@@ -189,6 +207,14 @@ describe('[CPK.1.8.5] decidir y capturar', () => {
     await asentar(fix); fix.componentInstance.abrir('c1'); await asentar(fix);
     return fix;
   }
+
+  it('⛔ si en Kepler quedó otro precio en un nivel, lo dice con el precio que quedó', async () => {
+    const f = (field: string, new_value: string, observed_value: string) =>
+      ({ server: '00', table: 'kdpv_prod_util' as const, row_key: 'PZA|0', field, old_value: '1', new_value, observed_value, result: Number(new_value) === Number(observed_value) ? 'equal' as const : 'different' as const });
+    const servers = [{ server: '00', blockers: [], notices: [], fields: [f('c4', '3', '3'), f('c5', '999999', '999999'), f('c6', '12.5', '12.5'), f('c7', '45.00', '0')] }];
+    const fix = await abrir(DETALLE({ status: 'captured', match: 'mismatch', servers }));
+    expect(texto(fix, '#cpc-otro-precio')).toContain('En Kepler quedó otro precio: pieza, $0.00 en lugar de $45.00');
+  });
 
   it('quien aprueba ve la misma tabla con los avisos antes, sin campos y sin casillas; no hay pasos hasta aprobar', async () => {
     const fix = await abrir(DETALLE());

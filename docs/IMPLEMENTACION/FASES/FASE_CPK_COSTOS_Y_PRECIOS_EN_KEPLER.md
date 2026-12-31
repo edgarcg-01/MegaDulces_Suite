@@ -1193,6 +1193,17 @@ y de ahí lo copian la caja y la ingesta.
     - Quien captura ve los pasos en orden, con el porcentaje de cuatro decimales, y cuándo esperar antes del siguiente.
     - ⚠️ El redondeo sigue apagado: mientras Edgar no encienda la regla, la ficha calcula sin redondear y lo dice.
 
+    **Y al ensayarla, `[CPK.1.8.6]`** (2026-12-30; simulacro con robot, falta con personas):
+
+    - Trece casos con el servicio y la pantalla de verdad en una base de ensayo, y los valores esperados calculados aparte. Salen los
+      trece; con cinco hechos mal a propósito, salen mal esos cinco. El Concentrador de ensayo explica para qué sirve y no imita a Kepler.
+    - El robot halló cuatro defectos de la pantalla, ya corregidos:
+      si Kepler cambiaba mientras se capturaba, la columna «Hoy» se quedaba con el valor viejo;
+      un cambio de ficha única no avisaba que se había capturado otro precio;
+      el aviso de «sale más cara» se repetía por sucursal, y ahora se dice una vez para todas;
+      los pasos de la captura no salían numerados.
+    - ⚠️ Por mirar con quien captura: si es llevadero esperar a que cada paso llegue a las sucursales antes del siguiente.
+
     **Sin medir:**
 
     | # | Qué | Cómo se cierra |
