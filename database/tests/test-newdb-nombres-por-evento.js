@@ -67,6 +67,7 @@ const KDPV = { table: 'kdpv_prod_util', pk: ['c1', 'c2', 'c3'], columns: [['sucu
       is_promo boolean NOT NULL DEFAULT false, cost_base numeric, cost_with_tax numeric, cost_per_case numeric, iva_rate numeric,
       ieps_rate numeric, factor_sale numeric, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(),
       deleted_at timestamptz, UNIQUE (tenant_id, brand_id, nombre))`);
+    await c.query('ALTER TABLE catalog.products ADD COLUMN IF NOT EXISTS activo boolean NOT NULL DEFAULT true');
     await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [M]);
     const marca = async (code) => (await q(`INSERT INTO catalog.brands (tenant_id, nombre, code) VALUES ($1, $2, $3) RETURNING id`, [M, `Marca ${code}`, code]))[0].id;
     const B1 = await marca('T70A'); await marca('T70B');

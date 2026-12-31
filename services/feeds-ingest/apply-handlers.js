@@ -660,9 +660,33 @@ const BARCODE_CASE = `CASE
 const EAN_RE = `'^([0-9]{8}|[0-9]{12}|[0-9]{13})$'`;
 
 /**
+ * `[MCP.97]` Un nombre que en Kepler significa «esta clave no se vende», no un producto.
+ *
+ * ⛔ Las cinco formas salen de MEDIR `kdii`, no de suponerlas (2026-12-31, prod, sólo lectura):
+ * `DESCONTINUADO` 157 claves · `INHABILITADO` 42 · sólo asteriscos o vacío 32 · `NO USAR` 3 ·
+ * `CANCELADO` 1. En `catalog.products` vivos: 52 · 18 · 5 · 4 · 1. Mirar sólo las dos primeras
+ * —lo que hacía el paso 0— deja pasar 46 claves que Kepler sí marca como muertas, y con eso
+ * `SERVILLETAS REYMA KIHANA / 500` → `INHABILITADO` (SKU 99340, 29-dic) se encendería al revés:
+ * la clave se está apagando, no reviviendo.
+ *
+ * El `*` del regex (y no `+`) hace que el nombre VACÍO cuente como marcador, a propósito: un
+ * `coalesce(x,'')` sin nombre no es un producto que se pueda vender.
+ */
+const NOMBRE_MUERTO = (expr) => `(btrim(coalesce(${expr}, '')) ~ '^[*[:space:]]*$'
+     OR ${expr} ILIKE '%DESCONTINUAD%' OR ${expr} ILIKE '%INHABILITAD%'
+     OR ${expr} ILIKE '%NO USAR%'      OR ${expr} ILIKE '%CANCELAD%')`;
+
+/**
  * Normaliza SOLO estos SKUs desde kepler_ods.kdii → catalog.products (identidad + política barcode)
- * (el precio lo lleva normalizeSalePrice). NO reactiva (activo=false es decisión aparte) ni borra (el
- * barrido reconcilia bajas). Idempotente y churn-free.
+ * (el precio lo lleva normalizeSalePrice). NO borra (el barrido reconcilia bajas). Idempotente y
+ * churn-free.
+ *
+ * `[MCP.97]` **Sí vuelve a encender una clave que Kepler revive** — antes decía «NO reactiva
+ * (activo=false es decisión aparte)» y ésa era la causa del defecto: la migración `20260826180000`
+ * apagó los 517 productos borrados, el paso 0 los desborraba sin encenderlos y el paso 2 le ponía
+ * el nombre nuevo a una clave reusada sin tocar `activo`. Resultado: el producto se vende en caja
+ * y la app del vendedor no lo ofrece, porque `soloLoQueElVendedorOfrece` excluye los inactivos —y
+ * eso está bien; el error era que siguieran inactivos. Nunca APAGA: `activo = (p.activo OR revive)`.
  */
 async function normalizeProductsFromOds(client, tenantId, skus) {
   assertTenant(tenantId);
@@ -676,10 +700,21 @@ async function normalizeProductsFromOds(client, tenantId, skus) {
     // era CEDIS primero y los dos escritores se corregían uno al otro cada noche (H12).
     await client.query(`
       CREATE TEMP TABLE snap_p ON COMMIT DROP AS
-      SELECT i.sku, i.nombre, i.barcode, i.linea, NULL::uuid AS brand_id, NULL::text AS ean
+      SELECT i.sku, i.nombre, i.barcode, i.linea, NULL::uuid AS brand_id, NULL::text AS ean,
+             false AS vivo
         FROM (${identitySnapshotSql({ skuParam: '$1' })}) i`, [skus]);
     await client.query(`UPDATE snap_p s SET brand_id=b.id FROM catalog.brands b
                          WHERE b.tenant_id=$1 AND b.deleted_at IS NULL AND btrim(b.code)=s.linea`, [tenantId]);
+    // `[MCP.97]` «Kepler lo publica vivo»: alguna plaza con precio real. `identitySnapshotSql` NO
+    // filtra por precio (sólo exige nombre, y ordena por `c90 DESC`), así que la pregunta se contesta
+    // aquí. Va como UPDATE acotado por `ANY($1)` —el mismo patrón que `brand_id` y `ean` de arriba— y
+    // no como un EXISTS correlacionado dentro del paso 2: leer `kdii` entero con ILIKE y regex costó
+    // ~1 s y es lo que el paso 0 ya parte en dos a propósito.
+    await client.query(`
+      UPDATE snap_p s SET vivo = true
+       WHERE EXISTS (SELECT 1 FROM kepler_ods.kdii k
+                      WHERE btrim(k.c1) = ANY($1) AND btrim(k.c1) = s.sku
+                        AND k.c90::numeric > 0.05 AND NOT ${NOMBRE_MUERTO('k.c2')})`, [skus]);
     // `[CANON.6.19]` El EAN libre de la plaza menor (ver EAN_RE). «Libre» no cuenta al producto vivo del mismo SKU: es
     // al que se le va a poner.
     await client.query(`
@@ -713,14 +748,14 @@ async function normalizeProductsFromOds(client, tenantId, skus) {
     const react = !borrados.length ? 0 : (await client.query(`
       WITH vivo AS (
         SELECT DISTINCT btrim(k.c1) AS sku FROM kepler_ods.kdii k
-         WHERE btrim(k.c1) = ANY($2::text[]) AND k.c90::numeric > 0.05 AND btrim(coalesce(k.c2, '')) <> ''
-           AND btrim(k.c2) NOT ILIKE '%DESCONTINUADO%' AND btrim(k.c2) !~ '^[*[:space:]]+$'),
+         WHERE btrim(k.c1) = ANY($2::text[]) AND k.c90::numeric > 0.05
+           AND NOT ${NOMBRE_MUERTO('k.c2')}),
       cand AS (
         SELECT DISTINCT ON (p.sku) p.id
           FROM catalog.products p JOIN vivo v ON v.sku = p.sku
          WHERE p.tenant_id = $1 AND p.deleted_at IS NOT NULL
          ORDER BY p.sku, p.updated_at DESC NULLS LAST, p.id)
-      UPDATE catalog.products p SET deleted_at = NULL, updated_at = now()
+      UPDATE catalog.products p SET deleted_at = NULL, activo = true, updated_at = now()
         FROM cand WHERE p.id = cand.id`, [tenantId, borrados])).rowCount;
 
     // 1) INSERT nuevos: sku sin fila alguna, (brand,nombre) sin colisión, marca = resuelta ∨ fallback.
@@ -762,18 +797,30 @@ async function normalizeProductsFromOds(client, tenantId, skus) {
                     ELSE ${BARCODE_CASE} END AS cb,
                -- cambia su llave única (marca, nombre): se renombra o sale de SIN-LINEA
                -- (coalesce: sin marca SIN-LINEA, $2 es NULL y un NULL aquí sacaría la fila de las DOS ramas de ok)
-               (p.nombre IS DISTINCT FROM s.nombre OR coalesce(p.brand_id = $2::uuid AND s.brand_id IS NOT NULL, false)) AS mueve
+               (p.nombre IS DISTINCT FROM s.nombre OR coalesce(p.brand_id = $2::uuid AND s.brand_id IS NOT NULL, false)) AS mueve,
+               -- [MCP.97] la clave vuelve a la vida: está apagada, Kepler la publica con precio y
+               -- nombre que no es marcador, y le está poniendo OTRO nombre. La señal NO es cómo se
+               -- llamaba ANTES: medido en prod el 2026-12-31, de los 21 productos apagados que el
+               -- hop-2 renombró en 90 días sólo 2 venían de «****» o «DESCONTINUADO»; los otros 19
+               -- venían de un nombre vivo y normal (el SKU 08038 pasó de NUCITA GOLO CHIPS a
+               -- GOMITAS PELABLES DURAZNO). Pedir el nombre viejo muerto habría encendido 2 de 21;
+               -- esta regla enciende 20 y deja fuera exactamente al que debe: el 99340, al que
+               -- Kepler está renombrando A «INHABILITADO».
+               (p.activo = false AND s.vivo AND NOT ${NOMBRE_MUERTO('s.nombre')}
+                  AND btrim(upper(p.nombre)) <> btrim(upper(s.nombre)))           AS revive
           FROM catalog.products p JOIN snap_p s ON s.sku = p.sku
          WHERE p.tenant_id=$1 AND p.deleted_at IS NULL),
       ok AS (
-        SELECT id, nombre, marca, cb FROM cand WHERE NOT mueve
+        SELECT id, nombre, marca, cb, revive FROM cand WHERE NOT mueve
         UNION ALL
-        SELECT * FROM (SELECT DISTINCT ON (marca, nombre) id, nombre, marca, cb FROM cand WHERE mueve
+        SELECT * FROM (SELECT DISTINCT ON (marca, nombre) id, nombre, marca, cb, revive FROM cand WHERE mueve
                         ORDER BY marca, nombre, sku) d)
-      UPDATE catalog.products p SET nombre=ok.nombre, brand_id=ok.marca, barcode=ok.cb, updated_at=now()
+      UPDATE catalog.products p SET nombre=ok.nombre, brand_id=ok.marca, barcode=ok.cb, updated_at=now(),
+             activo = (p.activo OR ok.revive)
       FROM ok
       WHERE p.id = ok.id
-        AND ( p.nombre IS DISTINCT FROM ok.nombre OR p.barcode IS DISTINCT FROM ok.cb OR p.brand_id IS DISTINCT FROM ok.marca )
+        AND ( p.nombre IS DISTINCT FROM ok.nombre OR p.barcode IS DISTINCT FROM ok.cb OR p.brand_id IS DISTINCT FROM ok.marca
+              OR ok.revive )
         AND NOT EXISTS (SELECT 1 FROM catalog.products p2 WHERE p2.tenant_id=$1 AND p2.id<>p.id
                           AND p2.brand_id=ok.marca AND p2.nombre=ok.nombre)`, [tenantId, fallback])).rowCount;
 

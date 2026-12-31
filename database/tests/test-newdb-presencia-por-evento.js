@@ -62,6 +62,7 @@ const art = (sucursal, c1, c2, x = {}) => ({ sucursal, c1, c2, c3: 'L616', c7: n
       is_promo boolean NOT NULL DEFAULT false, cost_base numeric, cost_with_tax numeric, cost_per_case numeric, iva_rate numeric,
       ieps_rate numeric, factor_sale integer, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(),
       deleted_at timestamptz, UNIQUE (tenant_id, brand_id, nombre))`);
+    await c.query('ALTER TABLE catalog.products ADD COLUMN IF NOT EXISTS activo boolean NOT NULL DEFAULT true');
     await c.query(`CREATE TABLE IF NOT EXISTS analytics.product_box_factor (tenant_id uuid NOT NULL, product_id uuid NOT NULL,
       box_factor numeric NOT NULL, source text NOT NULL DEFAULT 'kepler_c84', updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (tenant_id, product_id))`);
     // En una base migrada el árbitro es la vista real; en una base pelada, un sustituto con la misma forma (testigo =

@@ -87,6 +87,7 @@ const art = (sucursal, c1, c2, c3) => ({ sucursal, c1, c2, c3, c7: null, c90: 10
       is_promo boolean NOT NULL DEFAULT false, cost_base numeric, cost_with_tax numeric, cost_per_case numeric, iva_rate numeric,
       ieps_rate numeric, factor_sale numeric, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(),
       deleted_at timestamptz, UNIQUE (tenant_id, brand_id, nombre))`);
+    await c.query('ALTER TABLE catalog.products ADD COLUMN IF NOT EXISTS activo boolean NOT NULL DEFAULT true');
     // Las bitácoras que lee la condición de retiro del árbitro (en una base migrada ya existen).
     await c.query(`CREATE TABLE IF NOT EXISTS analytics.cron_run_log (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, job_key text NOT NULL,
       status text NOT NULL, finished_at timestamptz, logged_at timestamptz NOT NULL DEFAULT now())`);

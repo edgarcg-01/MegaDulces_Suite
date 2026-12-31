@@ -85,6 +85,7 @@ const kd = (sucursal, c1, c2, c7, c95, c90 = 10) => ({ sucursal, c1, c2, c3: 'L6
     await c.query(`CREATE TABLE IF NOT EXISTS catalog.products (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL,
       brand_id uuid NOT NULL, sku varchar, nombre varchar NOT NULL, barcode varchar, source varchar, created_at timestamptz DEFAULT now(),
       updated_at timestamptz DEFAULT now(), deleted_at timestamptz, UNIQUE (tenant_id, brand_id, nombre))`);
+    await c.query('ALTER TABLE catalog.products ADD COLUMN IF NOT EXISTS activo boolean NOT NULL DEFAULT true');
     // Las columnas y la llave de prod (medidas el 14-nov).
     await c.query(`CREATE TABLE IF NOT EXISTS commercial.product_label_prices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL,
       product_id uuid NOT NULL, content varchar, barcode varchar, barcode_format varchar, piece_price numeric(12,4),

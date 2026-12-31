@@ -73,6 +73,7 @@ const borra = (sucursal, c1) => ({ sucursal, c1 });
       is_promo boolean NOT NULL DEFAULT false, cost_base numeric, cost_with_tax numeric, cost_per_case numeric, iva_rate numeric,
       ieps_rate numeric, factor_sale numeric, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(),
       deleted_at timestamptz, UNIQUE (tenant_id, brand_id, nombre))`);
+    await c.query('ALTER TABLE catalog.products ADD COLUMN IF NOT EXISTS activo boolean NOT NULL DEFAULT true');
     await c.query(`CREATE TABLE IF NOT EXISTS catalog.product_barcodes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL,
       product_id uuid, sku text NOT NULL, barcode text NOT NULL, unit text, factor numeric, source text, is_primary boolean DEFAULT false,
       synced_at timestamptz, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), deleted_at timestamptz)`);
