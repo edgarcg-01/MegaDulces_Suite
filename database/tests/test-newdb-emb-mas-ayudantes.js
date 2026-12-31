@@ -50,7 +50,7 @@
  * Sin base local: NO MEDIDO (exit 2), nunca ✓.
  *
  * Uso (como en el CI):
- *   DATABASE_URL_NEW=postgresql://postgres:postgres@localhost:5432/postgres_platform \
+ *   DATABASE_URL_NEW=<la URL de la base de pruebas del CI> \
  *     node database/tests/test-newdb-emb-mas-ayudantes.js
  */
 const fs = require('fs');
