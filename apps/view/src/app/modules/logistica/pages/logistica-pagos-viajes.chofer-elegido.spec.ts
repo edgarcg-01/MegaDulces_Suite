@@ -141,7 +141,7 @@ describe('[EMB.SIN-TRIPULACION] Cerrar viajes: el viaje es del chofer que eligiÃ
     const primera = c.guardarTripulacion(c.op()!);
     await tick();
     const p1 = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/guides/g-v/tripulacion'));
-    expect(p1.request.body).toEqual({ helper1_id: 'a1', helper2_id: null });
+    expect(p1.request.body).toEqual({ helper1_id: 'a1', helper2_id: null, extra_helper_ids: [] });
     p1.flush({ id: 'g-v', number: 'G', driver_id: 'k1', helper1_id: 'a1', helper2_id: null, crew_saved_at: '2026-12-20T12:00:00.000Z' });
     await tick();
     reporte(http).flush(reporteCon({ ...CON_SUGERENCIA, helper1_id: 'a1', tripulacion_sugerida: null, tripulacion_guardada_en: '2026-12-20T12:00:00.000Z' }));
@@ -154,7 +154,7 @@ describe('[EMB.SIN-TRIPULACION] Cerrar viajes: el viaje es del chofer que eligiÃ
     const segunda = c.guardarTripulacion(c.op()!);
     await tick();
     const p2 = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/guides/g-v/tripulacion'));
-    expect(p2.request.body).toEqual({ helper1_id: 'a1', helper2_id: null, driver_id: 'd1' });
+    expect(p2.request.body).toEqual({ helper1_id: 'a1', helper2_id: null, extra_helper_ids: [], driver_id: 'd1' });
     p2.flush({ id: 'g-v', number: 'G', driver_id: 'd1', helper1_id: 'a1', helper2_id: null, crew_saved_at: '2026-12-20T12:05:00.000Z' });
     await tick();
     reporte(http).flush(reporteCon({ ...CON_SUGERENCIA, driver_id: 'd1', helper1_id: 'a1', tripulacion_sugerida: null, tripulacion_guardada_en: '2026-12-20T12:05:00.000Z' }));

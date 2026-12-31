@@ -20,6 +20,9 @@ import type {
 import {
   corteVecino, esFecha, FALTA_LABEL, MOTIVO_MINIMO_REABRIR, MOTIVO_RETENCION_LABEL, SIN_CENTRO_LABEL, repartoDeCarga, ROL_LABEL, TIPO_VIAJE_LABEL, totalDeCarga,
 } from '@megadulces/contracts/http/cierre-viaje';
+// [EMB.MAS-AYUDANTES] viaticos-guia no tiene subruta; ese módulo ya viene en esta página por LogisticaService
+// (PARAM_CHOFER_VISTO) y por «Más ayudantes», así que estos nombres no suman otro módulo al bundle.
+import { EXTRAS_DE_MAS, EXTRAS_SIN_AYUDANTES_1_Y_2, erroresDeTripulacion } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
@@ -33,6 +36,8 @@ import { Permission } from '../../../core/constants/permissions';
 import { LogisticaService } from '../logistica.service';
 import { AltaPersonaComponent } from '../components/alta-persona.component';
 import { DesgloseOperacionComponent } from '../components/desglose-operacion.component';
+import { MasAyudantesComponent } from '../components/mas-ayudantes.component';
+import { conAyudanteNuevo, idsParaEnviar, type LugarDeAyudante, type OpcionDeAyudante } from '../components/mas-ayudantes.logic';
 
 type Vista = 'pendientes' | 'completas' | 'todas';
 /** `[EMB.52]` Qué le pasa a la operación (el filtro «Cualquier estado»). */
@@ -74,12 +79,18 @@ export function cumpleEstado(o: OperacionDelReporte, e: EstadoFiltro): boolean {
 /**
  * Todos los que tocan la operación: cobran algo, la manejan, ayudan o cargan. `[EMB.SIN-TRIPULACION]` El
  * chofer de Kepler sólo cuenta mientras la guía no tenga chofer: si Logística eligió a otro, el viaje es
- * de ése (lo mismo que dice «Quién fue»).
+ * de ése (lo mismo que dice «Quién fue»). `[EMB.MAS-AYUDANTES]` Los ayudantes 3 a 6 también.
  */
 function personasDe(o: OperacionDelReporte): string[] {
-  return [...o.renglones.map((r) => r.persona_id), o.driver_id, o.driver_id ? null : o.chofer_kepler_id, o.helper1_id, o.helper2_id, ...o.cargador_ids]
+  return [...o.renglones.map((r) => r.persona_id), o.driver_id, o.driver_id ? null : o.chofer_kepler_id, o.helper1_id, o.helper2_id,
+    ...(o.extra_helper_ids ?? []), ...o.cargador_ids]
     .filter((x): x is string => !!x);
 }
+
+/** `[EMB.MAS-AYUDANTES]` Los mismos ids en el mismo orden (los ayudantes 3 a 6 se pagan en ese orden). */
+const mismosIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+/** `[EMB.MAS-AYUDANTES]` Los avisos de los ayudantes 3 a 6 que da el contrato; lo repetido ya lo dice «Una persona no puede ir dos veces». */
+const AVISOS_DE_LOS_EXTRAS: ReadonlySet<string> = new Set([EXTRAS_SIN_AYUDANTES_1_Y_2, EXTRAS_DE_MAS]);
 
 /** `[EMB.52]` El orden elegido; a igualdad, sucursal y guía, para que la lista no baile entre recargas. */
 export function ordenar<T extends OperacionDelReporte>(xs: T[], orden: Orden): T[] {
@@ -138,7 +149,7 @@ const mensaje = (e: unknown, def: string): string => {
   imports: [
     CurrencyPipe, DecimalPipe, FormsModule, RouterLink, TableModule, SelectModule, MultiSelectModule, ButtonModule, TagModule,
     CheckboxModule, DatePickerModule, InputNumberModule, TextareaModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SidePeekComponent,
-    SegmentedComponent, SucursalPipe, AltaPersonaComponent, DesgloseOperacionComponent,
+    SegmentedComponent, SucursalPipe, AltaPersonaComponent, DesgloseOperacionComponent, MasAyudantesComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -357,6 +368,9 @@ const mensaje = (e: unknown, def: string): string => {
                   <label for="pv-ay2">Ayudante 2 <span class="pv-sub pv-inline">(opcional)</span></label>
                   <p-select inputId="pv-ay2" [options]="opciones()" optionLabel="full_name" optionValue="id" [filter]="true" [showClear]="true"
                             [ngModel]="ayudante2()" (ngModelChange)="ayudante2.set($event)" placeholder="Nadie" appendTo="body" />
+                  <!-- [EMB.MAS-AYUDANTES] Del ayudante 3 al 6: se abren con los ayudantes 1 y 2 capturados; sin ellos y sin extras no se pinta. -->
+                  <app-mas-ayudantes [lugares]="extras()" (lugaresChange)="extras.set($event)" [opciones]="opcionesDeAyudante()"
+                                     [ocupados]="[chofer(), ayudante1(), ayudante2()]" [conAyudantes1y2]="!!ayudante1() && !!ayudante2()" prefijo="pv-ay" />
                   @if (sugeridaVigente(); as s) {
                     <p class="pv-sub pv-sugerida" role="note">
                       <span class="pi pi-history" aria-hidden="true"></span>
@@ -644,14 +658,17 @@ export class LogisticaPagosViajesComponent {
   readonly choferVisto = signal<string | null>(null);
   readonly ayudante1 = signal<string | null>(null);
   readonly ayudante2 = signal<string | null>(null);
+  /** `[EMB.MAS-AYUDANTES]` Del ayudante 3 al 6, en orden; `null` = un renglón abierto sin persona (no se manda). */
+  readonly extras = signal<LugarDeAyudante[]>([]);
   /** `[CML.T1]` La tripulación con que se precargó el formulario (la del viaje anterior del chofer). */
   readonly sugerida = signal<TripulacionSugerida | null>(null);
-  /** El aviso sólo vale mientras los ayudantes sigan siendo los sugeridos: si alguien los cambia, ya no. */
+  /** El aviso sólo vale mientras los ayudantes (del 1 al 6, en orden) sigan siendo los sugeridos: si alguien los cambia, ya no. */
   readonly sugeridaVigente = computed(() => {
     const s = this.sugerida();
     const a1 = this.ayudante1();
     const a2 = this.ayudante2();
-    return s && a1 === s.helper1_id && a2 === s.helper2_id ? s : null;
+    const extras = idsParaEnviar(this.extras());
+    return s && a1 === s.helper1_id && a2 === s.helper2_id && mismosIds(extras, idsParaEnviar(s.extra_helper_ids ?? [])) ? s : null;
   });
   readonly salida = signal<Date | null>(null);
   readonly llegada = signal<Date | null>(null);
@@ -737,6 +754,8 @@ export class LogisticaPagosViajesComponent {
     const actual = this.op()?.driver_id ?? null;
     return this.opciones().filter((p) => p.roles.includes('chofer') || p.id === actual);
   });
+  /** `[EMB.MAS-AYUDANTES]` Los ayudantes 3 a 6 se eligen del mismo padrón que el 1 y el 2. */
+  readonly opcionesDeAyudante = computed<OpcionDeAyudante[]>(() => this.opciones().map((p) => ({ value: p.id, label: p.full_name })));
   private readonly nombres = computed(() => {
     const m = new Map(this.opciones().map((p) => [p.id, p.full_name]));
     for (const o of this.data()?.operaciones ?? []) for (const r of o.renglones) if (!m.has(r.persona_id)) m.set(r.persona_id, r.persona);
@@ -924,10 +943,12 @@ export class LogisticaPagosViajesComponent {
     this.choferVisto.set(o.driver_id);
     // [CML.T1] Sin tripulación capturada, se precarga la del viaje anterior del chofer: sólo
     // precarga, no guarda nada. Lo que ya está capturado manda.
-    const s = !this.guiaCompleta(o) && !o.helper1_id && !o.helper2_id ? o.tripulacion_sugerida ?? null : null;
+    const s = !this.guiaCompleta(o) && !o.helper1_id && !o.helper2_id && !o.extra_helper_ids?.length ? o.tripulacion_sugerida ?? null : null;
     this.sugerida.set(s);
     this.ayudante1.set(s ? s.helper1_id : o.helper1_id);
     this.ayudante2.set(s ? s.helper2_id : o.helper2_id);
+    // [EMB.MAS-AYUDANTES] Del ayudante 3 en adelante, con la misma regla: los sugeridos si hay sugerencia; si no, los de la guía.
+    this.extras.set([...((s ? s.extra_helper_ids : o.extra_helper_ids) ?? [])]);
     this.salida.set(null);
     this.llegada.set(null);
     this.horarioGps.set(null);
@@ -1015,6 +1036,7 @@ export class LogisticaPagosViajesComponent {
       this.sugerida.set(null);
       this.ayudante1.set(null);
       this.ayudante2.set(null);
+      this.extras.set([]);
     }
     this.chofer.set(id);
   }
@@ -1028,8 +1050,13 @@ export class LogisticaPagosViajesComponent {
     // [CML.HV] Sin ninguna hora se guarda sólo la tripulación; con una sola, falta la otra.
     if (this.salida() && !this.llegada()) e.push('Captura la hora de llegada (o borra la salida para guardar sólo la tripulación).');
     if (!this.salida() && this.llegada()) e.push('Captura la hora de salida.');
-    const quien = [chofer, this.ayudante1(), this.ayudante2()].filter(Boolean);
+    // [EMB.MAS-AYUDANTES] Los ayudantes 3 a 6 cuentan como los demás: nadie va dos veces.
+    const extras = idsParaEnviar(this.extras());
+    const quien = [chofer, this.ayudante1(), this.ayudante2(), ...extras].filter(Boolean);
     if (new Set(quien).size !== quien.length) e.push('Una persona no puede ir dos veces en el mismo viaje.');
+    // Y sólo van con los ayudantes 1 y 2, hasta 6 en total: el mismo aviso que da el servidor.
+    const t = { driver_id: chofer, helper1_id: this.ayudante1(), helper2_id: this.ayudante2(), extra_helper_ids: extras };
+    e.push(...erroresDeTripulacion(t).filter((m) => AVISOS_DE_LOS_EXTRAS.has(m)));
     return e;
   }
 
@@ -1055,6 +1082,8 @@ export class LogisticaPagosViajesComponent {
         const tripulacion: TripulacionGuiaBody = {
           helper1_id: this.ayudante1(),
           helper2_id: this.ayudante2(),
+          // [EMB.MAS-AYUDANTES] Siempre, aunque vaya vacío: así se quitan los que la guía ya tenía.
+          extra_helper_ids: idsParaEnviar(this.extras()),
           ...cambioDeChofer,
         };
         const r = await firstValueFrom(this.api.saveGuideCrew(o.guide_id, tripulacion, visto));
@@ -1067,6 +1096,7 @@ export class LogisticaPagosViajesComponent {
       const body: CompletarGuiaBody = {
         helper1_id: this.ayudante1(),
         helper2_id: this.ayudante2(),
+        extra_helper_ids: idsParaEnviar(this.extras()),
         departure_time: hhmm(this.salida()),
         arrival_time: hhmm(this.llegada()),
         overnight: this.durmio(),
@@ -1075,7 +1105,9 @@ export class LogisticaPagosViajesComponent {
       const g = await firstValueFrom(this.api.completeGuide(o.guide_id, body, visto));
       this.chofer.set(choferElegido);
       this.choferVisto.set(choferElegido);
-      const comision = Number(g.driver_commission ?? 0) + Number(g.helper1_commission ?? 0) + Number(g.helper2_commission ?? 0);
+      // [EMB.MAS-AYUDANTES] Cada ayudante extra cobra la tarifa de ayudante, como el 1 y el 2: se suma la que calculó el servidor.
+      const comision = Number(g.driver_commission ?? 0) + Number(g.helper1_commission ?? 0) + Number(g.helper2_commission ?? 0)
+        + (g.extra_helpers ?? []).reduce((t, x) => t + Number(x.commission ?? 0), 0);
       const kmNoGuardados = await this.guardarKm(o);
       await this.releer();
       // [CML.J] Con el horario de la hoja ya guardado, sin GPS se busca si otra guía es el mismo viaje.
@@ -1195,10 +1227,26 @@ export class LogisticaPagosViajesComponent {
     }
   }
 
+  /**
+   * La persona que se dio de alta queda elegida en el primer lugar libre: Ayudante 1, Ayudante 2 y, con los dos
+   * capturados, `[EMB.MAS-AYUDANTES]` el primer renglón vacío del 3 al 6 o uno nuevo, si cabe.
+   */
   ayudanteCreado(r: AltaRapidaResultado & { mensaje: string }): void {
     this.agregarAlta(r);
-    if (!this.ayudante1()) this.ayudante1.set(r.driver.id);
-    else if (!this.ayudante2() && this.ayudante1() !== r.driver.id) this.ayudante2.set(r.driver.id);
+    const id = r.driver.id;
+    if (!this.ayudante1()) this.ayudante1.set(id);
+    else if (!this.ayudante2()) { if (this.ayudante1() !== id) this.ayudante2.set(id); }
+    else if ([this.chofer(), this.ayudante1(), this.ayudante2(), ...this.extras()].includes(id)) {
+      this.avisoPeek.set(`${r.mensaje} Ya va en este viaje.`);
+      return;
+    } else {
+      const lugares = conAyudanteNuevo(this.extras(), id);
+      if (!lugares.includes(id)) {
+        this.avisoPeek.set(`${r.mensaje} ${EXTRAS_DE_MAS} Si va, elígelo en lugar de otro ayudante.`);
+        return;
+      }
+      this.extras.set(lugares);
+    }
     this.avisoPeek.set(`${r.mensaje} Falta «Guardar chofer y ayudantes».`);
   }
 
@@ -1263,7 +1311,7 @@ export class LogisticaPagosViajesComponent {
   }
 
   equipo(o: OperacionDelReporte): string {
-    const ay = [o.helper1_id, o.helper2_id].filter(Boolean).length;
+    const ay = this.idsDeAyudantes(o).length;
     const partes: string[] = [];
     if (ay) partes.push(`${ay} ayudante${ay === 1 ? '' : 's'}`);
     if (o.cargadores) partes.push(`${o.cargadores} cargador${o.cargadores === 1 ? '' : 'es'}`);
@@ -1275,8 +1323,12 @@ export class LogisticaPagosViajesComponent {
     return this.nombres().get(id) ?? 'Persona fuera del padrón activo';
   }
   ayudantes(o: OperacionDelReporte): string {
-    const n = [o.helper1_id, o.helper2_id].filter(Boolean).map((id) => this.nombre(id));
+    const n = this.idsDeAyudantes(o).map((id) => this.nombre(id));
     return n.length ? n.join(' · ') : 'Ninguno';
+  }
+  /** Los ayudantes de la guía en orden: el 1, el 2 y `[EMB.MAS-AYUDANTES]` del 3 al 6. */
+  private idsDeAyudantes(o: OperacionDelReporte): string[] {
+    return [o.helper1_id, o.helper2_id, ...(o.extra_helper_ids ?? [])].filter((x): x is string => !!x);
   }
   subtituloPeek(o: OperacionDelReporte): string {
     return `${this.sucursalPipe.transform(o.sucursal)} · ${this.fechaCorta(o.fecha)} · ${this.tipoLabel(o.tipo)}`;

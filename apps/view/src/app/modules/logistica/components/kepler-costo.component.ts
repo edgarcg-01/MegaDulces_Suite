@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { pendientesDeLaGuia } from '@megadulces/contracts';
+import { ayudantesDeLaGuia, pendientesDeLaGuia } from '@megadulces/contracts';
 import { DeliveryGuide, Driver } from '../logistica.service';
 
 export interface CostoEstimado {
@@ -21,6 +21,12 @@ export interface CostoEstimado {
 const centavos = (v: unknown) => Math.round((Number(v) || 0) * 100);
 
 /**
+ * `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante (`extra_helpers`), en orden y con su comisión. El 1 y el 2
+ * viven en sus columnas, por eso aquí sólo se pasa `extra_helpers`.
+ */
+const extrasDe = (g: Pick<DeliveryGuide, 'extra_helpers'>) => ayudantesDeLaGuia({ extra_helpers: g.extra_helpers });
+
+/**
  * Costo estimado de un viaje al programarlo: comisiones + viáticos (de la guía de la Suite) +
  * el gasto de Kepler atribuido a la guía (CGU.4, prorrateado por canal y día).
  *
@@ -28,13 +34,15 @@ const centavos = (v: unknown) => Math.round((Number(v) || 0) * 100);
  * único honesto es «cuánto cuesta mover» (lo mismo que hace la pantalla de costos por guía).
  */
 export function costoEstimado(
-  guia: Pick<DeliveryGuide, 'driver_commission' | 'helper1_commission' | 'helper2_commission' | 'per_diem_total' | 'driver_id' | 'departure_time' | 'arrival_time'> | null,
+  guia: Pick<DeliveryGuide, 'driver_commission' | 'helper1_commission' | 'helper2_commission' | 'extra_helpers' | 'per_diem_total' | 'driver_id' | 'departure_time' | 'arrival_time'> | null,
   gastosKepler: number | null,
   valor: number,
 ): CostoEstimado {
   // EMB.22 — una guía incompleta trae comisión y viáticos en 0 hasta que se completa: no se suman como $0.
   const sinCalcular = !!guia && pendientesDeLaGuia(guia).length > 0;
-  const com = guia && !sinCalcular ? centavos(guia.driver_commission) + centavos(guia.helper1_commission) + centavos(guia.helper2_commission) : 0;
+  // [EMB.MAS-AYUDANTES] Los ayudantes del 3 al 6 cobran como el 1 y el 2: su comisión entra al costo.
+  const extras = guia ? extrasDe(guia).reduce((t, a) => t + centavos(a.commission), 0) : 0;
+  const com = guia && !sinCalcular ? centavos(guia.driver_commission) + centavos(guia.helper1_commission) + centavos(guia.helper2_commission) + extras : 0;
   const via = guia && !sinCalcular ? centavos(guia.per_diem_total) : 0;
   const kep = gastosKepler == null ? 0 : centavos(gastosKepler);
   const total = com + via + kep;
@@ -75,6 +83,10 @@ export function costoEstimado(
               }
               @if (g.helper2_id) {
                 <tr><th scope="row">Ayudante 2 · {{ nombre(g.helper2_id) }}</th><td class="num">{{ g.helper2_commission | currency:'MXN':'symbol-narrow':'1.2-2' }}</td></tr>
+              }
+              <!-- [EMB.MAS-AYUDANTES] Del ayudante 3 al 6, igual que el 1 y el 2. -->
+              @for (a of ayudantesExtra(); track a.posicion) {
+                <tr><th scope="row">Ayudante {{ a.posicion }} · {{ nombre(a.driver_id) }}</th><td class="num">{{ a.commission | currency:'MXN':'symbol-narrow':'1.2-2' }}</td></tr>
               }
               <tr><th scope="row">Viáticos{{ g.overnight ? ' · con pernocta' : '' }}</th><td class="num">{{ g.per_diem_total | currency:'MXN':'symbol-narrow':'1.2-2' }}</td></tr>
             </tbody>
@@ -148,6 +160,11 @@ export class KeplerCostoComponent {
   readonly pendientes = computed(() => {
     const g = this.guia();
     return g ? pendientesDeLaGuia(g) : [];
+  });
+  /** `[EMB.MAS-AYUDANTES]` Los ayudantes del 3 al 6 de la guía, con la comisión que les calculó la API. */
+  readonly ayudantesExtra = computed(() => {
+    const g = this.guia();
+    return g ? extrasDe(g) : [];
   });
 
   nombre(id: string | null | undefined): string {

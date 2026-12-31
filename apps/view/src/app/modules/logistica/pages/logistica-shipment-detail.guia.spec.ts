@@ -113,7 +113,7 @@ describe('Detalle de embarque — «Nueva guía» (EMB.19)', () => {
     comp.createGuide();
     const req = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/logistics/guides'));
     expect(req.request.body).toEqual({
-      shipment_id: 'e1', driver_id: 'd1', helper1_id: null, helper2_id: null,
+      shipment_id: 'e1', driver_id: 'd1', helper1_id: null, helper2_id: null, extra_helper_ids: [],
       departure_time: '08:00', arrival_time: '14:00', overnight: true,
     });
   });
@@ -191,6 +191,6 @@ describe('Detalle de embarque — «Nueva guía» (EMB.19)', () => {
     comp.guideForm.patchValue({ departure_time: '08:00', arrival_time: '14:00' });
     comp.createGuide();
     const req = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/logistics/guides/g1/complete'));
-    expect(req.request.body).toEqual({ helper1_id: null, helper2_id: null, departure_time: '08:00', arrival_time: '14:00', overnight: false });
+    expect(req.request.body).toEqual({ helper1_id: null, helper2_id: null, extra_helper_ids: [], departure_time: '08:00', arrival_time: '14:00', overnight: false });
   });
 });

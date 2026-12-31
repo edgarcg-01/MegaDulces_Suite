@@ -95,7 +95,7 @@ describe('[EMB.SIN-TRIPULACION] Guías › Completar compara contra el chofer qu
     const { abrirYGuardar, responder } = montar();
     const req = abrirYGuardar();
     expect(req.request.params.get('seen_driver_id')).toBe('d1');
-    expect(req.request.body).toEqual({ helper1_id: null, helper2_id: null, departure_time: '08:00', arrival_time: '14:00', overnight: false });
+    expect(req.request.body).toEqual({ helper1_id: null, helper2_id: null, extra_helper_ids: [], departure_time: '08:00', arrival_time: '14:00', overnight: false });
     req.flush({ id: 'g1' });
     responder();
   });

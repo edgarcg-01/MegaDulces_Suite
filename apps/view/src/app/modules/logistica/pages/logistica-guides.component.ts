@@ -35,6 +35,9 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
  * de moneda tronaba); una guía incompleta dice «sin calcular», no $0.00; el buscador sí filtra
  * (leía un campo que ninguna señal vigilaba) y busca también por nombre; los nombres de la
  * tripulación se recalculan cuando llegan los choferes; cargando, error y vacío se distinguen.
+ *
+ * `[EMB.MAS-AYUDANTES]` La columna Ayudantes lleva a todos (hasta seis, en orden), la comisión suma la de
+ * cada uno, y el buscador y el filtro por persona también los encuentran.
  */
 @Component({
   selector: 'app-logistica-guides',
@@ -130,14 +133,11 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
                     <a [routerLink]="['/logistica/shipments', g.shipment_id]" class="link" [attr.aria-label]="'Abrir el embarque de ' + g.number"><i class="pi pi-external-link" aria-hidden="true"></i></a>
                   </td>
                   <td>{{ quien(g.driver_id, g.driver_name) }}</td>
+                  <!-- [EMB.MAS-AYUDANTES] Todos los ayudantes, en orden: 1, 2 y del 3 al 6. -->
                   <td class="helpers">
-                    @if (g.helper1_id) {
-                      <span>{{ quien(g.helper1_id, g.helper1_name) }}</span>
-                    }
-                    @if (g.helper2_id) {
-                      <span>{{ g.helper1_id ? ' · ' : '' }}{{ quien(g.helper2_id, g.helper2_name) }}</span>
-                    }
-                    @if (!g.helper1_id && !g.helper2_id) {
+                    @for (a of g.ayudantes; track $index; let primero = $first) {
+                      <span>{{ primero ? '' : ' · ' }}{{ quien(a.driver_id, a.name) }}</span>
+                    } @empty {
                       <span class="muted">—</span>
                     }
                   </td>

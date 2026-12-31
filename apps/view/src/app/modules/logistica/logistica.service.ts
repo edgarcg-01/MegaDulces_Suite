@@ -10,6 +10,7 @@ import type {
   ReporteDePagos, DesgloseDeOperacion,
   ResumenCostoUnidad, DetalleUnidadCosto, LineaGastoFlota, PeriodoCosto, AsignacionGasto, CambiosFicha, FichaUnidad,
   PresupuestoAnio, CeldaPresupuesto, NominaAdministrativaMes, LecturaOdometro, AlcanceBandeja,
+  AyudanteExtra,
 } from '@megadulces/contracts';
 import { PARAM_CHOFER_VISTO } from '@megadulces/contracts';
 
@@ -221,6 +222,8 @@ export interface DeliveryGuide {
   helper1_commission: number;
   helper2_id?: string | null;
   helper2_commission: number;
+  /** `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante, en orden, con su comisión. Omitido = ninguno. */
+  extra_helpers?: AyudanteExtra[];
   /** EMB.19 — el horario del que salieron los viáticos (`HH:MM:SS` como lo devuelve Postgres). */
   departure_time?: string | null;
   arrival_time?: string | null;
