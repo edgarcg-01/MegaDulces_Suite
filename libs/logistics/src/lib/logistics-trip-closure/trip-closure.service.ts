@@ -212,16 +212,19 @@ export function comisionPorGuia(paradas: FilaParadaKepler[], catalogo: RutaSuite
  * `[EMB.47]` Lo que le toca a cada quien de UNA operación: comisión y viático de la tripulación
  * (calculados al completar la guía) y la carga de cada cargador (guardada al registrarlos).
  *
- * `[EMB.48]` Mientras la guía no se completa, la comisión del chofer de Kepler ya se sabe (la
- * tarifa de la ruta): sale como renglón con `fuente: 'kepler'`. Al completarse, la reemplaza la de
- * la guía, que es el mismo monto por la misma regla.
+ * `[EMB.48]` Mientras la guía no se completa, la comisión de su chofer ya se sabe (la tarifa de la
+ * ruta): sale como renglón con `fuente: 'kepler'`. Al completarse, la reemplaza la de la guía, que es
+ * el mismo monto por la misma regla.
+ *
+ * `[EMB.SIN-TRIPULACION]` Sólo el chofer que la guía ya tiene: el que escribió Kepler no recibe nada
+ * (la tripulación la pone Logística). Sin chofer en la guía no hay renglón por cerrar.
  */
 export function renglonesDeLaOperacion(
   tipo: TipoViajePago,
   s: FilaSuite | null,
   cargas: FilaCarga[],
   nombre: (id: string) => string,
-  deKepler: { chofer_id: string | null; comision: number | null; ruta?: string | null } = { chofer_id: null, comision: null },
+  deKepler: { comision: number | null; ruta?: string | null } = { comision: null },
   descarga: { cajas: number | null; tarifa: number | null } = { cajas: null, tarifa: null },
 ): RenglonDelReparto[] {
   const out: RenglonDelReparto[] = [];
@@ -235,13 +238,13 @@ export function renglonesDeLaOperacion(
     out.push({ persona_id: id, persona: nombre(id), rol, concepto, codigo: c.codigo, nombre_concepto: c.nombre, importe, fuente, calculo });
   };
   const ruta = deKepler.ruta ? `la ruta ${deKepler.ruta}` : 'la ruta del viaje';
-  // La guía completa trae su comisión calculada; mientras no, la de la ruta para el chofer que se sabe.
+  // La guía completa trae su comisión calculada; mientras no, la de la ruta para el chofer de la guía.
   // ⚠️ «Completa» = chofer + salida + llegada (`pendientesDeLaGuia`), NO la comisión: la columna es
   // NOT NULL con 0 por default y la guía que nace al tomar el viaje la trae en 0.
   const guiaCompleta = !!s?.driver_id && !!s?.departure_time && !!s?.arrival_time;
   if (!guiaCompleta) {
-    poner(s?.driver_id ?? deKepler.chofer_id, 'chofer', 'comision', deKepler.comision,
-      `Tarifa de ${ruta}: ${pesos(Number(deKepler.comision ?? 0))} al chofer (el que trae Kepler; se confirma al guardar el horario)`, 'kepler');
+    poner(s?.driver_id ?? null, 'chofer', 'comision', deKepler.comision,
+      `Tarifa de ${ruta}: ${pesos(Number(deKepler.comision ?? 0))} al chofer (se confirma al guardar el horario)`, 'kepler');
   } else if (s) {
     const comision = (quien: string) => `Comisión de la guía: tarifa de ${ruta} para ${quien}`;
     poner(s.driver_id, 'chofer', 'comision', s.driver_commission, comision('el chofer'));
@@ -252,7 +255,7 @@ export function renglonesDeLaOperacion(
     poner(s.helper2_id, 'ayudante', 'viatico', s.viatico_helper2, calculoDeViatico(s.per_diem_breakdown, 'helper2'));
   }
   // [CML.D] La descarga la hace SIEMPRE la tripulación: con la guía completa, entre chofer y ayudantes;
-  // mientras no, el chofer que se sabe ve su mitad (supone un ayudante) como «por cerrar».
+  // mientras no, el chofer de la guía (si ya lo tiene) ve su mitad (supone un ayudante) como «por cerrar».
   const tripulacion = guiaCompleta && s
     ? ([[s.driver_id, 'chofer'], [s.helper1_id, 'ayudante'], [s.helper2_id, 'ayudante']] as Array<[string | null, RolDelReparto]>).filter(([id]) => !!id)
     : [];
@@ -261,7 +264,7 @@ export function renglonesDeLaOperacion(
     if (d) tripulacion.forEach(([id, rol], i) => poner(id, rol, 'descarga', d.partes[i], calculoDeDescarga(descarga, d.total, tripulacion.length)));
   } else {
     const d = descargaDeLaTripulacion(descarga.cajas, descarga.tarifa, 2);
-    if (d) poner(s?.driver_id ?? deKepler.chofer_id, 'chofer', 'descarga', d.partes[0],
+    if (d) poner(s?.driver_id ?? null, 'chofer', 'descarga', d.partes[0],
       `Descarga: ${Number(descarga.cajas).toLocaleString('en-US')} cajas × ${pesos(Number(descarga.tarifa))} = ${pesos(d.total)}; su mitad, supone un ayudante (se confirma al cerrar el viaje)`, 'kepler');
   }
   for (const c of cargas) poner(c.driver_id, 'cargador', 'carga', c.rate, calculoDeCarga(c, cargas.length));
@@ -636,8 +639,9 @@ export class TripClosureService {
    * documentos 240 ms + tiempo aire 110 ms. ⚠️ El total del endpoint en prod: NO MEDIDO todavía.
    *
    * `[EMB.48]` Cada operación dice lo que ya se sabe SIN capturar nada —la carga (cajas × tarifa) y
-   * la comisión de su ruta, ya asignada al chofer de Kepler—, y las guías de sólo tiempo aire salen
-   * (se cuentan): «todos los viajes salen en 0» era eso, la pantalla callaba lo que ya sabía.
+   * la comisión de su ruta, asignada al chofer de la guía cuando ya lo tiene—, y las guías de sólo
+   * tiempo aire salen (se cuentan): «todos los viajes salen en 0» era eso, la pantalla callaba lo que
+   * ya sabía. `[EMB.SIN-TRIPULACION]` Al chofer que escribió Kepler no se le asigna nada: sólo se muestra.
    */
   async reporte(desde?: string, hasta?: string, sucursal?: string): Promise<ReporteDePagos> {
     const corte = this.resolverCorte(desde, hasta);
@@ -735,8 +739,9 @@ export class TripClosureService {
       const choferPorClave = new Map<string, string>();
       const previas: TripulacionPrevia[] = [];
       if (!pagan.length) return { suite, cargas, choferPorClave, previas, cierres };
-      // `[EMB.48]` El chofer de Kepler, casado con el padrón ACTIVO por su clave (como la toma del
-      // viaje). Medido 2026-10-26: los 15 choferes de la catorcena casan.
+      // `[EMB.48]` El chofer de Kepler, casado con el padrón ACTIVO por su clave. Medido 2026-10-26:
+      // los 15 choferes de la catorcena casan. `[EMB.SIN-TRIPULACION]` Sólo se muestra
+      // (`chofer_kepler_id`): no es el chofer de la guía ni recibe nada.
       const claves = [...new Set(pagan.map((v) => v.chofer_code?.trim()).filter((c): c is string => !!c))];
       if (claves.length) {
         const choferes: Array<{ id: string; full_name: string; kepler_code: string }> = await trx('logistics.drivers')
@@ -833,10 +838,11 @@ export class TripClosureService {
       const cajasOp = guardada ? Number(guardada.boxes) : deKepler ? deKepler.cajas : null;
       const comisionRuta = comisiones.get(k) ?? { chofer: null, ayudante: null, ruta: null, sin_tarifa: [] };
       const choferKeplerId = v.chofer_code?.trim() ? choferPorClave.get(v.chofer_code.trim()) ?? null : null;
-      const choferId = s?.driver_id ?? choferKeplerId;
+      // `[EMB.SIN-TRIPULACION]` El chofer del viaje es el de la guía; el de Kepler sólo se muestra.
+      const choferId = s?.driver_id ?? null;
       const tarifaDescarga = base.tarifaDescarga ? tarifaVigenteEl(base.tarifaDescarga.row, base.tarifaDescarga.cambios, fecha) : null;
       const renglones = renglonesDeLaOperacion(tipo, s, deCarga, nombre, {
-        chofer_id: choferKeplerId, comision: comisionRuta.chofer, ruta: comisionRuta.ruta,
+        comision: comisionRuta.chofer, ruta: comisionRuta.ruta,
       }, { cajas: cajasOp, tarifa: tarifaDescarga });
       return {
         sucursal: v.sucursal,
@@ -857,7 +863,7 @@ export class TripClosureService {
         arrival_time: s?.arrival_time?.slice(0, 5) ?? null,
         overnight: !!s?.overnight,
         cargadores: deCarga.length,
-        faltan: faltasDelViaje(s ? { ...s, cargadores: deCarga.length } : null, !!choferKeplerId),
+        faltan: faltasDelViaje(s ? { ...s, cargadores: deCarga.length } : null),
         cajas: cajasOp,
         sueltos: deKepler ? deKepler.sueltos : null,
         ...centroDeOperacion(paradasPorGuia.get(k) ?? [], tiASucursal, centros),
@@ -877,7 +883,7 @@ export class TripClosureService {
         // `[CML.HV]` Guardada al salir también manda (aunque haya salido sin ayudantes).
         tripulacion_sugerida: s?.driver_id && ((s.departure_time && s.arrival_time) || s.crew_saved_at)
           ? null
-          : tripulacionSugerida(s?.driver_id ?? choferKeplerId, { fecha, sucursal: v.sucursal, guia: v.guia_embarque }, previas, activos),
+          : tripulacionSugerida(choferId, { fecha, sucursal: v.sucursal, guia: v.guia_embarque }, previas, activos),
         tripulacion_guardada_en: s?.crew_saved_at ? new Date(s.crew_saved_at).toISOString() : null,
         mismo_viaje_liga: s?.same_trip_as ?? null,
         reabierta: s?.reopened_at ? { en: new Date(s.reopened_at).toISOString(), motivo: s.reopen_reason ?? '' } : null,

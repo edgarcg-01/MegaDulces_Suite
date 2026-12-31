@@ -34,6 +34,23 @@ export function faltaElEstadoDeCuenta(e: EnvioDeLaSemanaHttp, b: Pick<BandejaDeE
   return masDias(e.pagadoEl, b.diasDeVentana) > b.estadoDeCuentaHasta;
 }
 
+/** Centavos de un texto, o 0 si falta o no se lee: un campo ausente no descuenta nada. */
+function centavos(x: string | null | undefined): bigint {
+  try { return x ? BigInt(x) : 0n; } catch { return 0n; }
+}
+
+/**
+ * `[CAH.1.4f]` **Lo que se manda al fondo esta semana, si se descuenta la deuda del fondo** (Edgar,
+ * 2026-12-29: la empresa se cobra los préstamos que adelantó descontándolos del envío). Una línea para
+ * Tesorería ANTES de transferir; `null` si no hay descuento, si ya se envió o si no sale nada.
+ */
+export function descuentoDeLaSemana(e: EnvioDeLaSemanaHttp): string | null {
+  const r = centavos(e.reembolsoSugeridoMinor);
+  const a = centavos(e.ahorroMinor);
+  if (e.envio || r <= 0n || r >= a) return null;
+  return `Se manda ${pesos((a - r).toString())}: el ahorro de ${pesos(e.ahorroMinor)} menos ${pesos(r.toString())} que el fondo le debe a la empresa por préstamos.`;
+}
+
 /** Lo que dice la columna «Envío al fondo» de la fila. `undefined` = la semana no está registrada. */
 export function envioDeLaFila(e: EnvioDeLaSemanaHttp | undefined, b: BandejaDeEnviosHttp | null): string {
   if (!e || !b) return '—';
@@ -41,6 +58,7 @@ export function envioDeLaFila(e: EnvioDeLaSemanaHttp | undefined, b: BandejaDeEn
     case 'registrado': return e.envio?.reversaPedida ? 'Enviado · deshacer pedido' : 'Enviado';
     case 'propuesto': return 'Por confirmar';
     case 'varios_candidatos': return 'Elegir salida';
+    case 'se_descuenta_todo': return 'Sin transferencia';
     case 'nada_que_enviar': return 'Nada que enviar';
     default: return faltaElEstadoDeCuenta(e, b) ? 'Falta estado de cuenta' : 'Sin envío';
   }
@@ -48,22 +66,42 @@ export function envioDeLaFila(e: EnvioDeLaSemanaHttp | undefined, b: BandejaDeEn
 
 /** Le falta algo a la semana: lo cuenta la cifra de arriba. Sin estado de cuenta no es trabajo de nadie. */
 export function esperaSuEnvio(e: EnvioDeLaSemanaHttp, b: BandejaDeEnviosHttp): boolean {
-  if (e.estado === 'propuesto' || e.estado === 'varios_candidatos') return true;
+  if (e.estado === 'propuesto' || e.estado === 'varios_candidatos' || e.estado === 'se_descuenta_todo') return true;
   return e.estado === 'sin_envio' && !faltaElEstadoDeCuenta(e, b);
 }
 
 /** La frase del envío en el detalle de la semana. Una línea, con las palabras de Tesorería. */
 export function envioEnUnaFrase(e: EnvioDeLaSemanaHttp, b: BandejaDeEnviosHttp): string {
   const monto = pesos(e.ahorroMinor);
+  const r = centavos(e.reembolsoSugeridoMinor);
+  const neto = pesos((centavos(e.ahorroMinor) - r).toString());
   switch (e.estado) {
-    case 'registrado':
-      return e.envio
-        ? `Salió el ${diaEnPalabras(e.envio.fecha)} de ${e.envio.cuentaBanco ?? 'la cuenta del banco'}: ${pesos(e.envio.centavos)}.`
-        : 'Envío registrado.';
-    case 'propuesto':
-      return `En el banco hay una salida de ${monto}. Confírmala si fue el envío de esta semana.`;
+    case 'registrado': {
+      if (!e.envio) return 'Envío registrado.';
+      const descontado = centavos(e.envio.reembolsoMinor);
+      // `[CAH.1.4f]` Sin movimiento: no salió nada del banco, todo se descontó de la deuda del fondo.
+      if (!e.envio.movimientoId) {
+        return `No salió nada del banco: los ${pesos(e.envio.centavos)} se descontaron de lo que el fondo le debía a la empresa.`;
+      }
+      const salio = e.envio.salidaMinor ?? e.envio.centavos;
+      const base = `Salió el ${diaEnPalabras(e.envio.fecha)} de ${e.envio.cuentaBanco ?? 'la cuenta del banco'}: ${pesos(salio)}.`;
+      return descontado > 0n
+        ? `${base} Los otros ${pesos(descontado.toString())} se descontaron de lo que el fondo le debía a la empresa.`
+        : base;
+    }
+    case 'propuesto': {
+      const c = e.candidatos[0];
+      const rc = centavos(c?.reembolsoMinor);
+      return rc > 0n
+        ? `En el banco hay una salida de ${pesos(c.centavos)}: el ahorro de ${monto} menos ${pesos(rc.toString())} que el fondo le debe a la empresa. Confírmala si fue el envío de esta semana.`
+        : `En el banco hay una salida de ${monto}. Confírmala si fue el envío de esta semana.`;
+    }
     case 'varios_candidatos':
-      return `En el banco hay ${e.candidatos.length} salidas de ${monto}. Elige cuál fue el envío de esta semana.`;
+      return e.candidatos.some((c) => centavos(c.reembolsoMinor) > 0n)
+        ? `En el banco hay ${e.candidatos.length} salidas que pueden ser el envío de esta semana. Elige cuál fue.`
+        : `En el banco hay ${e.candidatos.length} salidas de ${monto}. Elige cuál fue el envío de esta semana.`;
+    case 'se_descuenta_todo':
+      return `El fondo le debe a la empresa más que el ahorro de la semana (${monto}): no se manda nada y todo se descuenta de esa deuda. Regístrala sin transferencia.`;
     case 'nada_que_enviar':
       return 'Esta semana no tiene ahorro que enviar al fondo.';
     default:
@@ -72,7 +110,9 @@ export function envioEnUnaFrase(e: EnvioDeLaSemanaHttp, b: BandejaDeEnviosHttp):
           ? `El estado de cuenta llega hasta el ${diaEnPalabras(b.estadoDeCuentaHasta)}: falta el que cubre el envío de esta semana.`
           : 'No hay estado de cuenta cargado.';
       }
-      return `No hay en el banco una salida de ${monto} entre el ${diaEnPalabras(e.pagadoEl)} y el ${diaEnPalabras(masDias(e.pagadoEl as string, b.diasDeVentana))}.`;
+      return r > 0n
+        ? `No hay en el banco una salida de ${neto} ni de ${monto} entre el ${diaEnPalabras(e.pagadoEl)} y el ${diaEnPalabras(masDias(e.pagadoEl as string, b.diasDeVentana))}.`
+        : `No hay en el banco una salida de ${monto} entre el ${diaEnPalabras(e.pagadoEl)} y el ${diaEnPalabras(masDias(e.pagadoEl as string, b.diasDeVentana))}.`;
   }
 }
 
@@ -87,7 +127,9 @@ export function prestamoDeLaSemana(e: EnvioDeLaSemanaHttp): string | null {
 
 /** Una salida candidata, como se lee en la lista: fecha, cuenta, concepto e importe. */
 export function salidaEnPalabras(c: SalidaCandidataHttp): string {
-  return `${diaEnPalabras(c.fecha)} · ${c.cuentaBanco || 'Cuenta del banco'} · ${c.concepto || 'Sin concepto'} · ${pesos(c.centavos)}`;
+  const base = `${diaEnPalabras(c.fecha)} · ${c.cuentaBanco || 'Cuenta del banco'} · ${c.concepto || 'Sin concepto'} · ${pesos(c.centavos)}`;
+  const r = centavos(c.reembolsoMinor);
+  return r > 0n ? `${base} · descuenta ${pesos(r.toString())} de la deuda del fondo` : base;
 }
 
 /** La salida que se propone hecha: sólo cuando hay exactamente una (regla 7). Con varias, elige la persona. */

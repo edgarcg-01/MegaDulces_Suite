@@ -74,7 +74,7 @@ export function ticketDeCaja(d: DatosTicketCaja): TicketVenta {
   const lista = r2(t.total + t.ahorro);
   const sinImp = r2(t.total - t.iva - t.ieps);
   return {
-    id: d.folio, origen: 'caja', origen_label: 'Caja de práctica', doc_label: 'Caja de práctica',
+    id: d.folio, origen: 'caja', origen_label: 'Caja', doc_label: 'Caja',
     sucursal: d.sucursal, sucursal_nombre: d.sucursalNombre, caja: null, folio: d.folio,
     fecha: d.fecha, hora: null, hora_motivo: null,
     cliente_nombre: d.cliente ? (d.cliente.clave ? `${d.cliente.nombre} (${d.cliente.clave})` : d.cliente.nombre) : 'Público en general',

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { AGUA, PALETA, SUC, mx } from './apoyo/catalogo';
-import { aCobro, abrirCaja, abrirTurno, aviso, cmd, escanear, leerLibro, prepararCaja, sinFugas, teclear, total, type FilaLibro, type Sim } from './apoyo/simulador';
+import { PIN_ENCARGADA, aCobro, abrirCaja, abrirTurno, aviso, cmd, escanear, leerLibro, prepararCaja, sinFugas, teclear, total, type FilaLibro, type Sim } from './apoyo/simulador';
 
 /**
  * Caso 4: cobrar. Efectivo con cambio, tarjeta (importe > 0 y referencia de comprobante válida), transferencia, pago
@@ -150,6 +150,7 @@ test('dos F12 antes de que el equipo conteste («50» F12 F12): un solo ticket, 
   await expect(page.getByText('Corte del turno · conteo ciego')).toBeVisible();
   for (const n of ['', '1', '', '', '', '1', '', '1', '', '2', '', '1']) await teclear(page, n, 'Enter');
   await page.keyboard.press('Enter');
+  await teclear(page, PIN_ENCARGADA, 'Enter');
   await expect(page.getByText(/Corte entregado: contaste \$534\.50/)).toBeVisible();
   const corte = (await leerLibro(page)).find((e) => e.kind === 'corte')!;
   expect({ tickets, cambio, esperado: corte.payload.esperado, diferencia: corte.payload.diferencia })

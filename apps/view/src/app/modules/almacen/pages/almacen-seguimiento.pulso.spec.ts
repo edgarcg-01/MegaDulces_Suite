@@ -19,7 +19,7 @@ const VERONICA = { user_id: 'u-vero', name: 'Veronica Magana Corona' };
 const fila = (id: string, o: Partial<FollowUpRow> = {}): FollowUpRow => ({
   task_id: id, item_id: `i${id}`, product_id: 'p', sku: `1000${id}`, name: `Producto ${id}`, abc_class: 'A', kind: 'recontar', close_class: null,
   follow_up_group: 'A', unit_base: 'PZA', units: [{ unit: 'PZA', factor: 1, native: true }], expected_qty: 48, counted_qty: 40, counted_source: null,
-  variance_qty: -8, unit_cost: 10, variance_value: -80, status: 'pendiente', owner: null, map_bins: [], counted_bins: [], recount: null,
+  variance_qty: -8, unit_cost: 10, variance_value: -80, final_qty: 40, status: 'pendiente', owner: null, map_bins: [], counted_bins: [], recount: null,
   verdict: null, rectification: null, rectification_value: null, finding: null, cancel_reason: null, ...o,
 });
 const resumen = (o: Partial<FollowUpListSummary> = {}): FollowUpListSummary => ({

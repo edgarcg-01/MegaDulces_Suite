@@ -155,6 +155,12 @@ export const routes: Routes = [
     path: 'mi-semana/:token',
     loadComponent: () => import('./modules/rh/firma/mi-semana.component').then(m => m.MiSemanaComponent),
   },
+  // `[CAH.1.6]` El socio ve su estado de cuenta de la caja de ahorro en su teléfono, con la liga que le dio Servicios
+  // al Personal. PÚBLICA: la autoriza el token de la URL (la API, `/caja-de-ahorro/estado-de-cuenta/:token`). Sólo lectura.
+  {
+    path: 'mi-caja-de-ahorro/:token',
+    loadComponent: () => import('./modules/rh/firma/mi-caja-de-ahorro.component').then(m => m.MiCajaDeAhorroComponent),
+  },
   // Diagnostico de un cuelgue en un clic. Sin permiso propio a proposito: cuando algo se
   // traba hay que poder pedirselo a quien lo esta sufriendo, sea quien sea.
   {
@@ -1311,6 +1317,64 @@ export const routes: Routes = [
         path: 'caja-de-ahorro/socios',
         canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
         loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-padron.component').then(m => m.RhCajaDeAhorroPadronComponent),
+      },
+      // `[CAH.1.4r]` Reglas del prestamo: la tasa de cada plazo y el tope por persona. Mirarlas es la
+      // llave de ver; fijarlas pide HR_CAJA_AHORRO_REGLAS, que exigen los endpoints.
+      {
+        path: 'caja-de-ahorro/reglas',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-reglas.component').then(m => m.RhCajaDeAhorroReglasComponent),
+      },
+      // `[CAH.1.4p]` Pedir prestamo: mirar las condiciones es la llave de ver; pedir y cancelar piden
+      // HR_CAJA_AHORRO_PRESTAMO_PEDIR, que exigen los endpoints. La pantalla dice si falta la llave.
+      {
+        path: 'caja-de-ahorro/prestamos/pedir',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
+        // Salir por el menú con la solicitud a medias pregunta: la firma del aval no se recupera.
+        canDeactivate: [unsavedChangesGuard],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-prestamo-pedir.component').then(m => m.RhCajaDeAhorroPrestamoPedirComponent),
+      },
+      // `[CAH.1.4a]` Autorizar prestamos: la bandeja de Finanzas. La ruta pide la llave de ver; leer y
+      // autorizar piden HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR, que exigen los endpoints. Sin ella la pantalla lo dice.
+      {
+        path: 'caja-de-ahorro/prestamos/autorizar',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER, Permission.HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-prestamo-autorizar.component').then(m => m.RhCajaDeAhorroPrestamoAutorizarComponent),
+      },
+      // `[CAH.1.4b]` Entregar prestamos: la bandeja de Tesoreria. La ruta pide la llave de ver; leer, entregar,
+      // ligar al banco y marcar vencidos piden HR_CAJA_AHORRO_PRESTAMO_ENTREGAR, que exigen los endpoints.
+      {
+        path: 'caja-de-ahorro/prestamos/entregar',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER, Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-prestamo-entregar.component').then(m => m.RhCajaDeAhorroPrestamoEntregarComponent),
+      },
+      // `[CAH.1.4d]` Cobro de prestamos: lo que Nominas captura y dar por saldado lo que el recibo cubrio. La ruta
+      // pide la llave de ver; leer y saldar piden HR_CAJA_AHORRO_PRESTAMO_COBRAR, que exigen los endpoints.
+      {
+        path: 'caja-de-ahorro/prestamos/cobro',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER, Permission.HR_CAJA_AHORRO_PRESTAMO_COBRAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-prestamo-abonos.component').then(m => m.RhCajaDeAhorroPrestamoAbonosComponent),
+      },
+      // `[CAH.1.1c]` Bajas por entregar: Tesoreria entrega lo ahorrado de quien se dio de baja. La ruta pide
+      // la llave de ver; leer, entregar y cancelar piden HR_CAJA_AHORRO_PRESTAMO_ENTREGAR, que exigen los endpoints.
+      {
+        path: 'caja-de-ahorro/bajas',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER, Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-bajas.component').then(m => m.RhCajaDeAhorroBajasComponent),
+      },
+      // `[CAH.1.5]` Cierre del ciclo: Tesoreria abre con el saldo del banco, registra el regreso del fondo y
+      // entrega; Finanzas autoriza. Cada endpoint exige su llave; la ruta deja entrar con cualquiera de las dos.
+      {
+        path: 'caja-de-ahorro/cierre',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_PRESTAMO_ENTREGAR, Permission.HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-cierre.component').then(m => m.RhCajaDeAhorroCierreComponent),
+      },
+      // `[CAH.1.6]` El estado de cuenta de un socio: verlo e imprimirlo con la llave de ver; darle o revocarle
+      // su liga pide HR_CAJA_AHORRO_PADRON, que exigen los endpoints. Se llega desde la ficha en Socios.
+      {
+        path: 'caja-de-ahorro/estado-de-cuenta/:empleado',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-estado-de-cuenta.component').then(m => m.RhCajaDeAhorroEstadoDeCuentaComponent),
       },
       // `[NE.3.3]` / `[PGP.172]` R1 Cheques de nomina: RH confirma o descarta lo que la Suite propone y
       // lleva la lista. La misma llave que todos los endpoints de `hr/nomina/cheques`.
@@ -2914,10 +2978,35 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.STORE_POS_VOID_VER, Permission.STORE_POS_VOID_CAPTURAR)]
       },
       {
+        // `[PDV.PV]` DM: lo que pasa en las cajas de la Suite. Lo que comparten sus secciones lo provee la pantalla, no esta ruta:
+        // importarlo aquí lo metería, con todo lo que usa, en lo primero que carga la app.
+        path: 'punto-de-venta',
+        loadComponent: () => import('./modules/tienda/punto-de-venta/pv-shell.component').then(m => m.PuntoDeVentaComponent),
+        canActivate: [permissionGuard(Permission.STORE_POS_PANEL_VER)],
+        children: [
+          { path: '', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-resumen.component').then(m => m.PvResumenComponent) },
+          { path: 'tickets', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-tickets.component').then(m => m.PvTicketsComponent) },
+          { path: 'turnos', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-turnos.component').then(m => m.PvTurnosComponent) },
+          { path: 'ventas', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-ventas.component').then(m => m.PvVentasComponent) },
+          {
+            // La sección que vivía en «Arqueo de caja › Por cajera», con la llave de su servidor.
+            path: 'cajeras',
+            loadComponent: () => import('./modules/tienda/punto-de-venta/pv-cajeras.component').then(m => m.PvCajerasComponent),
+            canActivate: [permissionGuard(Permission.RECONCILIATION_VER)],
+          },
+        ],
+      },
+      {
         // `[PDV.AUT]` AUT.3 R2: el límite de efectivo de las cajas lo fija quien supervisa (DL2), con su llave.
         path: 'limites-gaveta',
         loadComponent: () => import('./modules/tienda/pages/tienda-limites-gaveta.component').then(m => m.TiendaLimitesGavetaComponent),
         canActivate: [permissionGuard(Permission.STORE_POS_LIMITE_FIJAR)]
+      },
+      {
+        // `[PDV.DIS]` Lo que una caja pide autorizar a quien no está en la tienda.
+        path: 'solicitudes-caja',
+        loadComponent: () => import('./modules/tienda/pages/tienda-solicitudes-caja.component').then(m => m.TiendaSolicitudesCajaComponent),
+        canActivate: [permissionGuard(Permission.STORE_POS_AUTORIZAR)]
       },
       {
         // `[PDV.QR]` El teléfono de quien autoriza en la caja: su QR y su PIN de respaldo.

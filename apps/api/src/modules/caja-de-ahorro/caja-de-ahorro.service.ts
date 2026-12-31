@@ -27,7 +27,7 @@
  * **lote por semana**: una semana son 112–120 asientos y pedir 120 reversas a mano es la ley 13
  * rota. El lote vive acá; el libro sigue razonando por asiento, con su motivo y su firma.
  */
-import { BadRequestException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import {
@@ -57,10 +57,17 @@ import {
   // `[CAH.2.4]` los tres controles del libro, puros.
   cuadrarLibro, type PersonaDelLibro,
   // `[CAH.1.1b]` R1 · unir la semana con la salida del banco que la mandó al fondo, puro.
-  proponerEnvios, motivoParaNoRegistrarEnvio, DIAS_DE_VENTANA_DEL_ENVIO,
-  type SemanaParaEnviar, type SalidaDelBanco,
+  proponerEnvios, motivoParaNoRegistrarEnvio, motivoParaNoDescontarTodo, reembolsoSugerido, DIAS_DE_VENTANA_DEL_ENVIO,
+  type SemanaParaEnviar, type SalidaDelBanco, type CandidatoDelEnvio,
+  // `[CAH.1.4r]` qué se acepta al fijar una tasa o el tope del préstamo, puro.
+  fijarTasa, dejarDeOfrecer, fijarTope, fijarCierre, loQueFaltaParaPrestar, tasaDelPlazoEnPpm,
+  type ResultadoDeRegla,
+  // `[CAH.1.6]` qué fue cada asiento de la cuenta de una persona, puro.
+  leerAsientoDelAhorrador,
 } from '@megadulces/hr';
 import { semanaDeCajaDeAhorro, envioAlFondoDeCajaAhorro, traducirErrorDelLibro, type Contexto } from '@megadulces/finance';
+// `[CAH.1.4d]` La lectura del recibo vive en un solo lugar: la usan también los abonos del préstamo.
+import { COLUMNAS_DEL_RENGLON, aLectura, ultimoDatoDelRecibo, type Lectura } from './caja-de-ahorro.recibo';
 // ⭐ Los tipos del contrato son los MISMOS que lee la pantalla. Si la derivación de `hr` cambia de
 // forma, esto no compila: el amarre lo hace el compilador, no una prueba.
 import type {
@@ -71,7 +78,12 @@ import type {
   EstadoDeSocioHttp, PorInscribirHttp, PersonaDeNominaHttp,
   LibroDeCajaDeAhorroHttp, LibroDelAhorradorHttp, MovimientoEnElLibroHttp,
   BandejaDeEnviosHttp, EnvioDeLaSemanaHttp, SalidaCandidataHttp, ResultadoDeEnvioHttp, MotivoDeRechazoDelEnvioHttp,
+  ReglasDelPrestamoHttp, ResultadoDeReglaHttp, TasaDelPrestamoHttp, TopeDelPrestamoHttp, MomentoDeLaReglaHttp,
+  BaseDeLaTasaHttp, CierreDelCicloHttp,
 } from '@megadulces/contracts';
+import { leerCierres, leerHistoriaDeReglas, ppmAPct, type TasaLeida, type TopeLeido } from './caja-de-ahorro-prestamo.lecturas';
+import { CajaDeAhorroBajaService } from './caja-de-ahorro-baja.service';
+import { formarseConElMovimiento, movimientosUsados, usoQueNoEsEnvio } from './caja-de-ahorro-liga.lecturas';
 // CUENTA arma las dos cuentas del ahorrador en el libro. Se usa en el ALTA, no al asentar:
 // una cuenta del libro es inmutable. Desde `[CAH.1.2b]` asentar ya no llega a abrirla para quien no
 // esté inscrito: la semana frena antes de escribir.
@@ -97,9 +109,17 @@ const DIAS_DE_LA_VENTANA = 28;
 
 /** Un usuario del libro se identifica por uuid; sin eso no se pide ni se firma nada. */
 /** `[CAH.1.1b]` Un envío vivo del libro, con la reversa que espera firma si la hay. */
-interface EnvioVivo { entryId: string; movimientoId: string; centavos: bigint; reversaPedida: boolean; motivo: string | null; pedidaPor: string | null }
+interface EnvioVivo { entryId: string; movimientoId: string; centavos: bigint; reembolso: bigint; reversaPedida: boolean; motivo: string | null; pedidaPor: string | null }
 /** `[CAH.1.1b]` Una semana registrada, con su envío vivo. */
-type SemanaConSuEnvio = SemanaParaEnviar & { entryId: string | null; reversaPedida: boolean; motivo: string | null; pedidaPor: string | null };
+type SemanaConSuEnvio = SemanaParaEnviar & { entryId: string | null; reembolso: bigint; reversaPedida: boolean; motivo: string | null; pedidaPor: string | null };
+
+/**
+ * `[CAH.1.4f]` La cuenta de lo que el fondo le debe a la empresa por los préstamos que ella adelantó
+ * (`CUENTA.deudaDelFondoDeCajaAhorro`). Se lee por su código: la abre la primera entrega de préstamo.
+ */
+const CODIGO_DE_LA_DEUDA_DEL_FONDO = 'FONDO_CAJA_AHORRO_DEBE';
+/** `[CAH.1.4f]` Un solo envío a la vez consume la deuda del fondo: dos semanas no se descuentan el mismo peso. */
+const CANDADO_DE_LA_DEUDA_DEL_FONDO = 'cah:fondo:deuda';
 
 const UUID_DE_USUARIO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -121,22 +141,30 @@ const SABADO = /^\d{4}-\d{2}-\d{2}$/;
  */
 const SEMANAS_EN_LA_BANDEJA = 26;
 
-/** Los renglones del ODS y, aparte, cómo se llama cada persona. */
-interface Lectura { renglones: RenglonDeRecibo[]; nombres: Map<string, string> }
 
-function aLectura(rows: Record<string, string | null>[]): Lectura {
-  const nombres = new Map<string, string>();
-  const renglones = rows.map((r) => {
-    const code = String(r['employee_code']);
-    if (r['full_name']) nombres.set(code, String(r['full_name']));
-    return {
-      sourceRepo: String(r['source_repo']), employeeCode: code, payrollDoc: String(r['payroll_doc']),
-      conceptCode: String(r['concept_code']), amount: String(r['amount']),
-      periodFrom: String(r['period_from']), periodTo: String(r['period_to']), paidOn: String(r['paid_on']),
-      payrollType: String(r['payroll_type']), periodicity: String(r['periodicity']),
-    };
-  });
-  return { renglones, nombres };
+/**
+ * `[CAH.1.6]` Un renglón de la cuenta de una persona, por la referencia de su asiento (o de la que deshace).
+ * ⛔ Antes del cierre todo lo que no era baja se leía como semana: el reparto `cah:cierre:<folio>` salía
+ * como «la semana CCA-…». Ahora lo que no tiene forma conocida es `otro`, nunca una semana.
+ */
+export function aMovimientoDelLibro(r: Record<string, string | null>): MovimientoEnElLibroHttp {
+  const a = leerAsientoDelAhorrador(r['ref']);
+  const reversa = !!r['deshace_a'];
+  return {
+    entryId: String(r['id']), seq: String(r['seq']),
+    tipo: reversa ? 'reversa' : a.tipo,
+    semana: a.semana, concepto: a.concepto as ConceptoDeAhorro | null,
+    ...(a.tipo === 'baja' ? { folioDeBaja: a.folio } : {}),
+    ...(a.tipo === 'reparto' || a.tipo === 'cierre' ? { folioDeCierre: a.folio } : {}),
+    cuenta: String(r['cuenta']).startsWith('AHORRO:') ? 'ahorro' : 'prestamo',
+    centavos: String(r['centavos']), acumuladoMinor: String(r['acumulado']),
+    registradoEl: String(r['registrado_el']),
+    deshechoPor: r['deshecho_por'] ? String(r['deshecho_por']) : null,
+    deshaceA: reversa ? String(r['deshace_a']) : null,
+    motivo: reversa ? (r['reason'] ? String(r['reason']) : null) : null,
+    // El folio del recibo de nómina sólo lo trae una semana; en una baja o un cierre es la referencia del banco.
+    recibos: a.tipo === 'semana' && r['folio'] ? String(r['folio']).split(',').filter(Boolean) : [],
+  };
 }
 
 @Injectable()
@@ -180,12 +208,7 @@ export class CajaDeAhorroService {
    */
   private async renglones(trx: Knex.Transaction, sabado: string): Promise<Lectura> {
     const { rows } = await trx.raw(
-      `SELECT d.source_repo, d.employee_code, d.payroll_doc::text AS payroll_doc, d.concept_code,
-              d.amount::text AS amount,
-              to_char(d.period_from,'YYYY-MM-DD') AS period_from,
-              to_char(d.period_to,'YYYY-MM-DD')   AS period_to,
-              to_char(d.paid_on,'YYYY-MM-DD')     AS paid_on,
-              d.payroll_type, d.periodicity,
+      `SELECT ${COLUMNAS_DEL_RENGLON},
               e.full_name
          FROM contpaqi_ods.v_nomina_detalle_concepto d
          LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = d.employee_code
@@ -206,12 +229,7 @@ export class CajaDeAhorroService {
    */
   private async renglonesDesde(trx: Knex.Transaction, desde: string): Promise<RenglonDeRecibo[]> {
     const { rows } = await trx.raw(
-      `SELECT d.source_repo, d.employee_code, d.payroll_doc::text AS payroll_doc, d.concept_code,
-              d.amount::text AS amount,
-              to_char(d.period_from,'YYYY-MM-DD') AS period_from,
-              to_char(d.period_to,'YYYY-MM-DD')   AS period_to,
-              to_char(d.paid_on,'YYYY-MM-DD')     AS paid_on,
-              d.payroll_type, d.periodicity
+      `SELECT ${COLUMNAS_DEL_RENGLON}
          FROM contpaqi_ods.v_nomina_detalle_concepto d
         WHERE d.${SQL_REPO_VIGENTE}
           AND d.concept_code = ANY(?)
@@ -226,18 +244,8 @@ export class CajaDeAhorroService {
    * Hasta dónde llegó el dato. ⛔ Sin esto, una semana sin renglones se leería como «nadie ahorró»
    * cuando lo que pasa es que la carga del recibo no ha llegado.
    */
-  private async ultimoDato(trx: Knex.Transaction): Promise<{ ultimaSemanaConDato: string | null; datoRecibidoEl: string | null }> {
-    const { rows } = await trx.raw(
-      `SELECT to_char(max(d.period_from),'YYYY-MM-DD') AS ultimo,
-              max(d.synced_at)::text AS recibido
-         FROM contpaqi_ods.v_nomina_detalle_concepto d
-        WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ANY(?)`,
-      [REPO_NOMINA_VIGENTE, [...CONCEPTOS_DE_CAJA_DE_AHORRO]],
-    );
-    const u = rows[0]?.ultimo as string | null;
-    let semana: string | null = null;
-    if (u) { try { semana = sabadoDeLaSemana(u); } catch { semana = null; } }
-    return { ultimaSemanaConDato: semana, datoRecibidoEl: (rows[0]?.recibido as string) ?? null };
+  private ultimoDato(trx: Knex.Transaction): Promise<{ ultimaSemanaConDato: string | null; datoRecibidoEl: string | null }> {
+    return ultimoDatoDelRecibo(trx);
   }
 
   /** Lo que se asentaría. **No escribe.** */
@@ -1050,11 +1058,13 @@ export class CajaDeAhorroService {
   /**
    * `[CAH.1.0c]` **Dar de baja.** Cierra la membresía y sus vigencias abiertas.
    *
-   * ⛔ **No entrega el dinero.** Eso es `[CAH.1.1c]` y necesita el libro. Lo que esto garantiza es
-   * que, después de la baja, el fondo deja de esperarle descuento a esa persona — y que el recibo
-   * que le siga descontando sale marcado.
+   * Después de la baja el fondo deja de esperarle descuento a esa persona, y el recibo que le siga
+   * descontando sale marcado. `[CAH.1.1c]` Y abre su liquidación, por entregar en Tesorería; el
+   * dinero lo entrega `CajaDeAhorroBajaService.entregar`, no esto.
    */
-  async darDeBajaSocio(empleado: string, baja: { el: string; motivo: string }, tenantId?: string): Promise<ResultadoDelPadronHttp> {
+  async darDeBajaSocio(
+    empleado: string, baja: { el: string; motivo: string }, tenantId?: string, usuario?: { id?: string },
+  ): Promise<ResultadoDelPadronHttp> {
     return this.enTenant(tenantId, async (trx) => {
       const p = await this.socioOFalla(trx, empleado);
       const r = this.exigir(darDeBaja(p.socio, p.cuotas, p.tramos, { el: String(baja.el), reason: String(baja.motivo ?? '') }));
@@ -1071,9 +1081,14 @@ export class CajaDeAhorroService {
             WHERE member_id = ? AND valid_to IS NULL AND deleted_at IS NULL`,
           [r.cierreDeLaCuota.validTo, p.id]);
       }
-      this.logger.log(`[CAH.1.0c] ${empleado}: baja el ${r.socio.leftOn} — ${r.socio.leftReason}`);
+      // `[CAH.1.1c]` Su liquidación queda por entregar en Tesorería, en la misma transacción.
+      const nombre = (await this.nombreDeNomina(trx, empleado)) ?? empleado;
+      const quien = usuario?.id && /^[0-9a-f-]{36}$/i.test(usuario.id) ? usuario.id : null;
+      const folio = await CajaDeAhorroBajaService.abrir(trx, { memberId: p.id, empleado, nombre, leftOn: r.socio.leftOn, quien });
+      this.logger.log(`[CAH.1.0c] ${empleado}: baja el ${r.socio.leftOn} — ${r.socio.leftReason}; liquidación ${folio}`);
       return this.respuesta(trx, empleado,
-        `Dado de baja el ${r.socio.leftOn}. ⛔ Esto NO le entrega su ahorro: eso lo hace el fondo y la Suite todavía no lo atestigua.`);
+        `Dado de baja el ${r.socio.leftOn}. Su ahorro queda por entregar en Tesorería con el folio ${folio}: `
+        + 'primero se cobra de él su préstamo, si debe uno, y el resto se le transfiere.');
     });
   }
 
@@ -1316,8 +1331,43 @@ export class CajaDeAhorroService {
            JOIN cashbook.accounts a ON a.id = l.account_id AND a.code = 'FONDO_CAJA_AHORRO'
            JOIN cashbook.entries e ON e.id = l.entry_id
            LEFT JOIN cashbook.entries o ON o.id = e.reverses_entry_id
-          WHERE NOT (e.event_kind IN ('caja_ahorro_semana', 'envio_fondo_ahorro') AND e.reverses_entry_id IS NULL)
-            AND NOT (e.reverses_entry_id IS NOT NULL AND o.event_kind IN ('caja_ahorro_semana', 'envio_fondo_ahorro'))`);
+          WHERE NOT (e.event_kind IN ('caja_ahorro_semana', 'envio_fondo_ahorro', 'retiro_caja_ahorro', 'cierre_caja_ahorro', 'entrega_cierre_ahorro', 'regreso_fondo_ahorro') AND e.reverses_entry_id IS NULL)
+            AND NOT (e.reverses_entry_id IS NOT NULL AND o.event_kind IN ('caja_ahorro_semana', 'envio_fondo_ahorro', 'retiro_caja_ahorro', 'cierre_caja_ahorro', 'entrega_cierre_ahorro', 'regreso_fondo_ahorro'))`);
+
+      // `[CAH.1.1c]` Lo que las liquidaciones de baja movieron en cada persona y en el fondo, netas de reversas;
+      // `[CAH.1.5]` y lo que movió el cierre del ciclo (reparto y entregas), por separado.
+      const { rows: bajas } = await trx.raw(
+        `SELECT coalesce(o.event_kind, e.event_kind) = 'retiro_caja_ahorro' AS es_baja,
+                a.code, a.holder_ref, coalesce(sum(l.amount_minor), 0)::text AS centavos
+           FROM cashbook.entry_lines l
+           JOIN cashbook.accounts a ON a.id = l.account_id
+           JOIN cashbook.entries e ON e.id = l.entry_id
+           LEFT JOIN cashbook.entries o ON o.id = e.reverses_entry_id
+          WHERE coalesce(o.event_kind, e.event_kind) IN ('retiro_caja_ahorro', 'cierre_caja_ahorro', 'entrega_cierre_ahorro')
+            AND (a.code LIKE 'AHORRO:%' OR a.code LIKE 'PRESTAMO\\_AHORRO:%' OR a.code = 'FONDO_CAJA_AHORRO')
+          GROUP BY coalesce(o.event_kind, e.event_kind) = 'retiro_caja_ahorro', a.code, a.holder_ref`);
+      let pagadoEnBajas = 0n;
+      let movidoEnCierre = 0n;
+      const bajaPor = new Map<string, { ahorro: bigint; prestamo: bigint }>();
+      const cierrePor = new Map<string, { ahorro: bigint; prestamo: bigint }>();
+      for (const b of bajas as { es_baja: boolean; code: string; holder_ref: string | null; centavos: string }[]) {
+        const n = BigInt(b.centavos);
+        if (b.code === 'FONDO_CAJA_AHORRO') {
+          if (b.es_baja) pagadoEnBajas += n; else movidoEnCierre += n;
+          continue;
+        }
+        // `[CAH.1.5]` Lo del cierre (reparto, entrega y lo cobrado) va aparte de lo de la baja.
+        const mapa = b.es_baja ? bajaPor : cierrePor;
+        const x = mapa.get(String(b.holder_ref)) ?? { ahorro: 0n, prestamo: 0n };
+        if (b.code.startsWith('AHORRO:')) x.ahorro += n; else x.prestamo += n;
+        mapa.set(String(b.holder_ref), x);
+      }
+      // `[CAH.1.5]` Lo que el fondo regresó a la empresa y todavía no sale a los socios.
+      const { rows: [reg] } = await trx.raw(
+        `SELECT coalesce(sum(b.balance_minor), 0)::text AS saldo
+           FROM cashbook.accounts a LEFT JOIN cashbook.account_balances b ON b.account_id = a.id
+          WHERE a.code = 'FONDO_CAJA_AHORRO_REGRESO' AND a.tenant_id = current_setting('app.tenant_id', true)::uuid`);
+      const regresoDelFondo = BigInt(String(reg?.saldo ?? '0'));
 
       // `[CAH.1.1b]` Lo que los envíos sacaron hacia el fondo, neto de sus reversas: lo que el fondo
       // recibió en sus líneas de envío. Un envío deshecho suma cero.
@@ -1329,6 +1379,16 @@ export class CajaDeAhorroService {
            LEFT JOIN cashbook.entries o ON o.id = e.reverses_entry_id
           WHERE e.event_kind = 'envio_fondo_ahorro' OR o.event_kind = 'envio_fondo_ahorro'`);
       const enviado = BigInt(String(env[0]?.enviado ?? '0'));
+      // `[CAH.1.4f]` De lo enviado, lo que se descontó de la deuda del fondo, neto de reversas; y la deuda de hoy.
+      const { rows: reem } = await trx.raw(
+        `SELECT coalesce(-sum(l.amount_minor), 0)::text AS reembolsado
+           FROM cashbook.entry_lines l
+           JOIN cashbook.accounts a ON a.id = l.account_id AND a.code = ?
+           JOIN cashbook.entries e ON e.id = l.entry_id
+           LEFT JOIN cashbook.entries o ON o.id = e.reverses_entry_id
+          WHERE e.event_kind = 'envio_fondo_ahorro' OR o.event_kind = 'envio_fondo_ahorro'`, [CODIGO_DE_LA_DEUDA_DEL_FONDO]);
+      const reembolsado = BigInt(String(reem[0]?.reembolsado ?? '0'));
+      const deudaDelFondo = await this.deudaDelFondo(trx);
 
       const porPersona = new Map<string, { nombre: string; ahorro: bigint; prestamo: bigint }>();
       let fondo = 0n;
@@ -1355,9 +1415,11 @@ export class CajaDeAhorroService {
           ahorroEnAsientos: BigInt(String(v?.['ahorro'] ?? '0')), prestamoEnAsientos: BigInt(String(v?.['prestamo'] ?? '0')),
           enRecibo: BigInt(String(v?.['en_recibo'] ?? '0')),
           semanas: Number(v?.['semanas'] ?? 0), ultimaSemana: (v?.['ultima'] as string | null) ?? null,
+          ahorroEnBaja: bajaPor.get(code)?.ahorro ?? 0n, prestamoEnBaja: bajaPor.get(code)?.prestamo ?? 0n,
+          ahorroEnCierre: cierrePor.get(code)?.ahorro ?? 0n, prestamoEnCierre: cierrePor.get(code)?.prestamo ?? 0n,
         };
       });
-      const c = cuadrarLibro(personas, fondo, Number(ajenos[0]?.n ?? 0), enviado);
+      const c = cuadrarLibro(personas, fondo, Number(ajenos[0]?.n ?? 0), enviado, pagadoEnBajas, movidoEnCierre, regresoDelFondo);
 
       // Quien más lleva registrado, primero; empate por nombre.
       const orden = [...c.personas].sort((a, b) => {
@@ -1399,6 +1461,9 @@ export class CajaDeAhorroService {
         },
         envioAlBancoRegistrado: enviado > 0n,
         enviadoAlFondoMinor: enviado.toString(),
+        reembolsadoMinor: reembolsado.toString(),
+        deudaDelFondoMinor: deudaDelFondo.toString(),
+        pagadoEnBajasMinor: pagadoEnBajas.toString(),
         adeudoDePrestamoMedido: false as const,
       };
     });
@@ -1412,7 +1477,12 @@ export class CajaDeAhorroService {
   async verLibroDelAhorrador(empleado: string, tenantId?: string): Promise<LibroDelAhorradorHttp> {
     const code = String(empleado ?? '').trim();
     if (!code) throw new BadRequestException({ codigo: 'empleado_vacio', mensaje: 'Falta el número de empleado.' });
-    return this.enTenant(tenantId, async (trx) => {
+    return this.enTenant(tenantId, (trx) => this.libroDelAhorradorEn(trx, code));
+  }
+
+  /** `[CAH.1.6]` El libro de una persona dentro de una transacción ya abierta: el estado de cuenta lo lee junto con sus préstamos. */
+  async libroDelAhorradorEn(trx: Knex.Transaction, code: string): Promise<LibroDelAhorradorHttp> {
+    {
       const { rows: cuentas } = await trx.raw(
         `SELECT a.code, a.name, coalesce(b.balance_minor, 0)::text AS saldo
            FROM cashbook.accounts a LEFT JOIN cashbook.account_balances b ON b.account_id = a.id
@@ -1434,23 +1504,7 @@ export class CajaDeAhorroService {
             AND (a.code LIKE 'AHORRO:%' OR a.code LIKE 'PRESTAMO\\_AHORRO:%')
           ORDER BY e.seq, l.line_no`, [code]);
 
-      const movimientos: MovimientoEnElLibroHttp[] = (rows as Record<string, string | null>[]).map((r) => {
-        const ref = String(r['ref'] ?? '');
-        const partes = ref.startsWith('cah:') ? ref.split(':') : [];
-        const concepto = partes[3] === CONCEPTO_AHORRO || partes[3] === CONCEPTO_PRESTAMO ? (partes[3] as ConceptoDeAhorro) : null;
-        return {
-          entryId: String(r['id']), seq: String(r['seq']),
-          tipo: r['deshace_a'] ? 'reversa' : 'semana',
-          semana: partes[2] ?? null, concepto,
-          cuenta: String(r['cuenta']).startsWith('AHORRO:') ? 'ahorro' : 'prestamo',
-          centavos: String(r['centavos']), acumuladoMinor: String(r['acumulado']),
-          registradoEl: String(r['registrado_el']),
-          deshechoPor: r['deshecho_por'] ? String(r['deshecho_por']) : null,
-          deshaceA: r['deshace_a'] ? String(r['deshace_a']) : null,
-          motivo: r['deshace_a'] ? (r['reason'] ? String(r['reason']) : null) : null,
-          recibos: r['folio'] ? String(r['folio']).split(',').filter(Boolean) : [],
-        };
-      });
+      const movimientos: MovimientoEnElLibroHttp[] = (rows as Record<string, string | null>[]).map(aMovimientoDelLibro);
 
       let ahorro = 0n, prestamo = 0n, nombre = code;
       for (const c of cuentas as { code: string; name: string; saldo: string }[]) {
@@ -1462,7 +1516,23 @@ export class CajaDeAhorroService {
         ahorradoMinor: ahorro.toString(), abonadoAlPrestamoMinor: prestamo.toString(),
         movimientos, adeudoDePrestamoMedido: false as const,
       };
-    });
+    }
+  }
+
+  /**
+   * `[CAH.1.6]` Lo que el estado de cuenta dice del socio: número, desde cuándo, su baja y la cuota que rige
+   * hoy. `null` si nunca se inscribió. Lee con la misma regla que el padrón (la inscripción más reciente).
+   */
+  async socioEn(trx: Knex.Transaction, code: string, hoy: string): Promise<{ id: string; numero: number; desde: string; bajaEl: string | null; cuotaMinor: string | null } | null> {
+    const p = await this.leerSocio(trx, code);
+    if (!p) return null;
+    const c = cuotaVigenteA(hoy, p.cuotas);
+    return { id: p.id, numero: p.socio.memberNo, desde: p.socio.joinedOn, bajaEl: p.socio.leftOn, cuotaMinor: c ? c.weeklyAmountMinor.toString() : null };
+  }
+
+  /** `[CAH.1.6]` El nombre según la nómina, para quien todavía no tiene cuenta en el libro. */
+  nombreEn(trx: Knex.Transaction, code: string): Promise<string | null> {
+    return this.nombreDeNomina(trx, code);
   }
 
   /**
@@ -1523,7 +1593,7 @@ export class CajaDeAhorroService {
         sabado: s['semana'], pagadoEl: s['pagado'] ?? null,
         ahorroMinor: BigInt(s['ahorro']), prestamoMinor: BigInt(s['prestamo']),
         envio: e ? { movimientoId: e.movimientoId, centavos: e.centavos } : null,
-        entryId: e?.entryId ?? null, reversaPedida: e?.reversaPedida ?? false,
+        entryId: e?.entryId ?? null, reembolso: e?.reembolso ?? 0n, reversaPedida: e?.reversaPedida ?? false,
         motivo: e?.motivo ?? null, pedidaPor: e?.pedidaPor ?? null,
       });
     }
@@ -1538,6 +1608,9 @@ export class CajaDeAhorroService {
     const { rows } = await trx.raw(
       `SELECT e.id, split_part(e.event_ref, ':', 3) AS semana, e.meta->>'movimiento' AS movimiento,
               (SELECT sum(l.amount_minor) FROM cashbook.entry_lines l WHERE l.entry_id = e.id AND l.amount_minor > 0)::text AS centavos,
+              (SELECT coalesce(-sum(l.amount_minor), 0) FROM cashbook.entry_lines l
+                 JOIN cashbook.accounts a ON a.id = l.account_id AND a.code = '${CODIGO_DE_LA_DEUDA_DEL_FONDO}'
+                WHERE l.entry_id = e.id)::text AS reembolso,
               viva.id IS NOT NULL AS reversa_pedida, viva.reason AS motivo, viva.pedida_por
          FROM cashbook.entries e
          LEFT JOIN LATERAL (
@@ -1557,6 +1630,7 @@ export class CajaDeAhorroService {
       const mov = String(x['movimiento'] ?? '');
       porSemana.set(String(x['semana']), {
         entryId: String(x['id']), movimientoId: mov, centavos: BigInt(String(x['centavos'] ?? '0')),
+        reembolso: BigInt(String(x['reembolso'] ?? '0')),
         reversaPedida: x['reversa_pedida'] === true,
         motivo: x['motivo'] == null ? null : String(x['motivo']),
         pedidaPor: x['pedida_por'] == null ? null : String(x['pedida_por']),
@@ -1579,7 +1653,11 @@ export class CajaDeAhorroService {
         .sort((a, b) => (a.sabado < b.sabado ? 1 : -1));
       const { rows: hasta } = await trx.raw(
         `SELECT to_char(max(movement_date), 'YYYY-MM-DD') AS hasta FROM finance.bank_movements WHERE deleted_at IS NULL AND tenant_id = current_setting('app.tenant_id', true)::uuid`);
-      const importes = [...new Set(semanas.filter((s) => !s.envio && s.ahorroMinor > 0n).map((s) => s.ahorroMinor.toString()))];
+      // `[CAH.1.4f]` Con deuda del fondo, el envío pudo salir completo o descontándola: se buscan los dos importes.
+      const deuda = await this.deudaDelFondo(trx);
+      const importes = [...new Set(semanas.filter((s) => !s.envio && s.ahorroMinor > 0n)
+        .flatMap((s) => [s.ahorroMinor, s.ahorroMinor - reembolsoSugerido(s.ahorroMinor, deuda)])
+        .filter((x) => x > 0n).map((x) => x.toString()))];
       const pagos = semanas.map((s) => s.pagadoEl).filter((x): x is string => !!x).sort();
       const enviados = semanas.map((s) => s.envio?.movimientoId).filter((x): x is string => !!x);
 
@@ -1607,16 +1685,21 @@ export class CajaDeAhorroService {
         }
       }
 
-      const soloSalidas = [...salidas.values()].filter((x) => x.centavos > 0n && x.centavosEntrada === 0n);
-      const propuesta = proponerEnvios(semanas, soloSalidas);
-      const aCandidato = (x: SalidaDelBanco): SalidaCandidataHttp => ({
+      // `[CAH.1.8]` Lo que ya es la entrega de un préstamo, una baja o un cierre no se propone como envío.
+      const ocupados = await movimientosUsados(trx);
+      const soloSalidas = [...salidas.values()]
+        .filter((x) => x.centavos > 0n && x.centavosEntrada === 0n && !usoQueNoEsEnvio(ocupados.get(x.id)));
+      const propuesta = proponerEnvios(semanas, soloSalidas, DIAS_DE_VENTANA_DEL_ENVIO, deuda);
+      const aCandidato = (x: CandidatoDelEnvio): SalidaCandidataHttp => ({
         movimientoId: x.id, fecha: x.fecha, concepto: x.concepto,
         cuentaBanco: salidas.get(x.id)?.cuentaBanco ?? '', centavos: x.centavos.toString(),
+        reembolsoMinor: x.reembolsoMinor.toString(),
       });
       const porSemana = new Map(semanas.map((s) => [s.sabado, s]));
       return {
         estadoDeCuentaHasta: (hasta[0]?.hasta as string | null) ?? null,
         diasDeVentana: DIAS_DE_VENTANA_DEL_ENVIO,
+        deudaDelFondoMinor: deuda.toString(),
         semanas: propuesta.map((p): EnvioDeLaSemanaHttp => {
           const s = porSemana.get(p.sabado);
           const mov = p.envio ? salidas.get(p.envio.movimientoId) : undefined;
@@ -1624,8 +1707,10 @@ export class CajaDeAhorroService {
             semana: p.sabado, pagadoEl: p.pagadoEl,
             ahorroMinor: p.ahorroMinor.toString(), prestamoMinor: p.prestamoMinor.toString(),
             estado: p.estado, candidatos: p.candidatos.map(aCandidato),
+            reembolsoSugeridoMinor: p.reembolsoSugeridoMinor.toString(),
             envio: p.envio && s?.entryId ? {
               entryId: s.entryId, movimientoId: p.envio.movimientoId, centavos: p.envio.centavos.toString(),
+              salidaMinor: (p.envio.centavos - s.reembolso).toString(), reembolsoMinor: s.reembolso.toString(),
               fecha: mov?.fecha ?? null, concepto: mov?.concepto ?? null, cuentaBanco: mov?.cuentaBanco ?? null,
               reversaPedida: s.reversaPedida, motivo: s.motivo, pedidaPor: s.pedidaPor,
             } : null,
@@ -1652,9 +1737,10 @@ export class CajaDeAhorroService {
     return this.enTenant(tenantId, async (trx) => {
       await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`cah:envio:movimiento:${movimientoId}`]);
       await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`cah:envio:semana:${semana}`]);
+      await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [CANDADO_DE_LA_DEUDA_DEL_FONDO]);
 
       const s = (await this.semanasParaEnviar(trx, semana)).get(semana)
-        ?? { sabado: semana, pagadoEl: null, ahorroMinor: 0n, prestamoMinor: 0n, envio: null, entryId: null, reversaPedida: false, motivo: null, pedidaPor: null };
+        ?? { sabado: semana, pagadoEl: null, ahorroMinor: 0n, prestamoMinor: 0n, envio: null, entryId: null, reembolso: 0n, reversaPedida: false, motivo: null, pedidaPor: null };
       const { rows: movs } = await trx.raw(
         `SELECT m.id::text AS id, to_char(m.movement_date, 'YYYY-MM-DD') AS fecha, coalesce(m.concept, '') AS concepto,
                 round(coalesce(m.amount_out, 0) * 100)::bigint::text AS salida,
@@ -1667,10 +1753,17 @@ export class CajaDeAhorroService {
       );
       const m = movs[0] as Record<string, string> | undefined;
       if (!m) throw this.rechazoDelEnvio('movimiento_no_existe');
+      // `[CAH.1.8]` Un movimiento atestigua una sola cosa: si ya es la entrega de un préstamo, una baja o un
+      // cierre, no es el envío. Mismo candado que quien liga esas entregas.
+      await formarseConElMovimiento(trx, m['id']);
+      const otro = usoQueNoEsEnvio((await movimientosUsados(trx)).get(m['id']));
+      if (otro) throw new UnprocessableEntityException({ codigo: 'movimiento_usado', mensaje: `Ese movimiento ya es ${otro.enPalabras}.` });
+      await this.noConCierreAutorizado(trx);
       const unidaA = (await this.enviosVivos(trx)).porMovimiento.get(m['id']) ?? null;
+      const deuda = await this.deudaDelFondo(trx);
       const motivo = motivoParaNoRegistrarEnvio(s, {
         id: m['id'], fecha: m['fecha'], centavosSalida: BigInt(m['salida']), centavosEntrada: BigInt(m['entrada']), unidaA,
-      });
+      }, deuda);
       if (motivo) throw this.rechazoDelEnvio(motivo);
       if (s.envio && s.entryId) return { semana, entryId: s.entryId, nuevo: false };
 
@@ -1684,15 +1777,82 @@ export class CajaDeAhorroService {
         actor: { kind: 'persona', user_id: quien },
         valueAt: new Date(`${m['fecha']}T00:00:00.000Z`).toISOString(),
       };
+      // `[CAH.1.4f]` Lo que no salió del banco se descontó de la deuda del fondo (ya validado contra ella).
+      const reembolso = s.ahorroMinor - BigInt(m['salida']);
       const p = envioAlFondoDeCajaAhorro({
         semana, cuentaBanco: m['cuenta'], centavos: s.ahorroMinor, referencia: m['concepto'].slice(0, 120) || undefined,
         movimiento: m['id'], version: Number(prev[0]?.n ?? 0) + 1,
+        ...(reembolso > 0n ? { reembolso } : {}),
       }, ctx);
       for (const c of p.cuentas) await trx.raw('SELECT cashbook.open_account(?::jsonb)', [JSON.stringify(c)]);
       const r = await trx.raw('SELECT cashbook.post_entry(?::jsonb) AS id', [JSON.stringify(p.asiento)]);
       this.logger.log(`[CAH.1.1b] semana ${semana}: envío registrado contra el movimiento ${m['id']}`);
       return { semana, entryId: String(r.rows[0].id), nuevo: true };
     });
+  }
+
+  /**
+   * `[CAH.1.4f]` **Registra la semana sin transferencia**: lo que el fondo le debe a la empresa cubre
+   * todo su ahorro, así que no sale nada del banco y todo se descuenta de esa deuda. Mismo asiento que
+   * el envío (deshacerlo es el mismo carril), sin línea de banco ni movimiento.
+   */
+  async registrarEnvioSinTransferencia(fecha: string, usuario: { id?: string }, tenantId?: string): Promise<ResultadoDeEnvioHttp> {
+    const semana = this.sabado(fecha);
+    const quien = this.quienPide(usuario);
+    return this.enTenant(tenantId, async (trx) => {
+      await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`cah:envio:semana:${semana}`]);
+      await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [CANDADO_DE_LA_DEUDA_DEL_FONDO]);
+      const s = (await this.semanasParaEnviar(trx, semana)).get(semana)
+        ?? { sabado: semana, pagadoEl: null, ahorroMinor: 0n, prestamoMinor: 0n, envio: null, entryId: null, reembolso: 0n, reversaPedida: false, motivo: null, pedidaPor: null };
+      // Repetir no duplica: la semana ya registrada así devuelve su asiento.
+      if (s.envio && s.entryId && !s.envio.movimientoId) return { semana, entryId: s.entryId, nuevo: false };
+      await this.noConCierreAutorizado(trx);
+      const motivo = motivoParaNoDescontarTodo(s, await this.deudaDelFondo(trx));
+      if (motivo) throw this.rechazoDelEnvio(motivo);
+
+      const { rows: prev } = await trx.raw(
+        `SELECT count(*)::int AS n FROM cashbook.entries
+          WHERE event_kind = 'envio_fondo_ahorro' AND event_ref = ? AND reverses_entry_id IS NULL`,
+        [`cah:envio:${semana}`],
+      );
+      const ctx: Contexto = {
+        actor: { kind: 'persona', user_id: quien },
+        valueAt: s.pagadoEl ? new Date(`${s.pagadoEl}T00:00:00.000Z`).toISOString() : new Date().toISOString(),
+      };
+      const p = envioAlFondoDeCajaAhorro({
+        semana, cuentaBanco: '', centavos: s.ahorroMinor, reembolso: s.ahorroMinor, version: Number(prev[0]?.n ?? 0) + 1,
+      }, ctx);
+      for (const c of p.cuentas) await trx.raw('SELECT cashbook.open_account(?::jsonb)', [JSON.stringify(c)]);
+      const r = await trx.raw('SELECT cashbook.post_entry(?::jsonb) AS id', [JSON.stringify(p.asiento)]);
+      this.logger.log(`[CAH.1.4f] semana ${semana}: registrada sin transferencia, todo descontado de la deuda del fondo`);
+      return { semana, entryId: String(r.rows[0].id), nuevo: true };
+    });
+  }
+
+  /**
+   * `[CAH.1.5]` Entre autorizar un cierre y registrar el regreso del fondo no entra un envío: el regreso
+   * se fijó con lo retenido y la deuda de ese momento, y un envío cambiaría las dos.
+   */
+  private async noConCierreAutorizado(trx: Knex.Transaction): Promise<void> {
+    const { rows } = await trx.raw(`SELECT folio FROM hr.savings_closings WHERE status = 'autorizado' LIMIT 1`);
+    if (rows.length) {
+      throw new ConflictException({
+        codigo: 'cierre_autorizado',
+        mensaje: `El cierre ${rows[0].folio} está autorizado y espera el regreso del fondo: el envío se registra después de ese regreso.`,
+      });
+    }
+  }
+
+  /** `[CAH.1.4f]` Lo que el fondo le debe hoy a la empresa por los préstamos que ella adelantó, en centavos. */
+  private async deudaDelFondo(trx: Knex.Transaction): Promise<bigint> {
+    const { rows } = await trx.raw(
+      `SELECT coalesce(b.balance_minor, 0)::text AS saldo
+         FROM cashbook.accounts a
+         LEFT JOIN cashbook.account_balances b ON b.account_id = a.id
+        WHERE a.code = ? AND a.tenant_id = current_setting('app.tenant_id', true)::uuid`,
+      [CODIGO_DE_LA_DEUDA_DEL_FONDO],
+    );
+    return BigInt(String(rows[0]?.saldo ?? '0'));
   }
 
   /** Pide deshacer el envío de la semana. No revierte nada: espera la firma de otra persona. */
@@ -1752,6 +1912,200 @@ export class CajaDeAhorroService {
 
   private rechazoDelEnvio(m: MotivoDeRechazoDelEnvioHttp): UnprocessableEntityException {
     return new UnprocessableEntityException({ codigo: m, mensaje: motivoDelEnvioEnPalabras(m) });
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+  // `[CAH.1.4r]` LAS REGLAS DEL PRÉSTAMO — la tasa de cada plazo y el tope por persona
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+  //
+  // Decisión de Edgar (2026-12-26): arrancan con lo del formato pero son variables, y las fija
+  // Dirección. Se dan de alta desde una fecha y la anterior se cierra el día antes; nunca se editan
+  // ni se borran (lo frena también la base, `hr.savings_loan_rules_guardia`). ⛔ Las cifras no van en
+  // una migración: el repo es público, así que entran por aquí, con quién las dictó.
+
+  /** Las tasas y los topes, con en qué momento está cada uno, y lo que falta para prestar. NO escribe. */
+  async verReglasDelPrestamo(tenantId?: string): Promise<ReglasDelPrestamoHttp> {
+    return this.enTenant(tenantId, (trx) => this.leerReglas(trx));
+  }
+
+  /** Fija la tasa de un plazo, para socios o no socios, desde una fecha. También agrega un plazo nuevo. */
+  async fijarTasaDelPrestamo(
+    datos: { condicion: string; semanas: number; tasaPct: string; base: string; desde: string; autoridad: string; referencia?: string | null },
+    usuario: { id?: string }, tenantId?: string,
+  ): Promise<ResultadoDeReglaHttp> {
+    const quien = this.quienPide(usuario);
+    return this.enTenant(tenantId, async (trx) => {
+      await this.unaReglaALaVez(trx, 'hr.savings_loan_terms');
+      const { tasas } = await this.leerHistoria(trx);
+      const r = this.exigirRegla(fijarTasa(tasas, {
+        condicion: datos.condicion, weeks: Number(datos.semanas), ratePct: String(datos.tasaPct ?? ''),
+        rateBasis: datos.base, desde: datos.desde, authority: datos.autoridad, decisionRef: datos.referencia ?? null,
+      }, this.hoy()));
+      if (r.cierre) await this.cerrarRegla(trx, 'hr.savings_loan_terms', r.cierre, quien);
+      await trx.raw(
+        `INSERT INTO hr.savings_loan_terms
+           (tenant_id, applicant_kind, weeks, rate_pct, rate_basis, valid_from, authority, decision_ref, created_by, updated_by)
+         VALUES (current_tenant_id(), ?, ?, ?::numeric, ?, ?::date, ?, ?, ?, ?)`,
+        [r.alta.condicion, r.alta.weeks, r.alta.ratePct, r.alta.rateBasis, r.alta.validFrom,
+          r.alta.authority, r.alta.decisionRef, quien, quien]);
+      const a = r.alta;
+      this.logger.log(`[CAH.1.4r] tasa ${a.condicion} ${a.weeks} semanas: ${a.ratePct} % ${a.rateBasis} desde ${a.validFrom}, dicta ${a.authority}`);
+      const para = a.condicion === 'socio' ? 'socios' : 'quien no es socio';
+      const como = a.rateBasis === 'semanal' ? 'por semana' : 'por todo el plazo';
+      return {
+        reglas: await this.leerReglas(trx),
+        hecho: `La tasa de ${a.weeks} semanas para ${para} queda en ${a.ratePct} % ${como} desde el ${a.validFrom}.`
+          + (r.cierre ? ` La anterior rige hasta el ${r.cierre.validTo}.` : ''),
+      };
+    });
+  }
+
+  /** Deja de ofrecer un plazo desde una fecha: su tasa se cierra el día antes. Lo ya prestado no cambia. */
+  async dejarDeOfrecerPlazo(
+    datos: { condicion: string; semanas: number; desde: string }, usuario: { id?: string }, tenantId?: string,
+  ): Promise<ResultadoDeReglaHttp> {
+    const quien = this.quienPide(usuario);
+    return this.enTenant(tenantId, async (trx) => {
+      await this.unaReglaALaVez(trx, 'hr.savings_loan_terms');
+      const { tasas } = await this.leerHistoria(trx);
+      const cierre = this.exigirRegla(dejarDeOfrecer(tasas, {
+        condicion: datos.condicion, weeks: Number(datos.semanas), desde: datos.desde,
+      }, this.hoy()));
+      await this.cerrarRegla(trx, 'hr.savings_loan_terms', cierre, quien);
+      this.logger.log(`[CAH.1.4r] deja de ofrecerse ${datos.condicion} ${datos.semanas} semanas desde ${datos.desde}`);
+      const para = datos.condicion === 'socio' ? 'socios' : 'quien no es socio';
+      return {
+        reglas: await this.leerReglas(trx),
+        hecho: `El plazo de ${datos.semanas} semanas para ${para} se ofrece hasta el ${cierre.validTo}. Lo ya prestado no cambia.`,
+      };
+    });
+  }
+
+  /** Fija el tope por persona desde una fecha. El que regía se cierra el día antes. */
+  async fijarTopeDelPrestamo(
+    datos: { maximoMinor: string; desde: string; autoridad: string; referencia?: string | null },
+    usuario: { id?: string }, tenantId?: string,
+  ): Promise<ResultadoDeReglaHttp> {
+    const quien = this.quienPide(usuario);
+    let maximo: bigint;
+    try { maximo = BigInt(String(datos.maximoMinor ?? '')); }
+    catch { throw new BadRequestException({ codigo: 'tope_invalido', mensaje: 'El tope va en centavos, como número entero.' }); }
+    return this.enTenant(tenantId, async (trx) => {
+      await this.unaReglaALaVez(trx, 'hr.savings_loan_limits');
+      const { topes } = await this.leerHistoria(trx);
+      const r = this.exigirRegla(fijarTope(topes, {
+        maxAmountMinor: maximo, desde: datos.desde, authority: datos.autoridad, decisionRef: datos.referencia ?? null,
+      }, this.hoy()));
+      if (r.cierre) await this.cerrarRegla(trx, 'hr.savings_loan_limits', r.cierre, quien);
+      await trx.raw(
+        `INSERT INTO hr.savings_loan_limits
+           (tenant_id, max_amount_minor, valid_from, authority, decision_ref, created_by, updated_by)
+         VALUES (current_tenant_id(), ?, ?::date, ?, ?, ?, ?)`,
+        [r.alta.maxAmountMinor.toString(), r.alta.validFrom, r.alta.authority, r.alta.decisionRef, quien, quien]);
+      this.logger.log(`[CAH.1.4r] tope ${r.alta.maxAmountMinor} centavos desde ${r.alta.validFrom}, dicta ${r.alta.authority}`);
+      return {
+        reglas: await this.leerReglas(trx),
+        hecho: `El tope por persona rige desde el ${r.alta.validFrom}.`
+          + (r.cierre ? ` El anterior rige hasta el ${r.cierre.validTo}.` : ''),
+      };
+    });
+  }
+
+  /**
+   * `[CAH.1.4p]` Fija el último sábado con descuento de un ciclo (V16, lo decide Finanzas). Si ese año
+   * ya tenía cierre, lo corrige mientras ningún préstamo lo use; después la base lo frena también.
+   */
+  async fijarCierreDelCiclo(
+    datos: { year: unknown; ultimoSabado: unknown; autoridad: unknown; referencia?: unknown },
+    usuario: { id?: string }, tenantId?: string,
+  ): Promise<ResultadoDeReglaHttp> {
+    const quien = this.quienPide(usuario);
+    return this.enTenant(tenantId, async (trx) => {
+      await this.unaReglaALaVez(trx, 'hr.savings_cycles');
+      const cierres = await leerCierres(trx);
+      const r = this.exigirRegla(fijarCierre(cierres, {
+        year: datos.year, ultimoSabado: datos.ultimoSabado, authority: datos.autoridad, decisionRef: datos.referencia,
+      }, this.hoy()));
+      if (r.corrige) {
+        const u = await trx.raw(
+          `UPDATE hr.savings_cycles SET last_deduction_on = ?::date, authority = ?, decision_ref = ?, updated_by = ?
+            WHERE id = ? AND deleted_at IS NULL`,
+          [r.lastDeductionOn, r.authority, r.decisionRef, quien, r.corrige]);
+        if (Number((u as { rowCount?: number }).rowCount ?? 0) !== 1) {
+          throw new UnprocessableEntityException({ codigo: 'regla_cambiada', mensaje: 'El cierre cambió mientras se guardaba. Vuelve a cargar y revisa.' });
+        }
+      } else {
+        await trx.raw(
+          `INSERT INTO hr.savings_cycles (tenant_id, year, last_deduction_on, authority, decision_ref, created_by, updated_by)
+           VALUES (current_tenant_id(), ?, ?::date, ?, ?, ?, ?)`,
+          [r.year, r.lastDeductionOn, r.authority, r.decisionRef, quien, quien]);
+      }
+      this.logger.log(`[CAH.1.4p] cierre del ciclo ${r.year}: ${r.lastDeductionOn}, dicta ${r.authority}`);
+      return {
+        reglas: await this.leerReglas(trx),
+        hecho: `El ciclo ${r.year} cierra el ${r.lastDeductionOn}${r.corrige ? ' (corregido)' : ''}: ningún préstamo termina después.`,
+      };
+    });
+  }
+
+  /**
+   * Los cambios a una misma tabla de reglas van de uno en uno por tenant: dos personas que fijan la
+   * tasa del mismo plazo a la vez leerían la misma vigente y la segunda chocaría con el `EXCLUDE`.
+   * Con el candado, la segunda ve la primera y su rechazo dice por qué. Se suelta al terminar.
+   */
+  private async unaReglaALaVez(trx: Knex.Transaction, tabla: string): Promise<void> {
+    await trx.raw(`SELECT pg_advisory_xact_lock(hashtext(?), hashtext(current_tenant_id()::text))`, [tabla]);
+  }
+
+  /** Cierra una regla. ⛔ Si otra sesión la cerró primero, no se pisa: se rechaza. */
+  private async cerrarRegla(trx: Knex.Transaction, tabla: string, cierre: { id: string; validTo: string }, quien: string): Promise<void> {
+    const r = await trx.raw(
+      `UPDATE ${tabla} SET valid_to = ?::date, updated_by = ?
+        WHERE id = ? AND valid_to IS NULL AND deleted_at IS NULL`,
+      [cierre.validTo, quien, cierre.id]);
+    if (Number((r as { rowCount?: number }).rowCount ?? 0) !== 1) {
+      throw new UnprocessableEntityException({
+        codigo: 'regla_cambiada', mensaje: 'La regla vigente cambió mientras se guardaba. Vuelve a cargar y revisa.',
+      });
+    }
+  }
+
+  private exigirRegla<T>(r: ResultadoDeRegla<T>): T {
+    if (r.ok) return r.valor;
+    throw new UnprocessableEntityException({ codigo: r.motivo, mensaje: r.razon.charAt(0).toUpperCase() + r.razon.slice(1) + '.' });
+  }
+
+  /** Las dos historias, como las lee el dominio. Una sola lectura con la solicitud (`caja-de-ahorro-prestamo.lecturas.ts`). */
+  private leerHistoria(trx: Knex.Transaction): Promise<{ tasas: TasaLeida[]; topes: TopeLeido[] }> {
+    return leerHistoriaDeReglas(trx);
+  }
+
+  private async leerReglas(trx: Knex.Transaction): Promise<ReglasDelPrestamoHttp> {
+    const hoy = this.hoy();
+    const { tasas, topes } = await this.leerHistoria(trx);
+    const cierres = await leerCierres(trx);
+    const momento = (desde: string, hasta: string | null): MomentoDeLaReglaHttp =>
+      hasta !== null && hasta < hoy ? 'cerrada' : desde > hoy ? 'programada' : 'vigente';
+    const pct = ppmAPct;
+    return {
+      hoy,
+      tasas: tasas.map((t): TasaDelPrestamoHttp => ({
+        id: t.id, condicion: t.condicion, semanas: t.weeks, tasaPct: t.ratePct,
+        base: t.rateBasis as BaseDeLaTasaHttp | 'anual',
+        tasaDelPlazoPct: pct(tasaDelPlazoEnPpm(t.ratePct, t.rateBasis, t.weeks)),
+        desde: t.validFrom, hasta: t.validTo, momento: momento(t.validFrom, t.validTo),
+        autoridad: t.authority, referencia: t.decisionRef,
+      })),
+      topes: topes.map((l): TopeDelPrestamoHttp => ({
+        id: l.id, maximoMinor: l.maxAmountMinor.toString(), desde: l.validFrom, hasta: l.validTo,
+        momento: momento(l.validFrom, l.validTo), autoridad: l.authority, referencia: l.decisionRef,
+      })),
+      cierres: cierres.map((c): CierreDelCicloHttp => ({
+        id: c.id, year: c.year, ultimoSabado: c.lastDeductionOn, autoridad: c.authority,
+        referencia: c.decisionRef, enUso: c.enUso,
+      })),
+      faltaParaPrestar: loQueFaltaParaPrestar(tasas, topes, hoy, cierres),
+    };
   }
 
   /**

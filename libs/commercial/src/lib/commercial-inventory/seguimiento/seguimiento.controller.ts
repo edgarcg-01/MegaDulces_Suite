@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import {
@@ -12,12 +12,15 @@ import {
   type FollowUpInbox,
   type FollowUpItem,
   type FollowUpList,
+  type FollowUpNegatives,
+  type FollowUpNegativesSent,
   type FollowUpRecountAgain,
   type FollowUpRectification,
   type FollowUpRemoval,
   type MyFollowUpRoute,
   type MyFollowUpTask,
   type RecountAgainDto,
+  type SendNegativesDto,
   type RemoveFollowUpTaskDto,
 } from './seguimiento.service';
 import type { Designacion, Siembra } from './seguimiento.db';
@@ -102,6 +105,20 @@ export class SeguimientoController {
   @ApiOperation({ summary: 'Volver a contar, con su motivo, un producto ya contado: lo cuenta otra persona — ICR.SEG.28' })
   recountAgain(@Param('countId') countId: string, @Param('taskId') taskId: string, @Body() dto: RecountAgainDto): Promise<FollowUpRecountAgain> {
     return this.service.volverAContar(countId, taskId, dto ?? {});
+  }
+
+  @Get(':countId/negatives')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_GESTIONAR)
+  @ApiOperation({ summary: 'Cuántos productos en negativo en Kepler se mandarían a contar — ICR.SEG.29' })
+  negatives(@Param('countId') countId: string, @Query('since') since?: string): Promise<FollowUpNegatives> {
+    return this.service.negativosPorContar(countId, since);
+  }
+
+  @Post(':countId/negatives')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_GESTIONAR)
+  @ApiOperation({ summary: 'Mandar a contar los productos en negativo en Kepler; si la lista había terminado, se vuelve a abrir — ICR.SEG.29' })
+  sendNegatives(@Param('countId') countId: string, @Body() dto: SendNegativesDto): Promise<FollowUpNegativesSent> {
+    return this.service.mandarNegativos(countId, dto ?? {});
   }
 }
 

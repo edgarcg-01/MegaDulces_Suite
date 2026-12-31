@@ -88,17 +88,18 @@ export function bloquesDelCobro(t: TicketVenta, ahora: Date | string = new Date(
 /**
  * Las letras del rollo, contadas y no «a ojo»: Courier mide 0.6 de su tamaño, y en 72 mm (272.1 px) caben 42 caracteres a
  * 10.7 px y 56 a 8 px. Todo va en negro: es papel térmico. El doble alto estira el renglón sin ensancharlo.
+ * `[MCP.93]` Van en `vw`: 10.7 px de un rollo de 80 mm (302.4 px) son 3.539vw. Así llena el papel que haya, sin encogerse.
  */
 export const CSS_TICKET_B = `
-  .tb { display: block; font-size: 10.7px; line-height: 1.25; min-height: 1.25em; }
+  .tb { display: block; font-size: 3.539vw; line-height: 1.25; min-height: 1.25em; }
   .tb-c { text-align: center; }
   .tb-negrita { font-weight: 700; }
-  .tb-chico { font-size: 8px; }
-  .tb-marca { font-size: 21.4px; font-weight: 700; }
-  .tb-grande { font-weight: 700; height: 2.5em; margin: 1.5mm 0 1mm; }
+  .tb-chico { font-size: 2.646vw; }
+  .tb-marca { font-size: 7.078vw; font-weight: 700; }
+  .tb-grande { font-weight: 700; height: 2.5em; margin: 1.875vw 0 1.25vw; }
   .tb-grande > span { display: block; transform: scaleY(2); transform-origin: top; }
-  .tb-barras { display: block; text-align: center; margin: 3mm 0 1mm; }
-  .tb-barras svg { display: block; height: 9mm; margin: 0 auto; }
+  .tb-barras { display: block; text-align: center; margin: 3.75vw 0 1.25vw; }
+  .tb-barras svg { display: block; min-width: var(--barras); max-width: var(--barras); height: 11.25vw; margin: 0 auto; }
 `;
 
 /** Los bloques en HTML, dentro del `<pre>` del rollo. Todo texto va escapado: trae nombres de clientes y productos. */
@@ -111,7 +112,7 @@ export function htmlDeBloques(bloques: readonly Bloque[], ancho = ANCHO_B): stri
         // 2 puntos de la impresora por barra. Lo que no se puede representar sale sin barras, pero con su folio legible.
         const mm = anchoBarrasMm(b.dato);
         const svg = mm != null && mm <= 72 ? barrasSvg(b.dato, 'tb-svg', mm) : '';
-        return `<span class="tb-barras">${svg}<span class="tb tb-c">${escHtml(b.dato)}</span></span>`;
+        return `<span class="tb-barras"${svg && mm != null ? ` style="--barras:${((mm / 80) * 100).toFixed(3)}vw"` : ''}>${svg}<span class="tb tb-c">${escHtml(b.dato)}</span></span>`;
       }
       case 'qr': return '';
       case 'texto': {

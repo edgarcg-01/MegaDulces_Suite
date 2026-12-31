@@ -23,6 +23,7 @@ import type {
 import { PresaleLoadService, type SucursalDeReparto } from './presale-load.service';
 import { esSinSenal } from '../../core/http/sin-senal';
 import { separar } from './rezagados.util';
+import { hoyMx } from '../vendor/mis-pedidos-dia';
 import { avisoGrupo, companeros, esDeGrupo, juntarGrupos, recoleccion } from './presale-grupos.util';
 
 const ETAPA: Partial<Record<PresaleStage, string>> = {
@@ -90,7 +91,7 @@ const dm = (v: string | null | undefined): string => {
         <div class="pl-skel" aria-busy="true"><div></div><div></div><div></div></div>
       } @else if (data(); as d) {
         <!-- [MCP.80] En «Pedidos» va primero lo que puede llevar; las guías, debajo. Sin pedidos por llevar, las guías suben. -->
-        @if (!pedidosPrimero()) { <ng-container [ngTemplateOutlet]="guias"></ng-container> }
+        @if (!dia() && !pedidosPrimero()) { <ng-container [ngTemplateOutlet]="guias"></ng-container> }
         <ng-template #guias>
         @if (enPedidos()) {
           <h2 class="pl-h2">{{ buscandoGuias() ? 'Mis guías' : 'Mis guías de hoy' }}</h2>
@@ -210,7 +211,9 @@ const dm = (v: string | null | undefined): string => {
               }
         </ng-template>
 
-        <h2 class="pl-h2">{{ enPedidos() ? 'Llevar pedidos' : 'Para llevar' }}</h2>
+        <!-- [MCP.91] Al ver otro día: sólo lo cobrado de ese día que todavía no va en una guía. Si no hay, no estorba. -->
+        @if (!dia() || cobradosDelDia().length || eligeSucursal()) {
+        <h2 class="pl-h2">{{ dia() ? 'Cobrados sin guía · ' + cobradosDelDia().length : enPedidos() ? 'Llevar pedidos' : 'Para llevar' }}</h2>
         @if (eligeSucursal()) {
           <!-- [MCP.40.4.7] Quien reparte para varias sucursales (el CEDIS) elige a cuál da servicio, y ve los pedidos de ésa. -->
           <label class="pl-suc-l" for="pl-suc">Sucursal a la que das servicio</label>
@@ -223,6 +226,8 @@ const dm = (v: string | null | undefined): string => {
           <div class="pl-empty"><i class="pi pi-building" aria-hidden="true"></i><span>Elige la sucursal a la que vas a dar servicio.</span></div>
         } @else if (cambiando()) {
           <div class="pl-skel" aria-busy="true"><div></div><div></div></div>
+        } @else if (dia()) {
+          @for (p of cobradosDelDia(); track p.id) { <ng-container *ngTemplateOutlet="renglon; context: { $implicit: p }"></ng-container> }
         } @else {
         @if (d.available.length > 6) {
           <input class="pl-q" type="search" [ngModel]="q()" (ngModelChange)="q.set($event)" placeholder="Buscar cliente, folio o ruta" aria-label="Buscar cliente, folio o ruta" />
@@ -250,13 +255,14 @@ const dm = (v: string | null | undefined): string => {
         }
         }
         }
-        @if (pedidosPrimero()) { <ng-container [ngTemplateOutlet]="guias"></ng-container> }
+        }
+        @if (!dia() && pedidosPrimero()) { <ng-container [ngTemplateOutlet]="guias"></ng-container> }
       }
 
       </div>
       <ng-template #renglon let-p>
-            <label class="pl-card" [class.on]="sel().has(p.id)">
-              <input type="checkbox" [checked]="sel().has(p.id)" (change)="toggle(p.id)" [attr.aria-label]="'Llevar ' + p.code" />
+            <label class="pl-card" [class.on]="elegidos().has(p.id)">
+              <input type="checkbox" [checked]="elegidos().has(p.id)" (change)="toggle(p.id)" [attr.aria-label]="'Llevar ' + p.code" />
               <div class="pl-card-b">
                 <div class="pl-card-t"><span class="pl-o-cli">{{ p.customer_name || '—' }}</span><b class="num">{{ money(p.link?.total ?? p.total) }}</b></div>
                 <div class="pl-card-s">
@@ -371,10 +377,10 @@ const dm = (v: string | null | undefined): string => {
         </div>
       }
 
-      @if (sel().size && !entregaId()) {
+      @if (elegidos().size && !entregaId()) {
         <div class="pl-bar">
           <button type="button" class="pl-go" [disabled]="!!ocupado()" (click)="llevar()">
-            {{ ocupado() === 'cargar' ? 'Cargando…' : enPedidos() ? verboGuia() + ' · ' + sel().size + (sel().size === 1 ? ' pedido' : ' pedidos') + ' · ' + money(totalSel()) : 'Llevar ' + sel().size + (sel().size === 1 ? ' pedido' : ' pedidos') + ' · ' + money(totalSel()) }}
+            {{ ocupado() === 'cargar' ? 'Cargando…' : enPedidos() ? verboGuia() + ' · ' + elegidos().size + (elegidos().size === 1 ? ' pedido' : ' pedidos') + ' · ' + money(totalSel()) : 'Llevar ' + elegidos().size + (elegidos().size === 1 ? ' pedido' : ' pedidos') + ' · ' + money(totalSel()) }}
           </button>
         </div>
       }
@@ -505,6 +511,8 @@ export class PresaleLoadComponent implements OnInit {
 
   /** `[MCP.80]` Va dentro de «Pedidos» (el vendedor). Sin esto es la pantalla completa del repartidor, igual que siempre. */
   readonly enPedidos = input(false);
+  /** `[MCP.91]` El día que se está viendo en «Pedidos» (`YYYY-MM-DD`); `null` = hoy, la pantalla completa. */
+  readonly dia = input<string | null>(null);
   /** `[MCP.80]` Cambió una guía o una entrega: la lista de «Pedidos» se vuelve a pedir. */
   readonly cambio = output<void>();
 
@@ -517,6 +525,20 @@ export class PresaleLoadComponent implements OnInit {
   readonly data = signal<PresaleFieldResponse | null>(null);
   readonly sel = signal<Set<string>>(new Set());
   readonly q = signal('');
+  /** `[MCP.91]` Lo que ella quitó viendo otro día. Va aparte de `sel`: lo de otro día no se suma a lo marcado en «Hoy». */
+  private readonly fueraDelDia = signal<ReadonlySet<string>>(new Set());
+  /**
+   * `[MCP.91]` Lo cobrado que se levantó el día que se ve y no va en ninguna guía, sin importar cuántos días tenga (David,
+   * 2026-12-30). El día es el mismo que agrupa la lista de «Pedidos»: el de captura, en hora de México.
+   */
+  readonly cobradosDelDia = computed<PresaleOrderRow[]>(() => {
+    const dia = this.dia();
+    if (!dia) return [];
+    return juntarGrupos((this.data()?.available ?? []).filter((p) => p.stage === 'cobrado' && hoyMx(new Date(p.created_at)) === dia));
+  });
+  /** Lo que se va a la guía al tocar el botón: en «Hoy», lo marcado; en otro día, lo cobrado de ese día menos lo que quitó. */
+  readonly elegidos = computed<ReadonlySet<string>>(() => !this.dia() ? this.sel()
+    : new Set(this.cobradosDelDia().filter((p) => !this.fueraDelDia().has(p.id)).slice(0, MAX_POR_VEZ).map((p) => p.id)));
   readonly ocupado = signal<'cargar' | 'quitar' | 'detalle' | 'entregar' | 'no' | null>(null);
 
   // [MCP.40.4.7] Sucursal a la que da servicio quien reparte para varias.
@@ -664,7 +686,7 @@ export class PresaleLoadComponent implements OnInit {
   readonly porRecolectar = computed(() => recoleccion(this.data()?.mine ?? []));
   readonly aviso = avisoGrupo;
   readonly totalSel = computed(() =>
-    (this.data()?.available ?? []).filter((p) => this.sel().has(p.id)).reduce((t, p) => t + (p.link?.total ?? p.total), 0),
+    (this.data()?.available ?? []).filter((p) => this.elegidos().has(p.id)).reduce((t, p) => t + (p.link?.total ?? p.total), 0),
   );
 
   ngOnInit(): void {
@@ -747,6 +769,13 @@ export class PresaleLoadComponent implements OnInit {
     const disponibles = this.data()?.available ?? [];
     const p = disponibles.find((x) => x.id === id);
     const ids = p ? companeros(p, disponibles) : [id];
+    if (this.dia()) {
+      const fuera = new Set(this.fueraDelDia());
+      const quita = this.elegidos().has(id);
+      for (const x of ids) { if (quita) fuera.add(x); else fuera.delete(x); }
+      this.fueraDelDia.set(fuera);
+      return;
+    }
     const s = new Set(this.sel());
     const quitar = s.has(id);
     const d = new Set(this.desmarcados());
@@ -763,7 +792,7 @@ export class PresaleLoadComponent implements OnInit {
     return otras.length ? 'Parte de este pedido sale de ' + otras.map((b) => warehouseName(b)).join(', ') : null;
   }
 
-  llevar(ids: string[] = [...this.sel()]): void {
+  llevar(ids: string[] = [...this.elegidos()]): void {
     if (!ids.length || this.ocupado()) return;
     this.ocupado.set('cargar');
     this.msg.set(null);

@@ -110,7 +110,7 @@ export { CashbookVentanillaService } from './lib/cashbook/cashbook-ventanilla.se
 // `[CAH.1.2]` La ÚNICA regla de `reglas.ts` que sale del barril, y por la razón que el comentario
 // de arriba da al revés: su nombre NO es genérico. La necesita el orquestador de caja de ahorro,
 // que vive en `apps/api` porque los límites de Nx prohíben que `hr` y `finance` se vean.
-export { semanaDeCajaDeAhorro, envioAlFondoDeCajaAhorro, entregaDeCajaDeAhorro, type Contexto, type Propuesta } from './lib/cashbook/reglas';
+export { semanaDeCajaDeAhorro, envioAlFondoDeCajaAhorro, entregaDeCajaDeAhorro, prestamoDeCajaDeAhorro, retiroDeCajaDeAhorro, cierreDeCajaDeAhorro, regresoDelFondoDeCajaAhorro, entregaDelCierreDeCajaDeAhorro, fondeoDeCajaDeAhorro, devolucionDeCajaDeAhorro, prestamoEnEfectivoDeCajaDeAhorro, type LiquidacionEnEfectivo, type Contexto, type Propuesta } from './lib/cashbook/reglas';
 // `[CAH.2.2]` La traducción de lo que el libro rechaza, UNA para todo el que escribe en él (ley 9).
 // Sin ella el orquestador de caja de ahorro devolvía un 500 cuando firmaba alguien sin el puesto.
 export { traducirErrorDelLibro } from './lib/cashbook/errores';

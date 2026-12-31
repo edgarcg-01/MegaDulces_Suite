@@ -145,7 +145,7 @@ test('F9 al cobrar es la original y queda anotada; F9 en F2 sale «COPIA 1» y t
   await expect(aviso(page)).toHaveText(/^Copia 1 del ticket P-\d+ enviada a la impresora; quedó anotada\.$/);
   await expect.poll(() => sim!.agente.envios.length).toBe(antes + 2);
   const copia = leerTicket(sim!.agente.envios.at(-1)!.bytes);
-  expect(copia.renglones.map((r) => r.texto)).toContain('TICKET DE PRÁCTICA - COPIA 1');
+  expect(copia.renglones.map((r) => r.texto)).toContain('SIMULACIÓN - COPIA 1');
   impresos = (await leerLibro(page)).filter((e) => e.kind === 'ticket_impreso');
   expect(impresos.map((e) => e.payload.copia)).toEqual([0, 1]);
   expect(impresos[1].payload.folio).toBe(impresos[0].payload.folio);

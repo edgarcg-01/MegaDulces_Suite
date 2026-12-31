@@ -54,7 +54,7 @@ test('retiro: con un ticket a medias no se puede; luego F8, conteo ciego, PIN de
   await teclear(page, '12', 'Enter');
   await expect(aviso(page)).toHaveText('Quien recibe el dinero pasa el QR de su teléfono, o teclea su PIN de respaldo.');
   await teclear(page, '4321', 'Enter');
-  await expect(aviso(page)).toHaveText('Retiro R-0001 por $200.00 registrado en práctica: entra al corte del turno.');
+  await expect(aviso(page)).toHaveText('Retiro R-0001 por $200.00 registrado: entra al corte del turno.');
   const r = (await leerLibro(page)).at(-1)!;
   expect(r.kind).toBe('retiro');
   expect(r.payload).toMatchObject({ folio: 'R-0001', monto: 200, denominations: { '200': 1 }, autorizacion: 'pin' });

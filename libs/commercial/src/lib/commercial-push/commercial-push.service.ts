@@ -15,6 +15,12 @@ export interface PushPayload {
   body: string;
   url?: string;
   tag?: string;
+  /** `[PDV.DIS]` Ruta del icono en la app que lo recibe; sin él, el del Portal. */
+  icon?: string;
+  /** Tocar el aviso abre `url` aunque la app esté cerrada, sin que la app lo escuche. */
+  abre?: boolean;
+  /** Lo que el aviso sirve, en segundos: pasado ese tiempo ya no se entrega. Con él, sale urgente. */
+  ttlS?: number;
 }
 
 /**
@@ -127,10 +133,13 @@ export class CommercialPushService {
       notification: {
         title: payload.title,
         body: payload.body,
-        icon: '/assets/icons/icon-192.png',
-        badge: '/assets/icons/icon-192.png',
+        icon: payload.icon ?? '/assets/icons/icon-192.png',
+        badge: payload.icon ?? '/assets/icons/icon-192.png',
         tag: payload.tag,
-        data: { url: payload.url || '/portal/home' },
+        data: {
+          url: payload.url || '/portal/home',
+          ...(payload.abre ? { onActionClick: { default: { operation: 'openWindow', url: payload.url } } } : {}),
+        },
       },
     });
 
@@ -139,6 +148,7 @@ export class CommercialPushService {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           body,
+          payload.ttlS ? { TTL: payload.ttlS, urgency: 'high' } : undefined,
         );
         sent++;
         await this.knex(TABLE).where({ id: s.id }).update({ last_used_at: this.knex.fn.now() });

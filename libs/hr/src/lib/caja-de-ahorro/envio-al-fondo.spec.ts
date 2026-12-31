@@ -1,5 +1,6 @@
 import {
-  motivoParaNoRegistrarEnvio, proponerEnvios, type SalidaDelBanco, type SemanaParaEnviar,
+  motivoParaNoDescontarTodo, motivoParaNoRegistrarEnvio, proponerEnvios, reembolsoSugerido,
+  type SalidaDelBanco, type SemanaParaEnviar,
 } from './envio-al-fondo';
 
 /**
@@ -106,5 +107,68 @@ describe('[CAH.1.1b] por qué no se puede registrar un envío', () => {
 
   it('registrar no exige la ventana de la propuesta: un envío tardío sí se puede unir', () => {
     expect(motivoParaNoRegistrarEnvio(semana(), x({ fecha: '2026-12-20' }))).toBeNull();
+  });
+});
+
+describe('[CAH.1.4f] el envío descuenta lo que el fondo le debe a la empresa', () => {
+  const A = 4244000n;
+  const x = (o: Partial<{ id: string; fecha: string; centavosSalida: bigint; centavosEntrada: bigint; unidaA: string | null }> = {}) => ({
+    id: 'm-1', fecha: '2026-11-11', centavosSalida: A, centavosEntrada: 0n, unidaA: null, ...o,
+  });
+
+  it('se descuenta todo lo que se pueda: el ahorro o la deuda, lo menor', () => {
+    expect(reembolsoSugerido(A, 1000000n)).toBe(1000000n);
+    expect(reembolsoSugerido(A, A + 1n)).toBe(A);
+    expect(reembolsoSugerido(A, 0n)).toBe(0n);
+    expect(reembolsoSugerido(0n, 1000000n)).toBe(0n);
+  });
+
+  it('con deuda, se propone la salida del ahorro MENOS la deuda, y dice cuánto se descuenta', () => {
+    const [e] = proponerEnvios([semana()], [salida({ centavos: A - 1000000n })], 10, 1000000n);
+    expect(e.estado).toBe('propuesto');
+    expect(e.reembolsoSugeridoMinor).toBe(1000000n);
+    expect(e.candidatos.map((c) => [c.id, c.reembolsoMinor])).toEqual([['m-1', 1000000n]]);
+  });
+
+  it('con deuda, la salida del ahorro ENTERO también se propone, sin descuento (salió antes de la deuda)', () => {
+    const [e] = proponerEnvios([semana()], [salida()], 10, 1000000n);
+    expect(e.estado).toBe('propuesto');
+    expect(e.candidatos[0].reembolsoMinor).toBe(0n);
+  });
+
+  it('⛔ un importe que no es ni el ahorro ni el ahorro menos la deuda no se propone', () => {
+    expect(proponerEnvios([semana()], [salida({ centavos: A - 999999n })], 10, 1000000n)[0].estado).toBe('sin_envio');
+  });
+
+  it('si la deuda cubre todo el ahorro y no hay salida, la semana se descuenta entera', () => {
+    const [e] = proponerEnvios([semana()], [], 10, A);
+    expect(e.estado).toBe('se_descuenta_todo');
+    expect(e.reembolsoSugeridoMinor).toBe(A);
+  });
+
+  it('la semana ya enviada no sugiere descuento', () => {
+    const [e] = proponerEnvios([semana({ envio: { movimientoId: 'm-1', centavos: A } })], [], 10, A);
+    expect(e.reembolsoSugeridoMinor).toBe(0n);
+  });
+
+  it('registrar: salir menos se acepta si la diferencia cabe en la deuda', () => {
+    expect(motivoParaNoRegistrarEnvio(semana(), x({ centavosSalida: A - 1000000n }), 1000000n)).toBeNull();
+    expect(motivoParaNoRegistrarEnvio(semana(), x({ centavosSalida: A - 1000000n }), 2000000n)).toBeNull();
+  });
+
+  it('⛔ registrar: la diferencia NO puede pasar de la deuda', () => {
+    expect(motivoParaNoRegistrarEnvio(semana(), x({ centavosSalida: A - 1000001n }), 1000000n)).toBe('reembolso_mayor_que_la_deuda');
+  });
+
+  it('⛔ registrar: sin deuda, salir menos sigue siendo importe distinto; salir más, siempre', () => {
+    expect(motivoParaNoRegistrarEnvio(semana(), x({ centavosSalida: A - 1n }))).toBe('importe_distinto');
+    expect(motivoParaNoRegistrarEnvio(semana(), x({ centavosSalida: A + 1n }), 5000000n)).toBe('importe_distinto');
+  });
+
+  it('sin transferencia: sólo si la deuda cubre TODO el ahorro', () => {
+    expect(motivoParaNoDescontarTodo(semana(), A)).toBeNull();
+    expect(motivoParaNoDescontarTodo(semana(), A - 1n)).toBe('deuda_menor_que_el_ahorro');
+    expect(motivoParaNoDescontarTodo(semana({ ahorroMinor: 0n }), A)).toBe('semana_sin_ahorro_registrado');
+    expect(motivoParaNoDescontarTodo(semana({ envio: { movimientoId: '', centavos: A } }), A)).toBe('semana_ya_enviada');
   });
 });

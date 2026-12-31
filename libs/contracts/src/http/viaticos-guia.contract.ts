@@ -65,7 +65,8 @@ export interface NuevaGuiaBody {
 
 /**
  * EMB.22 — Completar la guía que nació al tomar un viaje de Kepler: se captura SÓLO lo que Kepler
- * no tiene (y sólo en la pestaña Guías). El chofer va únicamente si Kepler no lo trajo.
+ * no tiene. El chofer lo elige Logística (EMB.SIN-TRIPULACION): si se manda, reemplaza al que la
+ * guía tenga; si no se manda, se queda el de la guía.
  */
 export interface CompletarGuiaBody {
   driver_id?: string | null;
@@ -78,14 +79,23 @@ export interface CompletarGuiaBody {
 
 /**
  * `[CML.HV]` Guardar la tripulación AL SALIR, sin horario: no calcula comisión ni viático y la guía
- * sigue incompleta. Se puede corregir hasta que se capture el horario (`CompletarGuiaBody`).
- * El chofer va únicamente si Kepler no lo trajo, igual que al completar.
+ * sigue incompleta. Chofer y ayudantes se pueden corregir hasta que se capture el horario
+ * (`CompletarGuiaBody`). El chofer, igual que al completar: si se manda, reemplaza al de la guía.
  */
 export interface TripulacionGuiaBody {
   driver_id?: string | null;
   helper1_id: string | null;
   helper2_id: string | null;
 }
+
+/**
+ * `[EMB.SIN-TRIPULACION]` El chofer que la pantalla tenía a la vista al guardar, en
+ * `POST /logistics/guides/:id/complete` y `/tripulacion` (`?seen_driver_id=`). Va en la query y no en el
+ * cuerpo: es una condición para guardar, no un dato que se guarda. Vacío = la guía no tenía chofer; sin el
+ * parámetro no se compara. Si el chofer de la guía ya no es ése, la API responde 409 y no escribe nada:
+ * así nadie le regresa la guía (y su comisión) al chofer que vio, después de que otra persona lo cambió.
+ */
+export const PARAM_CHOFER_VISTO = 'seen_driver_id';
 
 /** `[CML.HV]` Lo que devuelve guardar la tripulación: quién quedó, cuándo y quién la guardó. */
 export interface TripulacionGuardada {

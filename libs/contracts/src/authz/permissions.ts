@@ -205,6 +205,28 @@ export enum Permission {
   // lo que ella misma dio de alta. ⛔ Ninguno de los cuatro mueve un peso: eso sigue siendo
   // `ASENTAR` y, para la entrega, `[CAH.1.1c]`.
   HR_CAJA_AHORRO_PADRON = 'HR_CAJA_AHORRO_PADRON',
+  // ⭐ `REGLAS` fija las reglas del préstamo: la tasa de cada plazo (socio y no socio) y el tope por
+  // persona, cada una desde una fecha (`[CAH.1.4r]`). Va aparte porque es OTRA autoridad: la
+  // decide Dirección, no quien opera la semana ni quien inscribe. No mueve un peso ni otorga nada.
+  HR_CAJA_AHORRO_REGLAS = 'HR_CAJA_AHORRO_REGLAS',
+  // `[CAH.1.4p]` Pedir un préstamo de caja de ahorro: deja el préstamo «por autorizar», con el aval
+  // firmado. NO entrega dinero ni lo autoriza: autorizar y entregar son otras dos llaves, de otras dos
+  // personas (R2, tres personas distintas antes de que salga el dinero). También cancela lo que se
+  // pidió y todavía no se autoriza.
+  HR_CAJA_AHORRO_PRESTAMO_PEDIR = 'HR_CAJA_AHORRO_PRESTAMO_PEDIR',
+  // `[CAH.1.4a]` Autorizar o no un préstamo pedido: lo firma Finanzas (D4). Compromete el dinero del
+  // fondo hasta que la autorización vence; NO lo entrega. La base rechaza que autorice quien pidió.
+  HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR = 'HR_CAJA_AHORRO_PRESTAMO_AUTORIZAR',
+  // `[CAH.1.4b]` Marcar la transferencia de un préstamo autorizado, ligarla después a su movimiento del
+  // banco y marcar vencidos los que no se entregaron a tiempo: Tesorería. La base rechaza que entregue
+  // quien pidió o quien autorizó.
+  HR_CAJA_AHORRO_PRESTAMO_ENTREGAR = 'HR_CAJA_AHORRO_PRESTAMO_ENTREGAR',
+  // `[CAH.1.4d]` Ver el cobro de los préstamos por nómina (qué captura Nóminas cada semana, lo que el
+  // recibo cobró contra lo esperado) y dar por saldado el que el recibo ya cubrió.
+  HR_CAJA_AHORRO_PRESTAMO_COBRAR = 'HR_CAJA_AHORRO_PRESTAMO_COBRAR',
+  // `[CAH.1.4e]` Ser testigo del efectivo de la caja de ahorro: atestiguar y firmar cada entrega en
+  // efectivo y cada arqueo de su caja (Servicios al Personal, Edgar 2026-12-28). No mueve dinero.
+  HR_CAJA_AHORRO_TESTIGO = 'HR_CAJA_AHORRO_TESTIGO',
 
   // Módulo: Tienda — verificador de precios de mostrador (kiosco con lector de barras).
   // Sólo lectura de precio de venta: nunca costo ni margen. Los endpoints que consume
@@ -256,6 +278,9 @@ export enum Permission {
   // `[PDV.QR]` DH — autorizar en la caja lo que la cajera no puede sola (quitar, cancelar, devolver, recibir un retiro), con el
   // QR del propio teléfono o, de respaldo, un PIN. Es de quien supervisa la sucursal; la cajera no se autoriza a sí misma.
   STORE_POS_AUTORIZAR = 'STORE_POS_AUTORIZAR',
+  // `[PDV.PV]` DM — ver «Punto de venta»: ventas, tickets y turnos de las cajas de la Suite, con lo que debe haber en la
+  // gaveta. Por eso no es de la cajera, que cuenta a ciegas.
+  STORE_POS_PANEL_VER = 'STORE_POS_PANEL_VER',
 
   // Módulo: Comercial — Clientes B2B (Fase B)
   COMMERCIAL_CUSTOMERS_VER = 'COMMERCIAL_CUSTOMERS_VER',

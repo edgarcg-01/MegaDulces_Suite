@@ -231,6 +231,8 @@ export * from './http/contabilidad-contpaqi.contract';
 export * from './http/visit-monitor.contract';
 // [MCP.19] Recuento del día del vendedor: lo levantado, el surtido, las visitas y lo pendiente.
 export * from './http/seller-day-recap.contract';
+// [MCP.92] «Mi venta»: el reporte personal del vendedor.
+export * from './http/seller-sales.contract';
 export * from './http/order-modify.contract';
 // [MCP.5] Guías de carga de preventa: el repartidor pesca sus pedidos y la cajera imprime la guía.
 export * from './http/presale-load-guide.contract';

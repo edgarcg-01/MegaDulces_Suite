@@ -57,7 +57,7 @@ test('F9: cada renglón cabe en su letra, las columnas caen donde van, los total
 
   // Arriba: marca en doble ancho, práctica en negritas, fecha y folio al ancho exacto, caja y cajera, cliente.
   expect(t.renglones[0]).toMatchObject({ texto: 'MEGA DULCES', ancho: 2, alto: 2, centrado: true });
-  expect(t.renglones.find((r) => r.texto === 'TICKET DE PRÁCTICA')).toMatchObject({ negrita: true, centrado: true });
+  expect(t.renglones.find((r) => r.texto === 'SIMULACIÓN')).toMatchObject({ negrita: true, centrado: true });
   expect(textos).toContain(`Sucursal ${SUC_NOMBRE} - [DOMICILIO, CP]`);
   const folio = textos.find((x) => x.endsWith('Folio P-000001'))!;
   expect(folio).toMatch(/^\d{2}\/\d{2}\/\d{2} \d{2}:\d{2} +Folio P-000001$/);

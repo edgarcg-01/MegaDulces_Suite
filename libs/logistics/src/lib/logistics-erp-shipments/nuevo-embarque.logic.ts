@@ -311,8 +311,9 @@ export interface TomaContexto {
  * Errores en lenguaje del usuario. Lista vacía = se puede tomar.
  *
  * EMB.22 — Tomar el viaje sólo registra lo del EMBARQUE (tipo de entrega, flete, km, peso, notas).
- * La guía nace con lo que Kepler tiene (el chofer, si lo trae) y lo que Kepler no tiene se completa
- * en Guías: ahí se valida la tarifa de las rutas y el horario, y se calculan comisión y viáticos.
+ * [EMB.SIN-TRIPULACION] La guía nace sin tripulación (ni el chofer que escribió Kepler) y se completa
+ * en Guías: ahí se elige la tripulación, se valida la tarifa de las rutas y el horario, y se calculan
+ * comisión y viáticos.
  */
 export function validarToma(input: TomaInput, ctx: TomaContexto): string[] {
   const errores: string[] = [];
