@@ -181,7 +181,31 @@ export interface EntradaDelArmado {
   /** Los depósitos sin ligar que leyó `SQL_POSIBLES` (todos los de los importes buscados; aquí se casan por importe y fecha). */
   posibles: ReadonlyArray<DepositoPosible>;
   /** Las lecturas secundarias que fallaron (la pantalla lo dice en vez de pintar «sin vendedor» o «falta depositar»). */
-  no_medido?: ReadonlyArray<'vendedores' | 'posibles'>;
+  no_medido?: ReadonlyArray<'vendedores' | 'posibles' | 'escritos'>;
+  /**
+   * `[CAU.8.6]` Los cobros que la Suite escribió en Kepler, por `sucursal|folio`, con los folios de sus posibles duplicados.
+   * `null` o ausente: la bitácora no se leyó y ningún cobro dice quién lo escribió (nunca «a mano» por omisión).
+   */
+  escritos?: ReadonlyMap<string, ReadonlyArray<string>> | null;
+}
+
+/**
+ * `[CAU.8.6]` Quién escribió el cobro en Kepler y, si lo capturó una persona, el cobro de la Suite que podría repetir. Sin
+ * bitácora, `null` en los dos: no se sabe. Si un mismo cobro a mano parece repetir a dos de la Suite, gana el de folio menor.
+ */
+export function quienLoEscribio(
+  escritos: ReadonlyMap<string, ReadonlyArray<string>> | null | undefined,
+): (sucursal: string, folio: string) => { escrito_por: 'suite' | 'mano' | null; duplica_a: string | null } {
+  if (!escritos) return () => ({ escrito_por: null, duplica_a: null });
+  const repite = new Map<string, string>();
+  for (const [k, dups] of [...escritos.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const [suc, folio] = k.split('|');
+    for (const d of dups) { const kd = llaveCobro(suc, d); if (!repite.has(kd) && !escritos.has(kd)) repite.set(kd, folio); }
+  }
+  return (sucursal, folio) => {
+    const k = llaveCobro(sucursal, folio);
+    return escritos.has(k) ? { escrito_por: 'suite', duplica_a: null } : { escrito_por: 'mano', duplica_a: repite.get(k) ?? null };
+  };
 }
 
 export const llaveCobro = (sucursal: string, folio: string): string => `${sucursal}|${folio}`;
@@ -196,6 +220,7 @@ export function armarDepositos(e: EntradaDelArmado): DepositosRespuesta {
   const cuentas = new Map<string, { libro_hasta: string; sucursales: Set<string>; s: { cobros: number; c: number } }>();
   const cobros: DepositoCobro[] = [];
   const vistos = new Set<string>();
+  const quien = quienLoEscribio(e.escritos);
 
   for (const x of e.cobros) {
     const k = llaveCobro(x.sucursal, x.folio);
@@ -238,7 +263,7 @@ export function armarDepositos(e: EntradaDelArmado): DepositosRespuesta {
       cliente_code: x.cliente_code, cliente_nombre: x.cliente_nombre, vendedor_code: v.code, vendedor_nombre: v.nombre,
       monto: c / 100, cuenta: llegada.cuenta, cuenta_nombre: x.cuenta_tesoreria, cuenta_bancos: llegada.cuenta_bancos,
       libro_hasta: llegada.libro_hasta, clase, estado: llegada.estado, motivo, renglones: llegada.renglones, posibles,
-      antes_del_rango: antesDelRango,
+      antes_del_rango: antesDelRango, ...quien(x.sucursal, x.folio),
     });
   }
 

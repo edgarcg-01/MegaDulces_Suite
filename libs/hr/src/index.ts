@@ -46,3 +46,14 @@ export * from './lib/caja-de-ahorro/padron';
 export * from './lib/caja-de-ahorro/libro-del-ahorrador';
 export * from './lib/caja-de-ahorro/envio-al-fondo';
 export * from './lib/caja-de-ahorro/prestamo';
+export * from './lib/caja-de-ahorro/reglas-del-prestamo';
+export * from './lib/caja-de-ahorro/solicitud-de-prestamo';
+export * from './lib/caja-de-ahorro/autorizacion-de-prestamo';
+export * from './lib/caja-de-ahorro/entrega-de-prestamo';
+export * from './lib/caja-de-ahorro/efectivo-de-prestamo';
+export * from './lib/caja-de-ahorro/abonos-de-prestamo';
+export * from './lib/caja-de-ahorro/baja-del-socio';
+export * from './lib/caja-de-ahorro/cierre-de-ciclo';
+export * from './lib/caja-de-ahorro/estado-de-cuenta-del-ahorrador';
+// `[CAH.1.6]` La liga del estado de cuenta usa el MISMO token que «Mi semana» (ley 9: una pieza por acto).
+export { crearToken, huellaToken, tenantDelToken } from './lib/attendance/attendance-firma-digital.service';

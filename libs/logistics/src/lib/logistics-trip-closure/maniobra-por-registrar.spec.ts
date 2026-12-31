@@ -37,10 +37,11 @@ describe('[CML.C] mitadDeLaManiobra y maniobraPorRegistrar', () => {
 });
 
 describe('[CML.C] en el reporte de la catorcena', () => {
-  //  G1 sin capturar nada, con chofer de Kepler: 50 cajas → $5 de maniobra.
+  //  G1 guía abierta con su chofer, sin horario ni cargadores: 50 cajas → $5 de maniobra.
+  //     [EMB.SIN-TRIPULACION] El chofer es el de la guía: el que escribió Kepler ya no cuenta.
   //  G2 viaje cerrado, sin cargadores: 30 cajas → $3 de maniobra.
   //  G3 viaje cerrado con dos cargadores (el chofer es uno): manda lo guardado.
-  //  G4 sin chofer: no es de nadie.   G5 traspaso con 40 cajas y carga a ruta con 400 en la misma guía.
+  //  G4 sin chofer: no es de nadie.   G5 guía abierta: traspaso con 40 cajas y carga a ruta con 400 en la misma guía.
   const viaje = (guia: string, chofer: string | null = '00003') => ({
     sucursal: '00', guia_embarque: guia, fecha: '2026-10-22', paradas: 1, chofer_code: chofer, chofer_nombre: chofer && 'CHOFER PRUEBA', total: '1',
   });
@@ -53,6 +54,9 @@ describe('[CML.C] en el reporte de la catorcena', () => {
     driver_commission: '80', helper1_commission: '0', helper2_commission: '0', viatico_driver: null, viatico_helper1: null, viatico_helper2: null,
     departure_time: '06:00:00', arrival_time: '15:00:00', overnight: false,
     released_at: '2026-10-23T00:00:00Z', release_reason: 'revisado en prueba',
+  });
+  const abierta = (id: string, guia: string) => ({
+    ...cerrada(id, guia), driver_commission: '0', departure_time: null, arrival_time: null, released_at: null, release_reason: null,
   });
   const TABLAS: Record<string, unknown[]> = {
     'analytics.erp_shipment_trips': [viaje('G1'), viaje('G2'), viaje('G3'), viaje('G4', null), viaje('G5')],
@@ -67,7 +71,7 @@ describe('[CML.C] en el reporte de la catorcena', () => {
       { id: 'd1', full_name: 'CHOFER PRUEBA', roles: ['chofer'], kepler_code: '00003' },
       { id: 'a1', full_name: 'AYUDANTE PRUEBA', roles: ['ayudante'], kepler_code: null },
     ],
-    suite: [cerrada('s2', 'G2'), cerrada('s3', 'G3')],
+    suite: [abierta('s1', 'G1'), cerrada('s2', 'G2'), cerrada('s3', 'G3'), abierta('s5', 'G5')],
   };
 
   async function reporte() {

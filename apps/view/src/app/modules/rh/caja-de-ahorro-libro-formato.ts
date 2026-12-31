@@ -106,6 +106,34 @@ export interface RenglonDeMovimiento {
 
 function renglon(m: MovimientoEnElLibroHttp): RenglonDeMovimiento {
   const esReversa = m.tipo === 'reversa';
+  // `[CAH.1.1c]` La liquidación de su baja no es una semana: dice su folio y qué fue.
+  if (m.tipo === 'baja') {
+    return {
+      id: m.entryId,
+      semana: '—',
+      que: m.cuenta === 'ahorro' ? 'Liquidación de su baja' : 'Cobrado de su ahorro al darse de baja',
+      nota: m.folioDeBaja ? `Folio ${m.folioDeBaja}` : null,
+      importe: pesos(m.centavos),
+      queda: pesos(m.acumuladoMinor),
+      recibos: '',
+      deshecho: !!m.deshechoPor,
+    };
+  }
+  // `[CAH.1.6]` El cierre del ciclo tampoco es una semana: su parte del rendimiento, y lo que se le entregó.
+  if (m.tipo === 'reparto' || m.tipo === 'cierre' || m.tipo === 'otro') {
+    return {
+      id: m.entryId,
+      semana: '—',
+      que: m.tipo === 'reparto' ? 'Su parte del rendimiento del ciclo'
+        : m.tipo === 'otro' ? 'Movimiento sin tipo conocido'
+          : m.cuenta === 'ahorro' ? 'Entregado en el cierre del ciclo' : 'Cobrado de su ahorro en el cierre',
+      nota: m.folioDeCierre ? `Folio ${m.folioDeCierre}` : null,
+      importe: pesos(m.centavos),
+      queda: pesos(m.acumuladoMinor),
+      recibos: '',
+      deshecho: !!m.deshechoPor,
+    };
+  }
   return {
     id: m.entryId,
     semana: m.semana ? semanaEnPalabras(m.semana) : '—',

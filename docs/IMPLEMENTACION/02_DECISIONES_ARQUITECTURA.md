@@ -1801,6 +1801,32 @@ Y el fill rate que sí existe (RA.14 / RA-PRO.27, `/compras/proveedores`) se ali
 
 Hereda **ADR-044** (la app es dueña de la capa que Kepler no codifica, sin write-back) y **ADR-016** (el motor decide, el humano resuelve, el LLM fuera del camino del dinero). Candado: `database/tests/http-receiving-claims-test.js` (**74 aserciones por HTTP**, en la regresión) + `libs/commercial/.../receiving-claim.spec.ts` (Jest, lógica pura).
 
+### Enmienda del 2026-12-29 — también nace al cerrar una compra recibida por su OC, y Compras decide (`[PQ.112.19]`, DR40 del anexo R)
+
+Edgar, 2026-12-29: «si no cuadra se pasa a Compras para ver qué hacer: nota de crédito, devolución, etc., o avisar que no llegó
+todo y se haga el reporte». Medido ese día: la tabla tenía cero filas en prod, porque la recepción que se usa ya no es el vale de
+la Suite sino «Recibir compra», que no levantaba reclamos.
+
+- **Una sola bandeja** (punto 8, ley 9). El reclamo de una OC cuelga de su cierre (`entry_write_id`) y no de un renglón de vale;
+  un CHECK obliga a que tenga uno de los dos orígenes. Uno por producto: `dedup_key = 'recv-oc:'||cierre||':'||sku`.
+- **`sobrante` es un tipo nuevo:** llegó de más, o algo que el vale no trae. No es dinero que nos deban, así que no se suma en
+  lo que está por reclamar.
+- **La decisión se guarda aparte del estado:** `decision` es la vigente y `decisions` las conserva todas, con quién y cuándo.
+  «El vale está mal» deja el reclamo en `discarded` sin pedir nota (cambia el punto 7): la decisión ya es el motivo.
+- **El importe lleva impuestos** (`amount_source = 'con_impuesto'`), del costo del propio vale (cambia el punto 5 sólo para éstos).
+  No se suma con los de `erp_line`, que van sin impuestos.
+- **No entra al fill rate** (punto 6), que cruza por renglón de vale. Sumarle estos faltantes sin sus recepciones completas
+  castigaría al proveedor sin contar lo que sí surtió. Queda pendiente, y se decide junto con de dónde sale ese denominador.
+- **Decide sólo Compras** (`COMPRAS_COSTO_DECIDIR`). La llave de antes, `COMPRAS_HALLAZGOS_GESTIONAR`, también la tienen tiendas,
+  Finanzas y Mercadotecnia: esos puestos siguen viendo la bandeja, sin botones.
+- **Una recepción cerrada sin vale se compara cuando Recepción lo captura.** `purchase_entry_kepler_writes.compared_at` dice cuáles
+  ya se compararon; lo pendiente se busca durante 60 días. Con dos vales vivos se espera a que quede uno.
+- **Nadie pisa una decisión ajena:** la pantalla manda la que estaba viendo y el servidor se niega si ya es otra.
+- Compras se entera por el aviso, que sólo le llega a quien tiene la Suite abierta, y por el número de la campana, que se cuenta
+  en la base: quien entra después también lo ve.
+
+Candado: `reclamos-de-la-oc.it.spec.ts` (contra Postgres, con el rol de la app) y `diferencias-con-el-vale.spec.ts`.
+
 ---
 
 ## ADR-060
@@ -5547,8 +5573,8 @@ vivir independiente»*) · **Item:** `[RD.CAJA.9]` · **Cambia:** ADR-005, sólo
 
 ## ADR-140 — La Suite escribe costo, markup, precio y volumen del producto en Kepler, directo en cada sucursal y sin pasar por el Concentrador
 
-**Fecha:** 2026-12-30 · **Estado:** ⏳ propuesto; Edgar contestó ese día las decisiones que lo forman (D28 a D31 y D35) y
-falta su firma a este texto · **Fase:** CPK ([plan](FASES/FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md) §4.9, §4.16 y §5.2) ·
+**Fecha:** 2026-12-30 · **Estado:** ✅ firmado por Edgar el 2026-12-30, con las decisiones que lo forman (D28 a D36; D33 con
+una condición, §5.2 del plan). Sin código; encender en vivo se firma aparte · **Fase:** CPK ([plan](FASES/FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md) §4.9, §4.16 y §5.2) ·
 **Items:** `[CPK.2.1]` a `[CPK.2.7]` · **Se apoya en:** ADR-117 (corregir en su lugar con el valor leído), ADR-126 (un catálogo
 de Kepler administrado desde la Suite) y ADR-138 D4 · **Acota:** ADR-092 y ADR-135
 

@@ -21,7 +21,7 @@ MÉTRICA:  cambios de costo o margen que nacen en la Suite y quedan releídos en
 CAPA TOPE: C0
 ÁREA:      Comercial (Compras)
 DUEÑO:     Francisco López
-ESTADO:    🔨 — R1 en prod; R2 con el «sí» de Edgar para construirla apagada (2026-12-30, §4.16 y §5.2); ADR-140 por firmar
+ESTADO:    🔨 — R1 en prod; R2 con el «sí» de Edgar para construirla apagada (2026-12-30, §4.16 y §5.2); ADR-140 firmado ese día
 ```
 
 ---
@@ -39,7 +39,7 @@ ESTADO:    🔨 — R1 en prod; R2 con el «sí» de Edgar para construirla apag
 | **Decisiones** | D1–D9 propuestas y confirmadas por Francisco el 2026-12-20, con lo que implica cada una (§5, §5.1). Edgar validó D1–D9 el 2026-12-20. D10, ¿el costo de la ficha lleva IEPS?: Francisco propuso «sin IEPS» en la tarjeta y Edgar la validó el 2026-12-20. D11, ¿qué hace la Suite con un tramo de volumen que no sale de la fórmula?: Francisco la propuso y Edgar la validó el 2026-12-23, tal como se recomendó; ya está en el armador (§4.12). Además, el costo de una sucursal también conserva el volumen (§4.12): Francisco lo confirmó el 2026-12-23. Quedan abiertos la segunda firma en cambios de costo (D4) y los 5 ejemplos de N5. Lo que esta fase no puede resolver: quién cambió cada precio hasta hoy, porque Kepler no lo guarda. |
 | **Rebanadas** | R0 lo que falta medir · R1 propuesta y aprobación sin escribir, con el Concentrador de testigo · R2 la Suite escribe costo, margen, precio y volumen (ola 1) directo en las 9 · R3 ficha descriptiva (ola 2) · R4 unidades, códigos, impuestos y SAT (ola 3) · R5 cerrar la puerta vieja (§6). |
 | **Pruebas** | 96 escenarios con su respuesta, a la escala del pico (217 productos × 9 servidores, con fallos), y simulacro con gente en una copia (§7). La fecha del simulacro la fija Edgar. El plan ya pasó por una crítica adversarial en sólo lectura (§12). |
-| **Firma de Edgar** | **R1 firmada** el 2026-12-20 en la tarjeta de decisiones: validó «Arranca R1» y D1–D9 tal como las propuso Francisco. Queda por confirmar D9, que choca con la veda de la 02 (§5); D10 quedó validada el 2026-12-20 (sin IEPS) y D11 el 2026-12-23 (el tramo a un centavo se recalcula); el cambio de árbitro de D7 se le avisó en la tarjeta. R2 en vivo sigue sin firma: necesita el ensayo del escritor y su condición de 100 %. Su diseño está en §4.16; Francisco propuso D12–D16 el 2026-12-24 y Edgar las validó el 2026-12-29; **Edgar dio el «sí» para construir R2 apagada el 2026-12-30** (D28 a D32, §5.2); encenderla se firma aparte. **El precio por volumen en R1 (§4.17) tiene su «sí»** desde el 2026-12-29: validó D17–D21 en la tarjeta. |
+| **Firma de Edgar** | **R1 firmada** el 2026-12-20 en la tarjeta de decisiones: validó «Arranca R1» y D1–D9 tal como las propuso Francisco. Queda por confirmar D9, que choca con la veda de la 02 (§5); D10 quedó validada el 2026-12-20 (sin IEPS) y D11 el 2026-12-23 (el tramo a un centavo se recalcula); el cambio de árbitro de D7 se le avisó en la tarjeta. R2 en vivo sigue sin firma: necesita el ensayo del escritor y su condición de 100 %. Su diseño está en §4.16; Francisco propuso D12–D16 el 2026-12-24 y Edgar las validó el 2026-12-29; **Edgar dio el «sí» para construir R2 apagada el 2026-12-30** (D28 a D32, §5.2) y ese día firmó también D33 (con una condición), D34, D36 y el ADR-140; encenderla se firma aparte. **El precio por volumen en R1 (§4.17) tiene su «sí»** desde el 2026-12-29: validó D17–D21 en la tarjeta. |
 
 ---
 
@@ -362,8 +362,8 @@ y de ahí lo copian la caja y la ingesta.
      - **También en las sucursales:** ahí corre la misma forma. En 60 días hubo 253 ajustes locales de costo (§4.10). Si sólo se
        corta el Concentrador, un guardado local también pisa lo de la Suite.
      - **Hueco hasta la R4:** IVA, IEPS, proveedor, unidades y factores cambian el precio. Sin la rutina, cambiarlos ahí
-       dejaría un precio que no corresponde. **Recomendación:** se bloquean también, y mientras llega la R4 el caso se ve con
-       Edgar. Falta su respuesta.
+       dejaría un precio que no corresponde. **Edgar, 2026-12-30 (D33):** se bloquean también, con una condición: antes se mide
+       cuántos cambian por semana y queda escrito cómo se atienden mientras llega la R4.
      - Antes de aplicarlo se prueba en una copia de Kepler: un alta completa, un cambio de descripción y un intento de cambiar
        el precio, que no debe pasar.
    - **Una forma que quedó abierta desde antes del corte** todavía puede guardar. El corte se hace con el
@@ -632,7 +632,7 @@ y de ahí lo copian la caja y la ingesta.
       - más de un tenant por ODS (el ODS es de un solo tenant, igual que en el servicio que ya existe).
 
 16. **R2 · El escritor: la Suite escribe costo, markup, precio y volumen en Kepler** (`[CPK.2]`, diseño del 2026-12-24,
-    **rehecho el 2026-12-30 con el «sí» de Edgar para construirlo apagado**, D28 a D32; ADR-140, por firmar). Francisco
+    **rehecho el 2026-12-30 con el «sí» de Edgar para construirlo apagado**, D28 a D32; ADR-140, firmado ese día). Francisco
     construye y prueba en local. Edgar da los permisos y hace las pruebas finales. Encender en vivo se firma aparte.
     - **Alcance.** Costo de la lista, markup, precio y niveles de volumen, en productos homogéneos: lo que se aprueba con un
       folio se escribe completo. Quedan fuera por ahora:
@@ -795,7 +795,9 @@ y de ahí lo copian la caja y la ingesta.
       se quedarían sin ningún lugar donde cambiarles el precio;
     - el costo de una sola sucursal ya se escribe desde la Suite, por la misma razón;
     - ningún cambio aprobado con canal `concentrador` sigue abierto: se captura o se cancela antes;
-    - cerradas las formas del Concentrador **y las de sucursal**, porque una abierta desde antes todavía guarda.
+    - cerradas las formas del Concentrador **y las de sucursal**, porque una abierta desde antes todavía guarda;
+    - medido cuántos cambios de IVA, IEPS, proveedor, unidades y factores hay por semana, y escrito cómo se atienden hasta la R4
+      (condición de Edgar a D33). Si no, esas casillas no se bloquean y el corte espera.
 
     **Condiciones para escribir en vivo:**
     - la firma de Edgar para encender, aparte de la que ya dio para construir;
@@ -1268,10 +1270,10 @@ Francisco las propuso en una ficha aparte y Edgar contestó ahí mismo, el mismo
 | **D30** | ¿Qué pasa si una sucursal no contesta? | Sólo ella queda pendiente; se reintenta hasta escribirle todo, en orden. Las demás no se detienen. **Reemplaza** «si una no contesta, no se escribe en ninguna» | ✅ Edgar, 2026-12-30 |
 | **D31** | ¿Un interruptor para todas o uno por sucursal? | Uno por sucursal, y la primera prueba final en una sola (Edgar). Se prueba con un producto sin venta y el cambio queda en la fila de las otras ocho (Francisco) | ✅ Edgar lo primero; Francisco lo segundo |
 | **D32** | ¿Y si alguien editó la ficha en una sucursal? | Se detiene sólo ésa y decide una persona (D16). Las demás siguen | Propuesta de Edgar; aceptada por Francisco el 2026-12-30 |
-| **D33** | ¿Cómo se deshabilita el Concentrador? | Como en §4.9: lo que ya tiene precio no se cambia ahí; las altas siguen | Aceptada por Francisco en lo general; **falta Edgar**, también en el bloqueo de IVA, IEPS, proveedor, unidades y factores, y en las formas de sucursal |
-| **D34** | ¿Cuándo se corta? | Al terminar el escalón 3 y el emparejamiento (D36), y ese mismo día se quita el tope. Cortar antes dejaría sin dónde capturar a la mayoría de los cambios del día (§4.16) | Francisco, 2026-12-30; **falta Edgar** |
+| **D33** | ¿Cómo se deshabilita el Concentrador? | Como en §4.9: lo que ya tiene precio no se cambia ahí; las altas siguen | ✅ Edgar, 2026-12-30, también en las formas de sucursal. **Condición para IVA, IEPS, proveedor, unidades y factores:** se bloquean sólo si antes se mide cuántos cambian por semana y queda escrito cómo se atienden hasta la R4 |
+| **D34** | ¿Cuándo se corta? | Al terminar el escalón 3 y el emparejamiento (D36), y ese mismo día se quita el tope. Cortar antes dejaría sin dónde capturar a la mayoría de los cambios del día (§4.16) | ✅ Edgar, 2026-12-30, como lo propuso Francisco |
 | **D35** | ¿R3, R4 y el alta de productos? | R3 y R4: sí, hasta dejarlas listas para pruebas, después de los precios, y cada una cierra antes su ficha. Alta: después; primero la regla de la clave, un alta probada en una copia y su propio ADR. Mientras, siguen en el Concentrador | ✅ Edgar, 2026-12-30 |
-| **D36** | ¿Y los productos que hoy no son iguales en las nueve? | Emparejarlos antes del corte. La Suite sólo acepta productos iguales; si se corta antes, ésos no se podrían cambiar en ningún lado. Lo encontró la crítica del plan (§12.4) | Francisco, 2026-12-30; **falta Edgar** |
+| **D36** | ¿Y los productos que hoy no son iguales en las nueve? | Emparejarlos antes del corte. La Suite sólo acepta productos iguales; si se corta antes, ésos no se podrían cambiar en ningún lado. Lo encontró la crítica del plan (§12.4) | ✅ Edgar, 2026-12-30, como lo propuso Francisco |
 
 Francisco decidió además, para esas etapas: la clave nueva se mide con las altas de 90 días y la confirma Compras; el mínimo, el
 reorden y el máximo los manda Reabastecimiento y en la ficha sólo se corrigen a mano; una baja es marcar el producto obsoleto, sin
@@ -1440,10 +1442,10 @@ por escrito.
 |---|---|---|
 | La firma de D1–D9 y de la fecha (D9) | Edgar | La tarjeta de decisiones |
 | ✅ N2: lo que hay en vivo en Kepler | Edgar | Resuelto el 2026-12-23: `[CPK.0.2]` medido en las nueve |
-| Cómo se corta el Concentrador (D33) y cuándo (D34 y D36) | Edgar, con la propuesta de Francisco | Su respuesta a §4.9. N3 / D8 ya no frena la escritura |
+| Cuántos cambios de IVA, IEPS, proveedor, unidades y factores hay por semana, y cómo se atienden hasta la R4 (condición de D33) | Francisco mide y propone; Edgar aprueba | La medición y el procedimiento escrito, antes del corte. N3 / D8 ya no frena la escritura |
 | N5: de dónde salen los cambios de una sola sucursal | Francisco con Compras | `[CPK.0.4]`, antes de firmar D3 |
 | No existe permiso de escritura sobre `kdii`, `kdpv_*` ni la bitácora; medido el 2026-12-23, sobre las tres `kdpv_*` tampoco hay de lectura | Edgar | Archivo de permisos nuevo, con `SELECT` sobre las `kdpv_*`, después del ensayo |
-| ADR-040, ADR-092 y ADR-135 dicen otra cosa | Edgar | Su firma al ADR-140, ya redactado |
+| ADR-040, ADR-092 y ADR-135 dicen otra cosa | Edgar | ✅ Firmó el ADR-140 el 2026-12-30 |
 | Veda del inventario de la 02 (29-dic a 5-ene) | Edgar | Nada escribe en vivo antes del 6-ene |
 
 ---
@@ -1497,7 +1499,8 @@ por escrito.
 | 2026-12-30 | Francisco practicó los trece casos en la copia; no cuenta como el simulacro con quien captura. Pidió juntar markup, precio y volumen en una ficha, con precios sugeridos a .00 o .50. Aceptó D22 a D27, y que el simulacro con quien captura espere a esta versión. Diseño en §4.18, sin código | Claude |
 | 2026-12-30 | Edgar valida en la tarjeta D22–D27, sin notas y tal como se propusieron. D22 es el «sí» para construir la ficha única. Firmó antes de conocer la medición de M6, que ya se hizo: conviene confirmarle D25 con la cifra a la vista. El «sí» a R2 sigue pendiente | Edgar, Francisco con Claude |
 | 2026-12-30 | R1 · Ficha única C0 (`[CPK.1.8.1]`): migración y prueba de base. No enciende el redondeo ni escribe en Kepler | Claude |
-| 2026-12-30 | Edgar contesta la ficha de R2: **«sí» para construirla apagada**, con el volumen incluido. Cambian tres reglas: no se escribe en el Concentrador, una sucursal sin conexión no detiene a las demás y hay un interruptor por sucursal. R3 y R4, sí, después de los precios; el alta de productos, después. Se rehacen §4.4, §4.9 y §4.16, y nacen D28–D36 (§5.2) y el ADR-140, por firmar. El diseño nuevo mueve el corte del Concentrador al final del escalón 3 (D34), después de emparejar los productos distintos (D36); lo aceptó Francisco y falta Edgar. Sin código | Edgar, Francisco con Claude |
+| 2026-12-30 | Edgar contesta la ficha de R2: **«sí» para construirla apagada**, con el volumen incluido. Cambian tres reglas: no se escribe en el Concentrador, una sucursal sin conexión no detiene a las demás y hay un interruptor por sucursal. R3 y R4, sí, después de los precios; el alta de productos, después. Se rehacen §4.4, §4.9 y §4.16, y nacen D28–D36 (§5.2) y el ADR-140. El diseño nuevo mueve el corte del Concentrador al final del escalón 3 (D34), después de emparejar los productos distintos (D36); lo aceptó Francisco y Edgar lo firmó ese mismo día (fila de abajo). Sin código | Edgar, Francisco con Claude |
+| 2026-12-30 | **Edgar firma D33, D34, D36 y el ADR-140.** D33 con una condición: IVA, IEPS, proveedor, unidades y factores se bloquean en el Concentrador sólo si antes se mide cuántos cambian por semana y queda escrito cómo se atienden hasta la R4. Sigue abierto qué cuenta como «ya tiene precio» en un alta a medias. Encender en vivo se firma aparte | Edgar con Claude |
 
 ---
 
@@ -1591,14 +1594,14 @@ sola, guardar lo que había antes de confirmar y separar el permiso de construir
 | Los 15 segundos no matan a un trabajador dormido | Número de intento, comprobado con los candados puestos antes de confirmar |
 | «Ya estaba igual» se anotaba como escrito por la Suite | Estado `matched`: completa, pero no se regresa sola |
 | Regresar uno y aprobar otro a la vez rompe el orden | Candado por producto y estado `reverting` |
-| **El corte deja sin salida a los productos distintos entre sucursales** | D36: emparejarlos antes, y condiciones para el corte. La aceptó Francisco; falta Edgar |
+| **El corte deja sin salida a los productos distintos entre sucursales** | D36: emparejarlos antes, y condiciones para el corte. La aceptó Francisco y la firmó Edgar el 2026-12-30 |
 | Descartar el primero en una sucursal deja al segundo sobre algo que no existe | El segundo se detiene y decide una persona |
 | Rehacer el plan con una sola sucursal puede dar otra cosa | Se escribe el plan aprobado de cada una |
 | Un tercer descuento que puso la Suite detendría el cambio siguiente | Se compara con lo último que ella escribió |
 | Cancelar sigue abierto a quien propuso; folios de R1 abiertos al cortar | Se acota con canal `suite`; se cierran antes del corte |
 | Faltan estados para «ocho escritas y una descartada» o un regreso a medias | Tabla del estado del cambio, con `partial` y `reverting` |
 | Se prometía un renglón de bitácora por cambio | Sólo si cambia un precio normal; el registro completo vive en la Suite |
-| «Ya tiene precio» no cubre un alta a medias, ni las formas abiertas en sucursal | El alta sigue abierta hasta las nueve; lo confirma Edgar (D33) |
+| «Ya tiene precio» no cubre un alta a medias, ni las formas abiertas en sucursal | El alta sigue abierta hasta las nueve; D33 firmada el 2026-12-30; el alta a medias la confirma Edgar viendo las formas |
 | La base todavía acepta la autoaprobación de un cambio riesgoso | El riesgo se guarda y lo exige también la base |
 | La alarma confundiría el atraso del ODS con una sobrescritura | Se reusa `limpiezaPosterior()` |
 | Generalizar el primitivo toca también el teléfono de Finanzas | Conserva su comparación y sus destinos, con prueba |

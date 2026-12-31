@@ -11,25 +11,29 @@ import {
 } from '@megadulces/contracts';
 import { AREA_RECEPCION } from './recepcion-por-oc.area';
 import type { RenglonDelVale } from './kepler-orden-entrada';
+import { leerFichas } from './receiving-boxes.service';
+import { leerValeDeLaOc, mismoSku } from './vale-de-la-oc';
 import { llaveDelCierre } from './recepcion-por-oc.service';
 import { OrdenEntradaKeplerService } from './orden-entrada-kepler.service';
+import { AvisoAComprasService } from './aviso-a-compras.service';
+import { pasarDiferenciasACompras, type PasadoACompras } from './reclamos-de-la-oc';
 import {
   caducidadMasProxima,
   cuadrarConElVale,
   recibidoPorProducto,
   TIPO_INTERRUPTOR,
-  valeParaEscribir,
   type RecibidoDelProducto,
   type RenglonRecibidoDeLaOc,
 } from './orden-entrada-kepler.pasada';
 
 const FOLIO = /^[0-9A-Za-z-]{1,20}$/;
-const mismoSku = (v: string | null | undefined): string => String(v ?? '').trim().toUpperCase();
 
 interface Vistazo {
   recibido: RecibidoDelProducto[] | null;
   motivoSinRecibido: string | null;
   nombres: Map<string, { nombre: string | null; unidad_base: string }>;
+  /** La caja de cada producto que la ficha confirma. */
+  cajas: Map<string, { unidad: string; uxc: number }>;
   caducidad: string | null;
   vales: Array<{ serie: number; folio: string; estado: string }>;
   vale: { serie: number; folio: string; estado: string } | null;
@@ -49,6 +53,9 @@ interface Vistazo {
  *  · Si el interruptor `orden_entrada` de la sucursal está apagado, se cierra en sombra (`a_mano`: Recepción captura la
  *    orden). Encendido, queda `pendiente` y la escribe la pasada (E4d), que vuelve a cuadrar contra el vale VIVO. Si el
  *    vale del ODS ya no cuadra, queda `a_mano` desde el cierre (DR31).
+ *  · Lo que no cuadra con el vale pasa a Compras en la misma transacción, un renglón por producto (`[PQ.112.19]`, Edgar
+ *    2026-12-29): si no se puede pasar, no se cierra. Sin vale todavía, se compara cuando Recepción lo capture
+ *    (`OrdenEntradaKeplerService.compararCerradas`).
  *  · Alcance por sucursal con ScopeService; la RLS forzada aísla el tenant.
  */
 @Injectable()
@@ -61,6 +68,7 @@ export class RecepcionPorOcCierreService {
     private readonly scope: ScopeService,
     /** E4d. Opcional para la prueba contra base real, que no escribe en Kepler. */
     @Optional() private readonly orden?: OrdenEntradaKeplerService,
+    @Optional() private readonly aviso?: AvisoAComprasService,
   ) {}
 
   /** `GET commercial/receiving/oc/:folio/closing?sucursal=` */
@@ -80,6 +88,7 @@ export class RecepcionPorOcCierreService {
     const quien = this.tenantCtx.get()?.username ?? null;
     if (!quien) throw new BadRequestException('No se sabe quién cierra: vuelve a entrar.');
 
+    let paraCompras: PasadoACompras | null = null;
     const res = await this.tenantKnex.run(async (trx) => {
       // Dos cierres a la vez de la misma OC (doble toque, dos personas): el segundo espera y ve el primero.
       // Exclusivo: espera a los registros y anulaciones en curso de esta OC (que lo toman compartido) y frena los nuevos.
@@ -97,13 +106,21 @@ export class RecepcionPorOcCierreService {
           ? ['a_mano', `No cuadra con ${v.vale ? 'el vale ' + v.vale.folio : 'los vales de la OC'} (la Suite sólo escribe lo que cuadra): Recepción captura la orden. ${v.diferencias.join('; ')}`]
           : ['pendiente', v.vale ? `Cerrada: la siguiente pasada escribe la orden contra el vale ${v.vale.folio}` : 'Cerrada: la pasada escribe la orden cuando Recepción capture el vale'];
       const ahora = new Date().toISOString();
-      await trx('commercial.purchase_entry_kepler_writes').insert({
+      const [fila] = await trx('commercial.purchase_entry_kepler_writes').insert({
         tenant_id: tenantId, sucursal, oc_folio: folio, received: JSON.stringify(v.recibido), nearest_expiry: v.caducidad,
         status: estado, note: nota, closed_by: quien, closed_at: ahora, created_by: quien, updated_by: quien,
-      });
+        // Sin vale contra el que comparar (falta capturarlo, o hay varios) lo compara la pasada cuando se sepa cuál es.
+        compared_at: v.vale ? ahora : null,
+      }).returning('id');
+      if (v.vale) {
+        paraCompras = await pasarDiferenciasACompras(trx as Knex.Transaction, {
+          tenantId, cierreId: fila.id, sucursal, ocFolio: folio, vale: v.vale, delVale: v.delVale, recibido: v.recibido, cerradaEn: ahora,
+        }, { userId: this.tenantCtx.get()?.userId ?? null });
+      }
       this.logger.log(`[PQ.112.6] OC ${folio} de ${sucursal} cerrada por ${quien}: ${v.recibido.length} producto(s), ${estado}`);
       return this.respuesta(trx, sucursal, folio, v);
     });
+    if (paraCompras && this.aviso) void this.aviso.avisar(tenantId, paraCompras);
     // E4d: ya confirmado el cierre, la pasada lleva la orden a Kepler. Quien cierra no espera a Kepler: si falla, la fila
     // queda en la bandeja y la toma la siguiente pasada (el oyente del worker).
     if (res.cierre?.estado === 'pendiente' && this.orden) {
@@ -129,23 +146,15 @@ export class RecepcionPorOcCierreService {
     const entrada: RenglonRecibidoDeLaOc[] = ls.map((l) => ({ sku: l.sku, sueltas: l.sueltas, kilos: l.kilos, piezasEnCajas: l.piezas }));
     const rec = entrada.length ? recibidoPorProducto(entrada) : { ok: false as const, motivo: 'No hay nada recibido en esta OC.' };
 
-    const { rows: vales } = await trx.raw(
-      `SELECT c5::int AS serie, btrim(c6) AS folio, btrim(c43) AS estado FROM kepler_ods.kdm1
-        WHERE sucursal = ? AND c1 = ? AND c2 = 'X' AND c3 = 'A' AND c4 = 37 AND c39 = ? AND c37 = 35 AND c38 = 1
-        ORDER BY c6`, [sucursal, sucursal, folio]);
-    const vs = (vales as Array<{ serie: number; folio: string; estado: string }>).map((x) => ({ serie: Number(x.serie), folio: x.folio, estado: x.estado }));
-    const elegido = valeParaEscribir(vs);
-    const vale = elegido.estado === 'vale' ? elegido.vale : null;
-    let delVale: RenglonDelVale[] = [];
-    if (vale) {
-      const { rows } = await trx.raw(
-        `SELECT c7::int AS renglon, btrim(c8) AS sku, c9::float8 AS cantidad, btrim(c11) AS unidad, btrim(c29::text) AS almacen
-           FROM kepler_ods.kdm2 WHERE sucursal = ? AND c1 = ? AND c2 = 'X' AND c3 = 'A' AND c4 = 37 AND c5 = ? AND c6 = ? ORDER BY c7`,
-        [sucursal, sucursal, vale.serie, vale.folio]);
-      delVale = (rows as RenglonDelVale[]).map((r) => ({ ...r, renglon: Number(r.renglon), cantidad: Number(r.cantidad) }));
+    const { vales, vale, motivo, renglones: delVale } = await leerValeDeLaOc(trx, sucursal, folio);
+    // Lo que el vale trae y no se recibió también dice su nombre y su unidad.
+    const cajas = new Map<string, { unidad: string; uxc: number }>();
+    for (const f of await leerFichas(trx, sucursal, [...new Set([...delVale, ...ls].map((r) => String(r.sku).trim()))])) {
+      if (f.caja) cajas.set(mismoSku(f.sku), f.caja);
+      if (!nombres.has(mismoSku(f.sku))) nombres.set(mismoSku(f.sku), { nombre: f.nombre, unidad_base: f.unidad_base });
     }
     const diferencias: string[] = [];
-    if (elegido.estado === 'a_mano') diferencias.push(elegido.motivo);
+    if (motivo) diferencias.push(motivo);
     if (vale && rec.ok) {
       const c = cuadrarConElVale(delVale, rec.valor);
       if (!c.ok) diferencias.push(...c.diferencias);
@@ -156,8 +165,9 @@ export class RecepcionPorOcCierreService {
       recibido: rec.ok ? rec.valor : null,
       motivoSinRecibido: rec.ok ? null : rec.motivo,
       nombres,
+      cajas,
       caducidad: caducidadMasProxima(ls.map((l) => l.caducidad)),
-      vales: vs,
+      vales,
       vale,
       delVale,
       diferencias,
@@ -177,22 +187,28 @@ export class RecepcionPorOcCierreService {
     const { rows } = await trx.raw(
       `SELECT 1 FROM analytics.erp_purchase_orders WHERE tenant_id = ? AND sucursal = ? AND folio = ? LIMIT 1`,
       [this.tenantCtx.requireTenantId(), sucursal, folio]);
+    const { rows: enCompras } = await trx.raw(
+      `SELECT count(*)::int AS n FROM commercial.receiving_claims c JOIN commercial.purchase_entry_kepler_writes w ON w.id = c.entry_write_id
+        WHERE w.sucursal = ? AND w.oc_folio = ?`, [sucursal, folio]);
     if (!rows.length) throw new NotFoundException(`No hay una OC ${folio} en ${warehouseName(sucursal) || sucursal}.`);
 
-    const porSku = new Map(v.delVale.map((r) => [mismoSku(r.sku), r]));
+    // Un producto en dos renglones del vale se compara por su suma, y se ve una sola vez.
+    const porSku = new Map<string, { sku: string; cantidad: number }>();
+    for (const r of v.delVale) porSku.set(mismoSku(r.sku), { sku: r.sku, cantidad: (porSku.get(mismoSku(r.sku))?.cantidad ?? 0) + r.cantidad });
     const renglones: RenglonDelCierre[] = (v.recibido ?? []).map((p) => {
       const enVale = porSku.get(mismoSku(p.sku));
       const n = v.nombres.get(mismoSku(p.sku));
       return {
         sku: p.sku, nombre: n?.nombre ?? null, recibido: p.cantidad, unidad_base: n?.unidad_base ?? '',
-        en_vale: enVale ? enVale.cantidad : null, unidad_vale: enVale ? enVale.unidad : null,
+        en_vale: enVale ? enVale.cantidad : null, unidad_vale: enVale ? n?.unidad_base ?? null : null, caja: v.cajas.get(mismoSku(p.sku)) ?? null,
         cuadra: !!enVale && Math.abs(enVale.cantidad - p.cantidad) <= 1e-6,
       };
     });
     const recibidos = new Set(renglones.map((r) => mismoSku(r.sku)));
-    for (const r of v.delVale) {
+    for (const r of porSku.values()) {
       if (recibidos.has(mismoSku(r.sku))) continue;
-      renglones.push({ sku: r.sku, nombre: null, recibido: 0, unidad_base: r.unidad, en_vale: r.cantidad, unidad_vale: r.unidad, cuadra: false });
+      const n = v.nombres.get(mismoSku(r.sku));
+      renglones.push({ sku: r.sku, nombre: n?.nombre ?? null, recibido: 0, unidad_base: n?.unidad_base ?? '', en_vale: r.cantidad, unidad_vale: n?.unidad_base ?? null, caja: v.cajas.get(mismoSku(r.sku)) ?? null, cuadra: false });
     }
     return {
       sucursal, folio,
@@ -202,6 +218,7 @@ export class RecepcionPorOcCierreService {
       vales: v.vales.length,
       renglones,
       diferencias: v.diferencias,
+      en_compras: Number((enCompras as Array<{ n: number }>)[0]?.n ?? 0),
       caducidad_mas_proxima: v.caducidad,
     };
   }

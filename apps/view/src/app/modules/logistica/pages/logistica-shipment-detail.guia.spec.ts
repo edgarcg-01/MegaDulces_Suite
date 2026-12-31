@@ -170,12 +170,12 @@ describe('Detalle de embarque — «Nueva guía» (EMB.19)', () => {
     expect([...fila.querySelectorAll('button')].some((b) => b.textContent?.includes('Completar'))).toBe(true);
   });
 
-  it('completar: el chofer de Kepler va bloqueado; comisión de la tarifa del viaje y viáticos del horario', () => {
+  it('completar: el chofer de la guía viene elegido y se puede cambiar; comisión de la tarifa del viaje y viáticos del horario [EMB.SIN-TRIPULACION]', () => {
     const { comp, responder } = montar({ ...base, kepler_sucursal: '06', kepler_guia: '0001419' }, [INCOMPLETA]);
     responder();
     comp.openCompleteGuide(INCOMPLETA as never);
     responder();
-    expect(comp.choferBloqueado()).toBe('d1');
+    expect(comp.guideForm.value.driver_id).toBe('d1');
     expect(comp.guiaErrores()).toEqual(['Indica la hora de salida.', 'Indica la hora de llegada.']);
     comp.guideForm.patchValue({ helper1_id: 'd2', departure_time: '08:00', arrival_time: '14:00' });
     expect(comp.guiaErrores()).toEqual([]);

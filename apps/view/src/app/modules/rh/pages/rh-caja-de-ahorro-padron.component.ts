@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Injector, computed, inject, signal } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
@@ -20,6 +21,7 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
+import { irConservandoPanel } from '../../../core/panel/ir-conservando-panel';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { CajaDeAhorroService } from '../caja-de-ahorro.service';
 import { pesos } from '../caja-de-ahorro-formato';
@@ -201,13 +203,19 @@ import {
                 <div><dt>Abonado al préstamo</dt><dd class="comm-num">{{ dinero(l.abonadoAlPrestamoMinor) }}</dd></div>
                 @if (l.envioAlBancoRegistrado) {
                   <div><dt>Retenido sin enviar</dt><dd class="comm-num">{{ dinero(l.retenidoNoEnviadoMinor) }}</dd></div>
-                  <div><dt>Enviado al banco</dt><dd class="comm-num">{{ dinero(l.enviadoAlFondoMinor) }}</dd></div>
+                  <div><dt>Enviado al banco</dt><dd class="comm-num">{{ dinero(salioDelBanco(l)) }}</dd></div>
+                  @if (hay(l.reembolsadoMinor)) {
+                    <div><dt>Descontado de la deuda del fondo</dt><dd class="comm-num">{{ dinero(l.reembolsadoMinor) }}</dd></div>
+                  }
                 } @else {
                   <div><dt>Retenido de nómina</dt><dd class="comm-num">{{ dinero(l.retenidoNoEnviadoMinor) }}</dd></div>
                   <div><dt>Enviado al banco</dt><dd class="pd-sin-dato">Sin dato</dd></div>
                 }
               </dl>
               <p class="pd-nota pd-nota--arriba">{{ semanas() }}. Son retenciones de nómina: sin impuestos.</p>
+              @if (hay(l.deudaDelFondoMinor)) {
+                <p class="pd-nota">El fondo le debe a la empresa {{ dinero(l.deudaDelFondoMinor) }} por préstamos que ella adelantó: se descuenta de los siguientes envíos.</p>
+              }
               @if (cuadraTodo()) {
                 <p class="pd-cuadre"><i class="pi pi-check" aria-hidden="true"></i> Todo cuadra con el recibo de nómina.</p>
               } @else {
@@ -289,6 +297,10 @@ import {
             }
             <dt>Lo autorizó</dt><dd>{{ s.autoridad }}</dd>
           </dl>
+          <!-- [CAH.1.6] Lo que ve el socio: imprimirlo o darle su liga. -->
+          <a class="pd-ec" [href]="ligaAlEstadoDeCuenta(s.employeeCode)" (click)="irAlEstadoDeCuenta($event, s.employeeCode)">
+            <i class="pi pi-file" aria-hidden="true"></i> Su estado de cuenta: imprimir o darle su liga
+          </a>
 
           <section class="pd-movs" aria-labelledby="pd-movs-t">
             <h3 id="pd-movs-t">Lo registrado</h3>
@@ -465,6 +477,9 @@ import {
     .pd-fila { cursor: pointer; }
     .pd-fila:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
     .pd-nota { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
+    .pd-ec { align-self: flex-start; font-size: var(--fs-sm); color: var(--action); text-decoration: none; }
+    .pd-ec:hover { text-decoration: underline; }
+    .pd-ec:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .pd-ficha { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-1) var(--sp-4);
                 margin: 0 0 var(--sp-5); font-size: var(--fs-sm); }
     .pd-ficha dt { color: var(--text-muted); }
@@ -500,6 +515,19 @@ import {
 })
 export class RhCajaDeAhorroPadronComponent {
   private readonly svc = inject(CajaDeAhorroService);
+  private readonly injector = inject(Injector);
+
+  /** `[CAH.1.6]` La liga al estado de cuenta del socio (abrir en otra pestaña también sirve). */
+  ligaAlEstadoDeCuenta(empleado: string): string {
+    return `/rh/caja-de-ahorro/estado-de-cuenta/${encodeURIComponent(empleado)}`;
+  }
+
+  /** Un clic normal navega dentro de la app; con Ctrl o el botón de en medio, el navegador abre otra pestaña. */
+  irAlEstadoDeCuenta(ev: MouseEvent, empleado: string): void {
+    if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0) return;
+    ev.preventDefault();
+    void irConservandoPanel(this.injector.get(Router), this.ligaAlEstadoDeCuenta(empleado));
+  }
   private readonly confirmacion = inject(ConfirmationService);
   private readonly avisos = inject(MessageService);
   private readonly perms = inject(PermissionsService);
@@ -653,6 +681,14 @@ export class RhCajaDeAhorroPadronComponent {
   }
   porQueNo(s: SocioHttp): string | null { return porQueNoSePuedeCambiar(s, this.puedeCambiar); }
   dinero(minor: string | null): string { return pesos(minor); }
+  /** `[CAH.1.4f]` Un importe que existe y no es cero. Un campo que falta no se muestra como $0.00. */
+  hay(minor: string | null | undefined): boolean {
+    try { return !!minor && BigInt(minor) !== 0n; } catch { return false; }
+  }
+  /** `[CAH.1.4f]` Lo que de verdad salió del banco: lo enviado al fondo menos lo descontado de su deuda. */
+  salioDelBanco(l: LibroDeCajaDeAhorroHttp): string {
+    try { return (BigInt(l.enviadoAlFondoMinor) - BigInt(l.reembolsadoMinor ?? '0')).toString(); } catch { return l.enviadoAlFondoMinor; }
+  }
   semana(iso: string): string { return semanaCorta(iso); }
 
   /** Una fecha en palabras de quien la lee. Sin hora: ninguna de estas decisiones la tiene. */

@@ -1,21 +1,50 @@
 /**
  * `[PQ.112.13]` **Recibir contra la OC, en sombra** — E2a de la recepción por escaneo en CEDIS (anexo R §9b).
  *
- * Lo que comparten la pantalla del Andén y el servidor: las reglas del conteo (DR12, DR13), los kilos (M5) y la
+ * Lo que comparten la pantalla del Andén y el servidor: las reglas de la cantidad (DR12, DR39), los kilos (M5) y la
  * forma de los endpoints de `commercial/receiving/oc`. El servidor valida otra vez todo lo que la pantalla manda.
  *
  * En sombra nada de esto mueve existencia ni escribe en Kepler: Recepción sigue capturando la orden de entrada
  * X-A-40, y la comparación (E2c) cruza lo recibido aquí contra ella.
  */
+import { abreviaturaDeUnidad } from './unit-ladder.contract';
 import { WAREHOUSE_DISPLAY_ORDER } from './warehouse-order.contract';
 import { MAX_CAJAS_POR_ENVIO, mesCorto, type CajaPedida, type CajaRegistrada, type EtiquetaCajaRecepcion } from './receiving-boxes.contract';
 
 /**
- * Cómo se contaron las cajas de un envío. El total se puede teclear siempre (DR12, cambiada por Edgar el 2026-12-26;
+ * De dónde salió la cantidad de un envío. El total se puede teclear siempre (DR12, cambiada por Edgar el 2026-12-26;
  * antes, con 10 cajas o menos se escaneaba cada una). `escaneado` es una por una: con el lector, o con un toque si el
- * producto no trae código.
+ * producto no trae código. `vale`: se aceptó la que faltaba del vale de Kepler, sin cambiarla (DR39, Edgar 2026-12-29).
  */
-export type ConteoDeCajas = 'escaneado' | 'tecleado';
+export type ConteoDeCajas = 'escaneado' | 'tecleado' | 'vale';
+
+/**
+ * Una cantidad como la cuenta quien recibe: cajas completas y lo que va suelto en la unidad base, o kilos si el producto
+ * se pesa. `base` es la misma cantidad en la unidad base, que es en la que Kepler guarda el vale.
+ */
+export interface CantidadPorContar {
+  cajas: number;
+  sueltas: number;
+  kilos: number | null;
+  base: number;
+}
+
+/** Lo que el vale de Kepler trae de un producto y lo que de eso falta por recibir (`falta.base` 0 = ya está completo). */
+export interface ProductoEnElVale {
+  trae: CantidadPorContar;
+  falta: CantidadPorContar;
+}
+
+/** «12 cajas», «12 cajas y 3 pz», «40.32 kg»; «nada» si es cero. Lo dicen igual la pantalla y los mensajes del servidor. */
+export function cantidadEnPalabras(c: Pick<CantidadPorContar, 'cajas' | 'sueltas' | 'kilos'>, unidadBase: string | null | undefined): string {
+  const n = (x: number): string => x.toLocaleString('es-MX', { maximumFractionDigits: 3 });
+  if (c.kilos != null) return `${n(c.kilos)} kg`;
+  const partes = [
+    c.cajas ? `${n(c.cajas)} ${c.cajas === 1 ? 'caja' : 'cajas'}` : '',
+    c.sueltas ? `${n(c.sueltas)} ${abreviaturaDeUnidad(unidadBase) || 'pz'}` : '',
+  ].filter(Boolean);
+  return partes.join(' y ') || 'nada';
+}
 
 /**
  * Los kilos como los teclea la persona, a número. Liberal con la forma (`12.5`, `12,5`, `1,250.5`, espacios), nunca
@@ -59,7 +88,7 @@ export interface OcParaRecibir {
   folio: string;
   doc_date: string;
   proveedor_nombre: string | null;
-  /** Cuántos productos trae (sin cantidades: conteo ciego, DR13). */
+  /** Cuántos productos trae. */
   productos: number;
   /** Cuántos de esos ya tienen algo recibido en la Suite. */
   recibidos: number;
@@ -102,8 +131,9 @@ export interface OcsParaRecibirResponse {
 }
 
 /**
- * Un producto de la OC, **sin la cantidad pedida** (DR13: conteo ciego). Lleva lo que ya se recibió en la Suite
- * para que la persona sepa qué le falta escanear, no cuánto «debería» haber.
+ * Un producto de la OC, con lo que ya se recibió en la Suite y, si Recepción ya capturó el vale en Kepler, lo que el vale
+ * trae y lo que falta (DR39, Edgar 2026-12-29: quita el conteo a ciegas de DR13). La cantidad que propone es la del VALE,
+ * no la que se pidió en la OC.
  */
 export interface ProductoDeLaOc {
   sku: string;
@@ -114,10 +144,19 @@ export interface ProductoDeLaOc {
   cajas_recibidas: number;
   /** Lo recibido sin caja, en `unidad_base`. Hay productos que sólo se reciben así (Kepler no dice cuánto trae su caja). */
   sueltas_recibidas: number;
-  /** En qué unidad van las sueltas (`PZA`, `PAQ`); null si no se ha recibido nada. */
+  /** En qué unidad van las sueltas (`PZA`, `PAQ`); null si no se ha recibido nada y el vale no lo trae. */
   unidad_base: string | null;
   /** Kilos recibidos (sólo si va por kilo). */
   kilos_recibidos: number | null;
+  /** `null`: no hay vale, no trae este producto, o la ficha no dice cómo se cuenta. Ausente en respuestas viejas. */
+  vale?: ProductoEnElVale | null;
+  /** El vale sí lo trae, pero su cantidad no se puede decir en cajas ni en piezas: se cuenta. */
+  vale_sin_medida?: boolean;
+}
+
+/** El vale contra el que se recibe: el que Recepción capturó en Kepler para esta OC. */
+export interface ValeDeLaRecepcion {
+  folio: string;
 }
 
 /** `GET commercial/receiving/oc/:folio?sucursal=` — la OC para recibir. */
@@ -127,8 +166,12 @@ export interface OcParaRecibirDetalle {
   doc_date: string;
   proveedor_nombre: string | null;
   productos: ProductoDeLaOc[];
-  /** Productos recibidos que no venían en la OC (DR26), con lo recibido. */
+  /** Productos que no venían en la OC: recibidos (DR26), o que el vale trae y faltan de recibir. */
   fuera_de_oc: ProductoDeLaOc[];
+  /** `null`: todavía no hay vale, o hay varios y la Suite no elige. Ausente en respuestas viejas. */
+  vale?: ValeDeLaRecepcion | null;
+  /** Cuántos vales sin cancelar tiene la OC. */
+  vales?: number;
 }
 
 /**
@@ -151,6 +194,8 @@ export type LecturaEnLaOc =
       unidad_base: string;
       liga_pendiente: boolean;
       fuera_de_oc: boolean;
+      /** Lo que el vale trae de este producto y lo que falta: con eso se llena la cantidad. */
+      vale?: (ProductoEnElVale & ValeDeLaRecepcion) | null;
     }
   | { tipo: 'ambiguo'; candidatos: Array<{ sku: string; nombre: string | null }> }
   | { tipo: 'desconocido'; codigo: string }
@@ -194,6 +239,13 @@ export interface RegistrarRecibidoRequest {
   /** Piezas sueltas, en la unidad base. */
   sueltas?: number | null;
   kilos?: number | null;
+  /**
+   * El vale que la pantalla usó para llenar la cantidad y lo que ahí decía que faltaba, en unidad base. Si ya no es eso lo
+   * que falta (otra persona registró el producto, o cambió el vale), el servidor no guarda y lo dice: con la cantidad ya
+   * puesta es fácil que dos personas acepten las mismas cajas. `null`: la pantalla no vio vale (si ya hay uno, se compara
+   * igual). Ausente: una pantalla de antes, que no sabe de vales y se guarda como antes.
+   */
+  vale?: { folio: string; falta: number } | null;
 }
 
 export interface RecibidoRegistrado {
@@ -270,6 +322,7 @@ export interface EtiquetasParaLaPc {
  * Lo que está mal en lo recibido, en palabras para el andén, o `null`. Se valida igual en la pantalla y en el
  * servidor. Las reglas:
  *  · DR12: el total de cajas se escanea o se teclea, sean cuantas sean; tecleado, es de una o más.
+ *  · DR39: aceptar la cantidad del vale dice de qué vale y cuánto faltaba.
  *  · Algo se recibe: cajas, piezas sueltas o kilos.
  *  · Los kilos, si van, con decimal y más de cero (`leerKilos`).
  */
@@ -278,10 +331,16 @@ export function validarRecibido(b: Partial<RegistrarRecibidoRequest> | null | un
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(b.request_key ?? ''))) return 'Falta la llave del envío.';
   if (!/^[0-9]{2}$/.test(String(b.sucursal ?? '').trim())) return 'La sucursal va como su clave de dos dígitos.';
   if (!String(b.sku ?? '').trim()) return 'Falta el producto.';
-  if (b.conteo !== 'escaneado' && b.conteo !== 'tecleado') return 'Falta cómo se contaron las cajas.';
+  if (b.conteo !== 'escaneado' && b.conteo !== 'tecleado' && b.conteo !== 'vale') return 'Falta cómo se contaron las cajas.';
+  if (b.vale != null && (!/^[0-9A-Za-z-]{1,20}$/.test(String(b.vale.folio ?? '')) || !Number.isFinite(b.vale.falta) || b.vale.falta < 0)) {
+    return 'El vale no es válido: vuelve a abrir la orden.';
+  }
+  if (b.conteo === 'vale' && b.vale == null) return 'Falta de qué vale es la cantidad.';
   const cajas = Array.isArray(b.cajas) ? b.cajas : [];
   if (cajas.length > MAX_CAJAS_POR_ENVIO) return `Son más de ${MAX_CAJAS_POR_ENVIO} cajas en un envío: revisa la cantidad.`;
-  if (b.conteo === 'tecleado' && !cajas.length) return 'Escribe el total de cajas.';
+  // Contra un vale también se corrigen los kilos o lo suelto, y ahí no hay cajas que escribir.
+  const sinCajasDelVale = b.vale != null && (Number(b.sueltas) > 0 || b.kilos != null);
+  if (b.conteo === 'tecleado' && !cajas.length && !sinCajasDelVale) return 'Escribe el total de cajas.';
   const sueltas = b.sueltas == null ? 0 : Number(b.sueltas);
   if (!Number.isFinite(sueltas) || sueltas < 0) return 'Las piezas sueltas no pueden ser negativas.';
   // El lector escribe donde esté el foco: su código no es una cantidad.
@@ -330,7 +389,7 @@ export interface RenglonRecibido {
   fuera_de_oc: boolean;
   /** Las cajas VIGENTES de este renglón. */
   cajas: number;
-  /** Cómo se contaron; `null` si no lleva cajas o si es de antes de que se guardara (2026-12). */
+  /** De dónde salió la cantidad; `null` si se escribió sin cajas ni vale, o si es de antes de que se guardara (2026-12). */
   conteo: ConteoDeCajas | null;
   /** Esas mismas cajas por su caducidad, la más próxima primero: suman `cajas`. */
   caducidades: CajasConFecha[];
@@ -392,7 +451,10 @@ export interface RenglonDelCierre {
   recibido: number;
   unidad_base: string;
   en_vale: number | null;
+  /** La unidad base de la ficha, que es en la que va el vale. La etiqueta de Kepler no se usa: dice CJA de cantidades en paquetes. */
   unidad_vale: string | null;
+  /** La caja de la ficha, para decir la cantidad como la cuenta quien recibe; `null` si la ficha no la confirma. */
+  caja?: { unidad: string; uxc: number } | null;
   cuadra: boolean;
 }
 
@@ -421,11 +483,13 @@ export interface CierreDeLaOcResponse {
   /** El interruptor `orden_entrada` de la sucursal: con él apagado la recepción se cierra en sombra (Recepción captura la orden). */
   escribe_la_suite: boolean;
   vale: { folio: string; estado: string } | null;
-  /** Cuántos vales tiene la OC en Kepler (más de uno abierto: a mano). */
+  /** Cuántos vales sin cancelar tiene la OC en Kepler (más de uno abierto: a mano). */
   vales: number;
   renglones: RenglonDelCierre[];
   /** En llano, una por renglón que no cuadra. Vacía = cuadra con el vale. */
   diferencias: string[];
+  /** `[PQ.112.19]` Ya cerrada: cuántos productos que no cuadraron tiene Compras en su bandeja. Ausente: servidor anterior. */
+  en_compras?: number;
   /** DR15: la caducidad más próxima de las cajas (`YYYY-MM-DD`). */
   caducidad_mas_proxima: string | null;
 }

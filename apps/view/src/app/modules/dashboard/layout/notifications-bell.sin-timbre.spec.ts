@@ -63,14 +63,14 @@ describe('NotificationsBellComponent · cobros de clientes sin timbre', () => {
   }
   afterEach(() => fix?.destroy());
 
-  it('⭐ con cobros sin timbre, el contador los suma y el renglón lleva a Bancos › Cobros de clientes', async () => {
+  it('⭐ con cobros sin timbre, el contador los suma y el renglón lleva a Crédito › Cobros de clientes', async () => {
     await montar([Permission.FINANCE_BANK_COBRO_CLIENTE_SIN_TIMBRE], resp('0001080', '0001081'));
     expect(sinTimbre).toHaveBeenCalledTimes(1);
     expect(fix.componentInstance.attentionCount()).toBe(2);
     await abrir();
     const a = renglon()!;
     expect(a.textContent).toContain('2 cobro(s) de clientes sin timbre');
-    expect(a.getAttribute('href')).toBe('/finanzas/bancos?view=cobros');
+    expect(a.getAttribute('href')).toBe('/finanzas/credito/cobros-clientes');
   });
 
   it('en cero no hay renglón (es lo normal) y no suma', async () => {

@@ -1,32 +1,41 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, linkedSignal, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, linkedSignal, output, viewChild } from '@angular/core';
 import { diaMxDeInstante } from '@megadulces/contracts';
 import { conDiagonales, leerFecha, mesTecleado } from '../fecha-tecleada';
 import { MS_ENTRE_TECLAS, RafagaDelLector } from '../rafaga-del-lector';
+import { esEquipoDeMano } from '../equipo-tactil';
+import { MesTactilComponent } from './mes-tactil.component';
 
 /**
- * El campo de la caducidad: se teclea (`08/27`) y con el último número queda anotada, sin otro toque. «No trae», para el
- * producto sin fecha. Lo usan la captura y la corrección de «Recibir compra».
+ * El campo de la caducidad: se teclea (`08/27`) y con el último número queda anotada, sin otro toque. «Sin caducidad», para el
+ * producto que no trae. Lo usan la captura y la corrección de «Recibir compra».
  *
  * Mientras lo escrito no sea una fecha, `pendiente` lo dice: quien guarda no debe usar la anterior como si fuera la que se
  * ve. Y si el lector dispara con el foco aquí, el código sale por `leido` y la fecha queda como estaba.
+ *
+ * En el equipo de mano el mes se toca (`app-mes-tactil`): el teclado de Android tapa lo que se está recibiendo.
  */
 @Component({
   selector: 'app-campo-fecha',
   standalone: true,
+  imports: [MesTactilComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (mano) {
+      <app-mes-tactil [mes]="mes()" [etiqueta]="etiqueta()" [de]="de()" (anotado)="anotado.emit($event)" />
+    } @else {
     <div class="cf">
       <label class="cf-r" [attr.for]="id">{{ etiqueta() }}</label>
       <div class="cf-fila">
-        <input class="cf-in" [id]="id" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="mes/año"
+        <input #campo class="cf-in" [id]="id" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="mes/año"
           [value]="visible()" [attr.aria-invalid]="!!error()" [attr.aria-describedby]="error() ? id + '-e' : null"
           (focus)="alEnfocar($any($event.target))" (beforeinput)="porEntrar($any($event))"
           (input)="teclear($any($event.target))" (keydown.enter)="alEnter($any($event.target)); $event.preventDefault()" (blur)="terminar()" />
         <button type="button" class="cf-no" [class.cf-no-on]="mes() === null" [attr.aria-pressed]="mes() === null"
-          (mousedown)="$event.preventDefault()" (click)="noTrae()">No trae</button>
+          (mousedown)="$event.preventDefault()" (click)="noTrae()">Sin caducidad</button>
       </div>
       @if (error(); as e) { <p class="cf-e" role="alert" [id]="id + '-e'">{{ e }}</p> }
     </div>
+    }
   `,
   styles: [`
     :host { display: block; }
@@ -38,6 +47,7 @@ import { MS_ENTRE_TECLAS, RafagaDelLector } from '../rafaga-del-lector';
       font-variant-numeric: tabular-nums; color: var(--text-main); background: var(--card-bg);
       border: 1px solid var(--border-color); border-radius: var(--r-md);
     }
+    .cf-in::placeholder { color: var(--text-muted); opacity: 1; }
     .cf-no {
       min-height: max(2.75rem, var(--tap-min)); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-sm); cursor: pointer;
       background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--r-md);
@@ -50,12 +60,15 @@ import { MS_ENTRE_TECLAS, RafagaDelLector } from '../rafaga-del-lector';
 export class CampoFechaComponent {
   private static n = 0;
   readonly id = `cf-${++CampoFechaComponent.n}`;
+  readonly mano = esEquipoDeMano();
 
   /** El mes anotado (`AAAA-MM`), `null` si no trae, `undefined` si falta. */
   readonly mes = input.required<string | null | undefined>();
   readonly etiqueta = input('Caducidad');
   /** De qué es la fecha (el producto, la caja): al cambiar, lo que estaba a medio escribir se quita. */
   readonly de = input<string>('');
+  /** Al cambiar (y no ser 0), el cursor entra aquí: la cantidad ya está puesta y lo que sigue es la fecha. */
+  readonly foco = input(0);
   readonly anotado = output<string | null>();
   /** Hay algo escrito que todavía no es la fecha anotada. */
   readonly pendiente = output<boolean>();
@@ -66,6 +79,7 @@ export class CampoFechaComponent {
   private readonly borrador = linkedSignal<string, string | null>({ source: () => `${this.de()}|${this.mes()}`, computation: () => null });
   readonly visible = computed(() => this.borrador() ?? mesTecleado(this.mes()));
   readonly error = linkedSignal<string, string | null>({ source: () => `${this.de()}|${this.mes()}`, computation: () => null });
+  private readonly campo = viewChild<ElementRef<HTMLInputElement>>('campo');
   private readonly rafaga = new RafagaDelLector();
   private aVelocidadDeLector = false;
   private espera: ReturnType<typeof setTimeout> | undefined;
@@ -76,6 +90,7 @@ export class CampoFechaComponent {
       const hay = !!this.borrador()?.trim();
       if (hay !== antes) { antes = hay; this.pendiente.emit(hay); }
     });
+    effect(() => { if (this.foco()) setTimeout(() => this.campo()?.nativeElement.focus(), 0); });
     inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
   }
 

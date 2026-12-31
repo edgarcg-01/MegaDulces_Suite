@@ -7062,11 +7062,12 @@ export class CommercialReplenishmentService {
                         AND COALESCE(po.closed_at, po.created_at) >= now() - make_interval(days => :fwin::int) GROUP BY po.supplier_id) fr ON fr.supplier_id = s.id
           ${recvReady ? `LEFT JOIN (${this.recvFillSubquery('supplier')}) rf ON rf.supplier_id = s.id
           LEFT JOIN (SELECT supplier_id,
-                            COUNT(*) FILTER (WHERE status IN ('open','claimed')) AS claims_open,
-                            SUM(amount) FILTER (WHERE status IN ('open','claimed')) AS amount_open
+                            COUNT(*) AS claims_open,
+                            SUM(amount) FILTER (WHERE kind <> 'sobrante' AND amount_source = 'con_impuesto') AS amount_open
                        FROM commercial.receiving_claims
-                      WHERE tenant_id = :t AND responsible_kind = 'supplier' AND supplier_id IS NOT NULL
-                        AND opened_at >= now() - make_interval(days => :fwin::int)
+                      -- Los mismos que abre su liga: todo lo abierto de ese proveedor, sin ventana de días. El importe es lo que se
+                      -- le reclama, y sólo lo que lleva impuestos.
+                      WHERE tenant_id = :t AND responsible_kind = 'supplier' AND supplier_id IS NOT NULL AND status IN ('open','claimed')
                       GROUP BY supplier_id) cl ON cl.supplier_id = s.id` : ''}
          WHERE s.tenant_id = :t`, { t: tenantId, fmin, fwin })).rows;
       const byId = new Map(auto.map((a) => [a.supplier_id, a]));

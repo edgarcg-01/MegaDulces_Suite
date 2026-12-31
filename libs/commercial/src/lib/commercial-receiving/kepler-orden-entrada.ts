@@ -9,7 +9,7 @@ import { CAPTURISTA_SUITE, reservarFolioKepler, type ConsultaKepler } from '@meg
  *
  *  · cabecera: copia del vale; cambian `c4` 40, `c6` folio, `c31` 'Ord', `c36` 'A', `c37` 37, `c38`/`c39` la liga al vale,
  *    `c63` 'XA4001-', `c43` N, `c42` = `c16`, `c67` 'SUITE', `c68` hoy, `c69` la hora;
- *  · renglones: copia de los del vale; `c4`, `c6`, la liga `c19`–`c23` al renglón del vale, `c24` = `c9`, `c26` = `c13`;
+ *  · renglones: copia de los del vale que traen cantidad, numerados de corrido (`c7`); `c4`, `c6`, la liga `c19`–`c23` al renglón del vale, `c24` = `c9`, `c26` = `c13`;
  *  · kardex `kdij`: un renglón por renglón, con la existencia de antes;
  *  · existencia `kdil` (`c8` entradas, `c6` fecha) y costo `kdik` (`c5`, `c8`, `c16` costo de esta entrada, `c14` fecha);
  *  · el vale queda `F`, saldo 0, renglones `c24` 0.
@@ -62,8 +62,18 @@ export interface RenglonDelVale {
 export type Rechazo = { ok: false; motivo: string; reintentable: boolean };
 
 /**
+ * Los renglones del vale que traen algo. Kepler guarda también los que se dejaron en cero (con o sin producto) y NO los
+ * pasa a la orden de entrada: numera los demás de corrido (medido en la 01 desde octubre de 2026: 50 renglones en cero
+ * en 41 vales, ninguno en su orden; 492 órdenes numeradas de 1 a n sin hueco).
+ */
+export function renglonesConCantidad<T extends Pick<RenglonDelVale, 'cantidad'>>(vale: readonly T[]): T[] {
+  return vale.filter((r) => r.cantidad !== 0);
+}
+
+/**
  * DR31: ¿lo recibido es exactamente lo del vale, renglón por renglón? Devuelve la lista de diferencias en llano (vacía si
- * cuadra). Un renglón del vale sin recibir, uno recibido que el vale no trae o uno repetido son diferencias.
+ * cuadra). Un renglón del vale sin recibir, uno recibido que el vale no trae o uno repetido son diferencias. Un renglón en
+ * cero que no se recibió no lo es: el vale no trae nada ahí.
  */
 export function diferenciasConElVale(vale: readonly RenglonDelVale[], recibidos: readonly RecibidoDelVale[]): string[] {
   const out: string[] = [];
@@ -78,6 +88,7 @@ export function diferenciasConElVale(vale: readonly RenglonDelVale[], recibidos:
   for (const v of vale) {
     delVale.add(v.renglon);
     const q = porRenglon.get(v.renglon);
+    if (q == null && v.cantidad === 0) continue;
     if (q == null) { out.push(`${v.sku}: el vale trae ${v.cantidad} ${v.unidad} y no se recibió`); continue; }
     if (Math.abs(q - v.cantidad) > HOLGURA) out.push(`${v.sku}: el vale trae ${v.cantidad} ${v.unidad} y se recibieron ${q}`);
   }
@@ -202,15 +213,17 @@ export async function escribirOrdenEntrada(
   const rr = await c.query(
     `SELECT c7::int AS renglon, btrim(c8) AS sku, c9::float8 AS cantidad, btrim(c11) AS unidad, btrim(c29::text) AS almacen
        FROM md.kdm2 WHERE ${LLAVE_VALE_SQL} ORDER BY c7 FOR UPDATE NOWAIT`, llave);
-  const vale: RenglonDelVale[] = rr.rows.map((x) => ({
+  const todos: RenglonDelVale[] = rr.rows.map((x) => ({
     renglon: num(x['renglon']), sku: String(x['sku']), cantidad: num(x['cantidad']), unidad: String(x['unidad']), almacen: String(x['almacen']),
   }));
-  if (!vale.length) return { ok: false, motivo: `El vale ${v.folio} no tiene renglones`, reintentable: false };
-  const dif = diferenciasConElVale(vale, recibidos);
+  // Los que están en cero no van a la orden (así lo hace Kepler), y tocar el costo con ellos lo dejaría vacío.
+  const vale = renglonesConCantidad(todos);
+  if (!vale.length) return { ok: false, motivo: `El vale ${v.folio} no tiene renglones con cantidad`, reintentable: false };
+  const dif = diferenciasConElVale(todos, recibidos);
   if (dif.length) return { ok: false, motivo: `Lo recibido no cuadra con el vale ${v.folio} (se captura a mano): ${dif.join('; ')}`, reintentable: false };
 
   // 3. Existencia y costo de cada renglón: una fila de cada una, y el freno por reinicio de periodo (§3g).
-  const filas: Array<{ r: RenglonDelVale; ilC1: string; ilC2: string; ikC1: string; antes: number; costo: number | null }> = [];
+  const filas: Array<{ r: RenglonDelVale; enLaOrden: number; ilC1: string; ilC2: string; ikC1: string; antes: number; costo: number | null }> = [];
   for (const r of vale) {
     const il = await c.query(
       `SELECT c1::text AS c1, c2::text AS c2, (coalesce(c4,0) + coalesce(c8,0) - coalesce(c9,0))::float8 AS existencia,
@@ -226,7 +239,7 @@ export async function escribirOrdenEntrada(
     if (opciones.frenoPorMes && reinicioPosible(ultimos, fecha)) {
       return { ok: false, motivo: `${r.sku}: su último movimiento es de otro mes que la orden (${fecha}); Kepler podría reiniciar sus acumulados y la Suite no lo reproduce: se captura a mano`, reintentable: false };
     }
-    filas.push({ r, ilC1: String(il.rows[0]['c1']), ilC2: String(il.rows[0]['c2']), ikC1: String(ik.rows[0]['c1']), antes: num(il.rows[0]['existencia']), costo: ik.rows[0]['costo'] == null ? null : num(ik.rows[0]['costo']) });
+    filas.push({ r, enLaOrden: filas.length + 1, ilC1: String(il.rows[0]['c1']), ilC2: String(il.rows[0]['c2']), ikC1: String(ik.rows[0]['c1']), antes: num(il.rows[0]['existencia']), costo: ik.rows[0]['costo'] == null ? null : num(ik.rows[0]['costo']) });
   }
 
   // 4. El folio, del contador (mismo candado y regla que Kepler).
@@ -241,10 +254,11 @@ export async function escribirOrdenEntrada(
   });
   const i1 = await c.query(`INSERT INTO md.kdm1 (${c1.lista}) SELECT ${c1.valores} FROM md.kdm1 v WHERE ${LLAVE_VALE_SQL.replace(/\bc(\d+)\b/g, 'v.c$1')}`, [...llave, folio, CAPTURISTA_SUITE]);
   if (i1.rowCount !== 1) throw new Error(`La cabecera de la orden ${folio} insertó ${i1.rowCount ?? 0} filas`);
+  const LLAVE_L = LLAVE_VALE_SQL.replace(/\bc(\d+)\b/g, 'l.c$1');
   const c2 = selectConCambios(await columnas(c, 'kdm2'), 'l', {
-    c4: '40', c6: '$4', c19: `'A'`, c20: '37', c21: 'l.c5', c22: 'l.c6', c23: 'l.c7', c24: 'l.c9', c26: 'l.c13',
+    c4: '40', c6: '$4', c7: 'row_number() OVER (ORDER BY l.c7)', c19: `'A'`, c20: '37', c21: 'l.c5', c22: 'l.c6', c23: 'l.c7', c24: 'l.c9', c26: 'l.c13',
   });
-  const i2 = await c.query(`INSERT INTO md.kdm2 (${c2.lista}) SELECT ${c2.valores} FROM md.kdm2 l WHERE ${LLAVE_VALE_SQL.replace(/\bc(\d+)\b/g, 'l.c$1')}`, [...llave, folio]);
+  const i2 = await c.query(`INSERT INTO md.kdm2 (${c2.lista}) SELECT ${c2.valores} FROM md.kdm2 l WHERE ${LLAVE_L} AND coalesce(l.c9, 0) <> 0`, [...llave, folio]);
   if (i2.rowCount !== vale.length) throw new Error(`Los renglones de la orden ${folio} insertaron ${i2.rowCount ?? 0} de ${vale.length}`);
 
   // 6. Kardex, existencia y costo, renglón por renglón.
@@ -258,7 +272,7 @@ export async function escribirOrdenEntrada(
               $5, 0, l.c28, l.c36, l.c26, l.c26, '', '', 0, 0, 0, '', left(l.c7::text, 1), 'E',
               '', '', '', '', '', '', 'A', 37, l.c21, l.c22, l.c23
          FROM md.kdm2 l JOIN md.kdm1 h ON h.c1 = l.c1 AND h.c2 = l.c2 AND h.c3 = l.c3 AND h.c4 = l.c4 AND h.c5 = l.c5 AND h.c6 = l.c6
-        WHERE ${LLAVE_ORDEN}`, [v.sucursal, SERIE_ORDEN, folio, x.r.renglon, x.antes]);
+        WHERE ${LLAVE_ORDEN}`, [v.sucursal, SERIE_ORDEN, folio, x.enLaOrden, x.antes]);
     if (k.rowCount !== 1) throw new Error(`El kardex del renglón ${x.r.renglon} insertó ${k.rowCount ?? 0} filas`);
     const ul = await c.query(
       `UPDATE md.kdil SET c8 = coalesce(c8, 0) + $4, c6 = $5::timestamp WHERE c3 = $1 AND c2::text = $2 AND c1::text = $3`,
@@ -267,7 +281,7 @@ export async function escribirOrdenEntrada(
     const uk = await c.query(
       `UPDATE md.kdik k SET c5 = coalesce(k.c5, 0) + l.c9, c8 = coalesce(k.c8, 0) + l.c26, c16 = l.c26 / nullif(l.c9, 0), c14 = $6::timestamp
          FROM md.kdm2 l WHERE k.c2 = $5 AND k.c1::text = $7 AND ${LLAVE_ORDEN}`,
-      [v.sucursal, SERIE_ORDEN, folio, x.r.renglon, x.r.sku, fecha, x.ikC1]);
+      [v.sucursal, SERIE_ORDEN, folio, x.enLaOrden, x.r.sku, fecha, x.ikC1]);
     if (uk.rowCount !== 1) throw new Error(`El costo de ${x.r.sku} tocó ${uk.rowCount ?? 0} filas`);
     const d = await c.query(
       `SELECT (coalesce(il.c4,0) + coalesce(il.c8,0) - coalesce(il.c9,0))::float8 AS existencia, ik.c16::float8 AS costo
@@ -282,7 +296,7 @@ export async function escribirOrdenEntrada(
   const uv = await c.query(`UPDATE md.kdm1 SET c43 = 'F', c42 = 0 WHERE ${LLAVE_VALE_SQL} AND btrim(c43) = 'N'`, llave);
   if (uv.rowCount !== 1) throw new Error(`El vale ${v.folio} ya no está abierto: alguien lo convirtió`);
   const ur = await c.query(`UPDATE md.kdm2 SET c24 = 0 WHERE ${LLAVE_VALE_SQL}`, llave);
-  if (ur.rowCount !== vale.length) throw new Error(`Los renglones del vale ${v.folio} saldados: ${ur.rowCount ?? 0} de ${vale.length}`);
+  if (ur.rowCount !== todos.length) throw new Error(`Los renglones del vale ${v.folio} saldados: ${ur.rowCount ?? 0} de ${todos.length}`);
 
   return { ok: true, folio, yaExistia: false, capturo: CAPTURISTA_SUITE, existencia };
 }

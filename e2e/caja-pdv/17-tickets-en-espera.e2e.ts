@@ -89,7 +89,7 @@ test('cancelarlo pide a la encargada y queda marcado para Prevención; uno norma
   await dejarEnEspera(page);
   await retomar(page);
   await page.keyboard.press('Control+Delete');
-  await expect(page.getByText(/Sólo la encargada autoriza esto, y Prevención lo ve/)).toBeVisible();
+  await expect(page.getByText(/Sólo lo autoriza la encargada, el jefe de zona o Dirección, y Prevención lo ve/)).toBeVisible();
   await page.keyboard.press('1');
   await teclear(page, '12', 'Enter'); // PIN corto: no pasa
   expect(await deTipo(page, 'ticket_cancelado')).toEqual([]);

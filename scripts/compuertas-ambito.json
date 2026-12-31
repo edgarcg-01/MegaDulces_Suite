@@ -66,15 +66,9 @@
   },
   "check-cascada.js": {
     "nombre": "cascada",
-    "ms": 1977,
-    "claves": [
-      "apps|.css",
-      "apps|.html",
-      "apps|.scss",
-      "apps|.ts",
-      "libs|.css",
-      "libs|.ts"
-    ]
+    "ms": 2716,
+    "siempre": true,
+    "porque": "lanza procesos o usa glob (git rev-parse --verify --quiet origin/main^{commit})"
   },
   "check-cifra-recorrible.js": {
     "nombre": "cifra recorrible",

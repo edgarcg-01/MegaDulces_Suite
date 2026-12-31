@@ -61,6 +61,9 @@ export function detalleDuplicado(x: CobroEscritoPorSuiteDto): string {
     + `mismo importe y fechas cercanas: ${otros.join('; ')}. Si es el mismo depósito, cancela en Kepler el que se capturó a mano.`;
 }
 
+/** `[CAU.8.6]` Días hacia atrás que lee el control. Cobros de clientes lo usa para no repetir lo que ya sale aquí. */
+export const DIAS_DEL_CONTROL = 30;
+
 /** Cuántos días se ven abiertos los que quedaron bien: lo reciente es lo que alguien podría teclear otra vez. */
 export const DIAS_A_LA_VISTA = 7;
 

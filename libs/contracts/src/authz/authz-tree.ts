@@ -358,7 +358,7 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // `[PDV.31]` Caja de mostrador en MODO PRÁCTICA (no guarda ni manda a Kepler): mientras no existan las claves
           // `STORE_POS_*` (PDV.26) la abre quien supervisa la tienda en vivo, no las cajeras.
           // `[PDV.R0b]` Las dos claves del libro de la caja van en `manage`: así se ven y se quitan desde /admin/roles.
-          { id: 'store-pos', label: 'Caja (práctica)', route: '/tienda/caja', view: [Permission.STORE_LIVE_VER, Permission.STORE_ARQUEO_CAPTURAR], manage: [Permission.STORE_POS_LIBRO_SUBIR, Permission.STORE_POS_CAJA_REGISTRAR] },
+          { id: 'store-pos', label: 'Caja', route: '/tienda/caja', view: [Permission.STORE_LIVE_VER, Permission.STORE_ARQUEO_CAPTURAR], manage: [Permission.STORE_POS_LIBRO_SUBIR, Permission.STORE_POS_CAJA_REGISTRAR] },
           // `[FLT.1]` La ruta la abre CUALQUIERA de las dos claves (`anyPermissionGuard`): quien
           // sólo reporta tiene que poder entrar a la pantalla donde trabaja. Es la misma lección
           // que obligó a corregir Caducidades, donde el gate en VER le negaba la pantalla al
@@ -371,6 +371,10 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // `[PDV.VAL]` R2 — los pedidos de factura del QR del ticket, en la sucursal que los atiende (D2 a).
           // `[PDV.QR]` — quien supervisa autoriza en la caja con el QR de su teléfono; el PIN es el respaldo.
           { id: 'store-pos-autorizar', label: 'Autorizar en caja', route: '/tienda/autorizar', view: [], manage: [Permission.STORE_POS_AUTORIZAR] },
+          // `[PDV.DIS]` — la misma llave: contestar una solicitud es autorizar, sin estar en la tienda.
+          { id: 'store-pos-solicitudes', label: 'Solicitudes de caja', route: '/tienda/solicitudes-caja', view: [], manage: [Permission.STORE_POS_AUTORIZAR] },
+          // `[PDV.PV]` DM — lo que pasa en las cajas de la Suite. Enseña lo que debe haber en la gaveta: no es de la cajera.
+          { id: 'store-pos-panel', label: 'Punto de venta', route: '/tienda/punto-de-venta', view: [Permission.STORE_POS_PANEL_VER], manage: [] },
           { id: 'store-pos-facturas', label: 'Facturas pedidas', route: '/tienda/facturas-pedidas', view: [], manage: [Permission.STORE_POS_FACTURA_ATENDER] },
           { id: 'store-pos-limits', label: 'Límites de la gaveta', route: '/tienda/limites-gaveta', view: [], manage: [Permission.STORE_POS_LIMITE_FIJAR] },
           { id: 'store-pos-voids', label: 'Retiros en caja', route: '/tienda/retiros', view: [Permission.STORE_POS_VOID_VER], manage: [Permission.STORE_POS_VOID_CAPTURAR] },
@@ -437,9 +441,9 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           { id: 'compras-costo-estandar', label: 'Costo estándar', route: '/compras/costo-estandar', view: [Permission.COMPRAS_COSTO_ESTANDAR_VER], manage: [] },
           { id: 'compras-descuentos', label: 'Descuentos y apoyos', route: '/compras/descuentos', view: [Permission.COMPRAS_DESCUENTOS_VER], manage: [Permission.COMPRAS_DESCUENTOS_GESTIONAR] },
           { id: 'compras-hallazgos', label: 'Hallazgos', route: '/compras/hallazgos', view: [Permission.COMPRAS_HALLAZGOS_VER], manage: [Permission.COMPRAS_HALLAZGOS_GESTIONAR] },
-          // WMS-REC.8 — misma pareja de permisos que Hallazgos (la bandeja es del
-          // comprador), así que otorgar Hallazgos habilita las dos vistas a propósito.
-          { id: 'compras-reclamos', label: 'Reclamos de recepción', route: '/compras/reclamos', view: [Permission.COMPRAS_HALLAZGOS_VER], manage: [Permission.COMPRAS_HALLAZGOS_GESTIONAR] },
+          // WMS-REC.8 — se ve con el permiso de Hallazgos (la bandeja es del comprador). [PQ.112.19] Decidir pide la llave que
+          // sólo tiene Compras: la de gestionar hallazgos también la tienen tiendas, Finanzas, Mercadotecnia y Tesorería.
+          { id: 'compras-reclamos', label: 'Reclamos de recepción', route: '/compras/reclamos', view: [Permission.COMPRAS_HALLAZGOS_VER], manage: [Permission.COMPRAS_COSTO_DECIDIR] },
           // `[FLT.15]` Tercera bandeja del mismo comprador, mismo par de permisos. Lo que llega
           // acá lo captura el mostrador: es la única señal de demanda que ningún feed puede ver,
           // porque una venta que no ocurrió no deja rastro en el ERP.

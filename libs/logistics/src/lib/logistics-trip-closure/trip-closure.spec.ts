@@ -605,18 +605,16 @@ describe('[EMB.48] el reporte dice lo que ya se sabe sin capturar nada', () => {
     expect(rep.operaciones.map((o) => o.guia)).not.toContain('0000011');
   });
 
-  it('sin capturar nada: la carga y la comisión de la ruta del chofer de Kepler, POR CERRAR (no se paga todavía) [CML.K]', async () => {
+  it('sin capturar nada: la carga y la comisión de la ruta se saben, pero el chofer de Kepler no la cobra: falta el chofer [EMB.SIN-TRIPULACION]', async () => {
     const { por } = await reporte();
     expect(por['0000010']).toEqual(expect.objectContaining({
-      cajas: 50, sueltos: 20, carga_total: 10, chofer_kepler_id: 'd3', faltan: ['horario', 'cargadores'],
+      cajas: 50, sueltos: 20, carga_total: 10, chofer_kepler_id: 'd3', faltan: ['chofer', 'horario', 'cargadores'],
       comision_ruta: { chofer: 150, ayudante: 100, ruta: 'LA PIEDAD', sin_tarifa: [] },
     }));
-    expect(por['0000010'].renglones).toEqual([expect.objectContaining({
-      persona: 'CHOFER KEPLER', rol: 'chofer', concepto: 'comision', codigo: '054', importe: 150, fuente: 'kepler',
-    })]);
-    // [CML.K] El viaje no se ha cerrado: la comisión se sabe pero no cuenta como repartida.
+    // Sin chofer en la guía no hay renglón por cerrar para nadie: el de Kepler sólo se muestra.
+    expect(por['0000010'].renglones).toEqual([]);
     expect(por['0000010'].repartido).toBe(0);
-    expect(por['0000010'].por_cerrar).toBe(150);
+    expect(por['0000010'].por_cerrar).toBe(0);
   });
 
   it('el tiempo aire se descuenta de los sueltos de un documento que también lleva mercancía', async () => {
@@ -746,9 +744,9 @@ describe('[EMB.51] cada importe dice cómo salió', () => {
     expect(pesos(-12.5)).toBe('-$12.50');
   });
 
-  it('comisión de Kepler: la tarifa y la ruta', () => {
-    const r = renglonesDeLaOperacion('traspaso', null, [], nombre, { chofer_id: 'd1', comision: 61.92, ruta: 'YURECUARO' });
-    expect(r[0].calculo).toBe('Tarifa de la ruta YURECUARO: $61.92 al chofer (el que trae Kepler; se confirma al guardar el horario)');
+  it('comisión por cerrar del chofer de la guía: la tarifa y la ruta [EMB.SIN-TRIPULACION]', () => {
+    const r = renglonesDeLaOperacion('traspaso', { ...suite, departure_time: null, arrival_time: null }, [], nombre, { comision: 61.92, ruta: 'YURECUARO' });
+    expect(r[0].calculo).toBe('Tarifa de la ruta YURECUARO: $61.92 al chofer (se confirma al guardar el horario)');
   });
 
   it('viático: el horario y las comidas que tocaron, con su tarifa', () => {

@@ -2,6 +2,7 @@ import type { FollowUpListSummary, FollowUpRow, MyFollowUpTask } from './seguimi
 import {
   cantidad, cantidadConSigno, conteos, dinero, filtrar, grupoDe, leerNumero, leerUbicacion, lineaDePersona, personas, resultado,
   resumen, textoDeSiembra, totalEnBase, unidadInicial, unidadesParaContar, uxc,
+  aplicaExtras, hayExtras, keplerParaFiltro, motivosParaFiltro, ordenar, personaDe, personasParaFiltro, SIN_EXTRAS,
 } from './seguimiento.logic';
 
 /** `[ICR.SEG.4]` Lo que dicen las pantallas del seguimiento. Los valores esperados están contados a mano. */
@@ -12,7 +13,7 @@ const LUIS = { user_id: 'u-luis', name: 'Luis' };
 const fila = (o: Partial<FollowUpRow>): FollowUpRow => ({
   task_id: 't', item_id: 'i', product_id: 'p', sku: '10001', name: 'Paleta', abc_class: 'A', kind: 'recontar', close_class: null,
   follow_up_group: 'A', unit_base: 'PZA', units: [{ unit: 'PZA', factor: 1, native: true }, { unit: 'CJA', factor: 24, native: false }],
-  expected_qty: 48, counted_qty: 40, counted_source: null, variance_qty: -8, unit_cost: 10, variance_value: -80, status: 'pendiente',
+  expected_qty: 48, counted_qty: 40, counted_source: null, variance_qty: -8, unit_cost: 10, variance_value: -80, final_qty: 40, status: 'pendiente',
   owner: ANA, map_bins: ['TE04'], counted_bins: [], recount: null, verdict: null, rectification: null, rectification_value: null,
   finding: null, cancel_reason: null, ...o,
 });
@@ -150,5 +151,106 @@ describe('[ICR.SEG.4] el teléfono de la sucursal', () => {
   it('la ubicación como la escribe la etiqueta', () => {
     expect(leerUbicacion(' te04 ')).toBe('TE04');
     expect(leerUbicacion('  ')).toBeNull();
+  });
+});
+
+// ── `[ICR.SEG.19]` El orden y los filtros nuevos ────────────────────────────────────────────────
+
+describe('ordenar', () => {
+  const v = (id: string, valor: number | null, nombre = 'Paleta') =>
+    fila({ task_id: id, item_id: id, name: nombre, variance_value: valor });
+
+  it('ordena por valor de la diferencia, de menor a mayor', () => {
+    const r = ordenar([v('a', -80), v('b', 10), v('c', -5)], 'diferencia', 'asc');
+    expect(r.map((x) => x.item_id)).toEqual(['a', 'c', 'b']);
+  });
+
+  it('y al revés, de mayor a menor', () => {
+    const r = ordenar([v('a', -80), v('b', 10), v('c', -5)], 'diferencia', 'desc');
+    expect(r.map((x) => x.item_id)).toEqual(['b', 'c', 'a']);
+  });
+
+  // ⛔ La prueba que sostiene la ley 12: lo NO MEDIDO no se esconde al fondo en ningún sentido.
+  it('deja lo no medido PRIMERO en las dos direcciones, nunca al final', () => {
+    const filas = [v('a', -80), v('sin', null), v('b', 10)];
+    expect(ordenar(filas, 'diferencia', 'asc')[0].item_id).toBe('sin');
+    expect(ordenar(filas, 'diferencia', 'desc')[0].item_id).toBe('sin');
+  });
+
+  it('ordena por nombre de producto, sin importar mayúsculas', () => {
+    const r = ordenar([v('a', 1, 'zanahoria'), v('b', 1, 'Ábaco'), v('c', 1, 'mango')], 'producto', 'asc');
+    expect(r.map((x) => x.item_id)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('no toca el arreglo que recibe, y sin campo devuelve el orden del servidor', () => {
+    const filas = [v('a', -80), v('b', 10)];
+    ordenar(filas, 'diferencia', 'asc');
+    expect(filas.map((x) => x.item_id)).toEqual(['a', 'b']);
+    expect(ordenar(filas, null, 'asc')).toBe(filas);
+  });
+
+  it('desempata por item_id: dos corridas dan el mismo orden', () => {
+    const filas = [v('z', 5), v('a', 5), v('m', 5)];
+    expect(ordenar(filas, 'diferencia', 'desc').map((x) => x.item_id)).toEqual(['a', 'm', 'z']);
+  });
+});
+
+describe('aplicaExtras', () => {
+  it('sin filtros deja pasar todo', () => {
+    expect(ROWS.every((r) => aplicaExtras(r, SIN_EXTRAS))).toBe(true);
+    expect(hayExtras(SIN_EXTRAS)).toBe(false);
+  });
+
+  it('por persona: toma a quien recontó, y si nadie contó, a quien la tiene', () => {
+    const conRecuento = fila({ recount: recuento(LUIS), owner: ANA });
+    const sinContar = fila({ recount: null, owner: ANA });
+    expect(personaDe(conRecuento)?.user_id).toBe('u-luis');
+    expect(personaDe(sinContar)?.user_id).toBe('u-ana');
+    expect(aplicaExtras(conRecuento, { ...SIN_EXTRAS, persona: 'u-luis' })).toBe(true);
+    expect(aplicaExtras(conRecuento, { ...SIN_EXTRAS, persona: 'u-ana' })).toBe(false);
+  });
+
+  it('por motivo de cierre', () => {
+    const r = fila({ close_class: 'caducado' });
+    expect(aplicaExtras(r, { ...SIN_EXTRAS, motivo: 'caducado' })).toBe(true);
+    expect(aplicaExtras(r, { ...SIN_EXTRAS, motivo: 'mal_acomodado' })).toBe(false);
+    expect(aplicaExtras(fila({ close_class: null }), { ...SIN_EXTRAS, motivo: 'caducado' })).toBe(false);
+  });
+
+  it('por si ya se mandó a Kepler, en los dos sentidos', () => {
+    const enviado = fila({ rectified: { at: 'x', by: ANA, batch_id: 'b', document: 'N-A-30', batch_status: 'generado', kepler_folio: null } });
+    const pendiente = fila({ rectified: null });
+    expect(aplicaExtras(enviado, { ...SIN_EXTRAS, kepler: 'enviado' })).toBe(true);
+    expect(aplicaExtras(enviado, { ...SIN_EXTRAS, kepler: 'pendiente' })).toBe(false);
+    expect(aplicaExtras(pendiente, { ...SIN_EXTRAS, kepler: 'pendiente' })).toBe(true);
+    expect(aplicaExtras(pendiente, { ...SIN_EXTRAS, kepler: 'enviado' })).toBe(false);
+  });
+
+  it('por monto mínimo mira el valor absoluto: un faltante de -500 pasa un piso de 100', () => {
+    expect(aplicaExtras(fila({ variance_value: -500 }), { ...SIN_EXTRAS, montoMinimo: 100 })).toBe(true);
+    expect(aplicaExtras(fila({ variance_value: 500 }), { ...SIN_EXTRAS, montoMinimo: 100 })).toBe(true);
+    expect(aplicaExtras(fila({ variance_value: -50 }), { ...SIN_EXTRAS, montoMinimo: 100 })).toBe(false);
+  });
+
+  // ⛔ Un valor sin medir NO es un cero: el piso de dinero no puede ser la puerta por la que desaparece.
+  it('el piso de dinero NO descarta lo que no se pudo medir', () => {
+    expect(aplicaExtras(fila({ variance_value: null }), { ...SIN_EXTRAS, montoMinimo: 10_000 })).toBe(true);
+  });
+});
+
+describe('las opciones de cada filtro salen de las filas, no de un catálogo', () => {
+  it('sólo ofrece personas que aparecen, con su cuenta', () => {
+    const op = personasParaFiltro([fila({ recount: recuento(ANA) }), fila({ recount: recuento(ANA) }), fila({ recount: recuento(LUIS) })]);
+    expect(op.map((o) => [o.label, o.count])).toEqual([['Ana', 2], ['Luis', 1]]);
+  });
+
+  it('no ofrece un motivo que ninguna fila tiene', () => {
+    expect(motivosParaFiltro([fila({ close_class: null })])).toEqual([]);
+    expect(motivosParaFiltro([fila({ close_class: 'caducado' })]).map((o) => o.value)).toEqual(['caducado']);
+  });
+
+  it('no ofrece el lado de Kepler que está vacío', () => {
+    expect(keplerParaFiltro([fila({ rectified: null })]).map((o) => o.value)).toEqual(['pendiente']);
+    expect(keplerParaFiltro([])).toEqual([]);
   });
 });

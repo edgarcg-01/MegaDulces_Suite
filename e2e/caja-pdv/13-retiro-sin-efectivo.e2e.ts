@@ -40,7 +40,7 @@ test('CONTROL: un retiro de $500 con $507.50 en la gaveta sí se registra', asyn
   await page.keyboard.press('F8');
   await contar(page, { '500': 1 }, false);
   await teclear(page, '4321', 'Enter');
-  await expect(aviso(page)).toHaveText('Retiro R-0001 por $500.00 registrado en práctica: entra al corte del turno.');
+  await expect(aviso(page)).toHaveText('Retiro R-0001 por $500.00 registrado: entra al corte del turno.');
   expect((await retiros(page)).map((e) => e.payload.monto)).toEqual([500]);
 });
 
@@ -48,7 +48,7 @@ test('el segundo retiro cuenta lo ya retirado: tras $500, uno de $20 ya no cabe 
   await page.keyboard.press('F8');
   await contar(page, { '500': 1 }, false);
   await teclear(page, '4321', 'Enter');
-  await expect(aviso(page)).toHaveText('Retiro R-0001 por $500.00 registrado en práctica: entra al corte del turno.');
+  await expect(aviso(page)).toHaveText('Retiro R-0001 por $500.00 registrado: entra al corte del turno.');
   await page.keyboard.press('F8');
   await contar(page, { '20': 1 }, false);
   await teclear(page, '4321', 'Enter');

@@ -558,12 +558,24 @@ export function imprimirPapelExtra(p: PapelExtra): boolean {
   return imprimirEnRollo('Etiqueta', '', p);
 }
 
-/** `[MCP.88]` Un cuerpo ya armado en HTML (escapado por quien lo arma), con sus reglas, en la misma hoja de 80 mm. */
+/**
+ * `[MCP.88]` Un cuerpo ya armado en HTML (escapado por quien lo arma), con sus reglas, en el rollo.
+ *
+ * `[MCP.93]` Sale al ancho del papel que tenga la impresora y desde arriba. Pedir una hoja del largo del ticket no sirve
+ * cuando el controlador no la acepta: el navegador la CENTRA en el papel largo, deja blanco arriba y abajo, y en ese blanco
+ * imprime su fecha y su dirección. Por eso aquí la hoja no lleva `size`, y las medidas van en `vw` (80 mm = 100vw).
+ */
 export function cuerpoEnRollo(titulo: string, cuerpo: string, css: string, despues: PapelExtra | null = null): boolean {
-  return imprimirEnRollo(titulo, cuerpo, despues, css);
+  return imprimirEnRollo(titulo, cuerpo, despues, CSS_AL_ANCHO + css, true);
 }
 
-function imprimirEnRollo(titulo: string, cuerpo: string, extra: PapelExtra | null, css = ''): boolean {
+/** Las medidas del rollo de 80 mm dichas en ancho de papel: 72 mm = 90vw, 4 mm = 5vw, 3 mm = 3.75vw. */
+const CSS_AL_ANCHO = `
+  body { width: 90vw; padding: 3.75vw 5vw; }
+  .papel-extra { margin: -3.75vw -5vw 0; }
+`;
+
+function imprimirEnRollo(titulo: string, cuerpo: string, extra: PapelExtra | null, css = '', alAncho = false): boolean {
   const marco = document.createElement('iframe');
   marco.setAttribute('aria-hidden', 'true');
   marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
@@ -580,7 +592,7 @@ function imprimirEnRollo(titulo: string, cuerpo: string, extra: PapelExtra | nul
      los que dan los 45 caracteres de ANCHO — está medido, ver la cabecera de ticket-venta.ts.
      ⚠️ Si se toca el ancho, el margen o el font-size, hay que volver a medir y ajustar ANCHO
      en el mismo cambio: la maqueta cuenta caracteres, no usa CSS para alinear. */
-  @page { size: 80mm auto; margin: 0; }
+  @page { ${alAncho ? '' : 'size: 80mm auto; '}margin: 0; }
   html, body { margin: 0; padding: 0; background: #fff; }
   body { width: 72mm; padding: 3mm 4mm; color: #000;
          font-family: "Courier New", ui-monospace, monospace; font-size: 10px; line-height: 1.25; }
@@ -594,7 +606,7 @@ function imprimirEnRollo(titulo: string, cuerpo: string, extra: PapelExtra | nul
   doc.close();
 
   const lanzar = () => {
-    const pagina = paginaDelRollo(doc.documentElement.getBoundingClientRect().height);
+    const pagina = alAncho ? null : paginaDelRollo(doc.documentElement.getBoundingClientRect().height);
     if (pagina) { const s = doc.createElement('style'); s.textContent = pagina; doc.head.appendChild(s); }
     try { win.focus(); win.print(); } catch { /* si el navegador lo niega, queda el boton manual */ }
     // El iframe se retira DESPUES de imprimir: quitarlo antes cancela el trabajo en algunos

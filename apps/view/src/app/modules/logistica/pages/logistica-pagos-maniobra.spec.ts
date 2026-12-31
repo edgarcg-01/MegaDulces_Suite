@@ -49,8 +49,9 @@ describe('[CML.C] maniobra por registrar en «Por persona»', () => {
 
   it('se ve junto a lo «por cerrar» y no entra en el total a pedir', async () => {
     const { c, texto } = await pantalla(op({ maniobra_por_registrar: MANIOBRA }));
-    expect(texto).toContain('+$80.00 por cerrar');
-    expect(texto).toContain('+$5.00 maniobra por registrar');
+    // [CML.UN-TOTAL] (ley 16, con permiso del desarrollador): un solo total, $80 por cerrar + $5 de maniobra, y un aviso.
+    expect(texto).toContain('$85.00');
+    expect(texto).toContain('Tiene viajes por cerrar: se le pagan al cerrarlos.');
     expect(c.total()).toBe(0);
     expect(c.maniobraPorRegistrar()).toBe(5);
     expect(c.porCerrar()).toBe(80);

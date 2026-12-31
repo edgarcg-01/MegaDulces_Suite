@@ -89,6 +89,20 @@ export function productoDeLaFicha(f: FilaDeFicha): ProductoParaCaja {
   return { sku: String(f.sku).trim(), nombre: f.nombre?.trim() || null, unidad_base: base, caja, sin_caja: sinCaja };
 }
 
+/** Los productos de la ficha de UNA sucursal, con su caja. Los SKU que no están en la ficha no vuelven. */
+export async function leerFichas(trx: Knex, sucursal: string, skus: string[]): Promise<ProductoParaCaja[]> {
+  if (!skus.length) return [];
+  const { rows } = await trx.raw(
+    `SELECT l.sku, l.sucursal, l.u1_label, l.u2_label, l.u3_label, l.f2_cap, l.f3_cap, l.f2_costo, l.f3_costo,
+            (SELECT NULLIF(btrim(k.c2), '') FROM kepler_ods.kdii k
+              WHERE btrim(k.sucursal) = l.sucursal AND btrim(k.c1) = l.sku LIMIT 1) AS nombre
+       FROM analytics.v_kepler_unit_ladder l
+      WHERE l.sucursal = ? AND l.sku = ANY (?::text[])`,
+    [sucursal, skus],
+  );
+  return (rows as FilaDeFicha[]).map(productoDeLaFicha);
+}
+
 /**
  * `[PQ.112.12]` La caja tiene número (E1 de la recepción por escaneo en CEDIS, anexo R §9b).
  *
@@ -421,18 +435,9 @@ export class ReceivingBoxesService {
     return v;
   }
 
-  /** Los productos de la ficha de UNA sucursal, con su caja. Los SKU que no están en la ficha no vuelven. */
-  async fichas(trx: Knex, sucursal: string, skus: string[]): Promise<ProductoParaCaja[]> {
-    if (!skus.length) return [];
-    const { rows } = await trx.raw(
-      `SELECT l.sku, l.sucursal, l.u1_label, l.u2_label, l.u3_label, l.f2_cap, l.f3_cap, l.f2_costo, l.f3_costo,
-              (SELECT NULLIF(btrim(k.c2), '') FROM kepler_ods.kdii k
-                WHERE btrim(k.sucursal) = l.sucursal AND btrim(k.c1) = l.sku LIMIT 1) AS nombre
-         FROM analytics.v_kepler_unit_ladder l
-        WHERE l.sucursal = ? AND l.sku = ANY (?::text[])`,
-      [sucursal, skus],
-    );
-    return (rows as FilaDeFicha[]).map(productoDeLaFicha);
+  /** `leerFichas`, para quien ya tiene este servicio. */
+  fichas(trx: Knex, sucursal: string, skus: string[]): Promise<ProductoParaCaja[]> {
+    return leerFichas(trx, sucursal, skus);
   }
 
   private numero(numero: string): string {

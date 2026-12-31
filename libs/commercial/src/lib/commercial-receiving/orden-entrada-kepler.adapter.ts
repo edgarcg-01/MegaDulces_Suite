@@ -54,9 +54,10 @@ export class KeplerOrdenEntradaAdapter implements OnModuleDestroy {
       if (elegido.estado !== 'vale') return { tipo: 'sin_vale', caso: elegido.estado, motivo: elegido.motivo };
       vale = elegido.vale;
       const v = { sucursal, serie: vale.serie, folio: vale.folio };
-      const cuadre = cuadrarConElVale(await renglonesDelVale(c, v), recibido);
+      const delVale = await renglonesDelVale(c, v);
+      const cuadre = cuadrarConElVale(delVale, recibido);
       if (!cuadre.ok) {
-        return { tipo: 'vale', vale, res: { ok: false, motivo: `Lo recibido no cuadra con el vale ${vale.folio} (se captura a mano): ${cuadre.diferencias.join('; ')}`, reintentable: false } };
+        return { tipo: 'vale', vale, noCuadra: delVale, res: { ok: false, motivo: `Lo recibido no cuadra con el vale ${vale.folio} (se captura a mano): ${cuadre.diferencias.join('; ')}`, reintentable: false } };
       }
       const res = await escribirOrdenEntrada(c, v, cuadre.valor, opciones);
       if (res.ok && !res.yaExistia) {

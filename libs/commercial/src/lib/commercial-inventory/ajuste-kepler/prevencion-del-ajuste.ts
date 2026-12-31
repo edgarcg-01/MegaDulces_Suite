@@ -26,8 +26,28 @@ export interface PrevencionDelAjuste {
   fichas_sin_leer: boolean;
 }
 
+/**
+ * `[ICR.SEG.29]` **Cuándo salió a Kepler la rectificación de Prevención**, o `null`. Una lista ya rectificada se puede volver a
+ * abrir (negativos que se mandan a contar después): lo que nazca desde entonces no es de esos documentos, que ya están en
+ * Kepler. Sin este corte, su cálculo cambiaría y el ajuste pediría un contraajuste que no toca.
+ */
+export async function cuandoSalioLaRectificacion(trx: Knex.Transaction, countId: string): Promise<string | null> {
+  const l = (await trx('commercial.inventory_adjustment_batches').where({ count_id: countId, seccion: 'prevencion' })
+    .whereNull('contraajuste_de').whereNotIn('estado', ['generado', 'contraajustado'])
+    .first(trx.raw('max(exportado_at)::text AS salio'))) as unknown as { salio: string | null } | undefined;
+  return l?.salio ?? null;
+}
+
+/** ¿Ese recuento va en la rectificación del inventario? Si ya salió, lo que nació después se rectifica producto por producto. */
+export async function anteLaRectificacion(trx: Knex.Transaction, countId: string, recountId: string): Promise<'no_ha_salido' | 'salio_con_ella' | 'es_posterior'> {
+  const salio = await cuandoSalioLaRectificacion(trx, countId);
+  if (!salio) return 'no_ha_salido';
+  const posterior = await trx('commercial.inventory_count_recounts').where({ id: recountId, count_id: countId }).whereRaw('created_at > ?::timestamptz', [salio]).first('id');
+  return posterior ? 'es_posterior' : 'salio_con_ella';
+}
+
 export async function leerPrevencionDelAjuste(
-  trx: Knex.Transaction, f: { id: string; kepler_code: string | null; fecha_corte: string },
+  trx: Knex.Transaction, f: { id: string; kepler_code: string | null; fecha_corte: string }, salio: string | null = null,
 ): Promise<PrevencionDelAjuste> {
   const { rows } = (await trx.raw(
     `SELECT btrim(COALESCE(p.sku, i.product_sku)) AS sku, r.id::text AS recount_id, r.quantity::float8 AS recuento, r.book_qty::float8 AS kepler,
@@ -38,13 +58,15 @@ export async function leerPrevencionDelAjuste(
        LEFT JOIN LATERAL (
          SELECT x.* FROM commercial.inventory_count_recounts x
           WHERE x.count_id = i.count_id AND x.item_id = i.id AND x.list = ANY(?::text[]) AND x.status = 'hecha' AND x.quantity IS NOT NULL
+            AND x.created_at <= COALESCE(?::timestamptz, 'infinity')
           ORDER BY x.recounted_at DESC LIMIT 1) r ON true
       WHERE i.count_id = ?
         -- La lista de Prevención puede traer un producto que el cierre ya había decidido: lo que cuenten también llega a Kepler.
         AND (i.close_class = 'P' OR EXISTS (
           SELECT 1 FROM commercial.inventory_count_recounts t
-           WHERE t.count_id = i.count_id AND t.item_id = i.id AND t.list = ANY(?::text[]) AND t.status <> 'cancelada'))`,
-    [[...LISTAS_SEGUIMIENTO], f.id, [...LISTAS_SEGUIMIENTO]],
+           WHERE t.count_id = i.count_id AND t.item_id = i.id AND t.list = ANY(?::text[]) AND t.status <> 'cancelada'
+             AND t.created_at <= COALESCE(?::timestamptz, 'infinity')))`,
+    [[...LISTAS_SEGUIMIENTO], salio, f.id, [...LISTAS_SEGUIMIENTO], salio],
   )) as { rows: { sku: string; recount_id: string | null; recuento: number | null; kepler: number | null; contado_al_cierre: number | null; lo_fijo_el_cierre: boolean; contado_en: string | null }[] };
   // Si no se leyó ninguna ficha de la sucursal, de ningún producto se dice que le falte la suya.
   const fichas = await unidadBaseDeLaFicha(trx, rows.map((x) => x.sku), f.kepler_code);

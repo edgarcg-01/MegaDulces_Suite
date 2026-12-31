@@ -1,8 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { CAPTURISTA_SUITE, TenantKnexService, todayMx } from '@megadulces/platform-core';
 
+import { AvisoAComprasService } from './aviso-a-compras.service';
 import { KeplerOrdenEntradaAdapter } from './orden-entrada-kepler.adapter';
+import { pasarDiferenciasACompras, type PasadoACompras } from './reclamos-de-la-oc';
+import { leerValeDeLaOc } from './vale-de-la-oc';
 import {
   acumuladosQueNoCuadran,
   camposDelIntento,
@@ -20,6 +23,9 @@ export const TABLA_ORDEN_ENTRADA = 'commercial.purchase_entry_kepler_writes';
 /** Lo más que escribe una pasada, sumando sucursales: lo demás sigue en la siguiente. */
 const TOPE_POR_PASADA = 20;
 const RETOMABLES: EstadoOrdenKepler[] = ['pendiente', 'apagado', 'en_duda', 'escribiendo'];
+/** Hasta cuándo se espera el vale de una recepción cerrada para compararla. */
+export const DIAS_PARA_COMPARAR = 60;
+const SIN_BANDEJA = ' · Compras no la recibió en su bandeja';
 
 interface FilaDeLaBandeja extends FilaOrdenKepler {
   sucursal: string;
@@ -66,7 +72,8 @@ function recibidoDeLaFila(x: unknown): RecibidoDelProducto[] | null {
  *   1. **la reclama** en su propia transacción (`escribiendo`, intentos + 1; si otra pasada la tomó, la salta);
  *   2. el adaptador busca el vale de la OC en el Kepler vivo, lo cuadra y escribe, todo o nada;
  *   3. guarda lo que pasó (`camposDelIntento`): escrita, a mano, esperando el vale (sin gastar el intento), reintento,
- *      rechazada o en duda.
+ *      rechazada o en duda. Si lo recibido no cuadró con el vale vivo, la diferencia pasa a Compras (`[PQ.112.19]`).
+ * Al final compara contra su vale lo que se cerró sin él y esta pasada no escribe (`compararCerradas`).
  * Idempotente: dos pasadas a la vez no escriben la misma OC (el reclamo exige el estado y los intentos leídos), y el
  * escritor reconoce por el vale una orden que ya llegó. La disparan el cierre (en cuanto queda `pendiente`) y el oyente
  * del worker cuando llega un documento de Kepler (`OrdenEntradaKeplerAvisoService`).
@@ -78,6 +85,7 @@ export class OrdenEntradaKeplerService {
   constructor(
     private readonly tk: TenantKnexService,
     private readonly kepler: KeplerOrdenEntradaAdapter,
+    @Optional() private readonly aviso?: AvisoAComprasService,
   ) {}
 
   async pasada(tenantId: string, hoy = todayMx()): Promise<ResultadoPasadaOrden> {
@@ -123,10 +131,24 @@ export class OrdenEntradaKeplerService {
 
         // 3. Guardar lo que pasó.
         const campos = camposDelIntento(i, intento, f.attempts, new Date().toISOString());
-        await this.tk.run(tenantId, (trx) => trx(TABLA_ORDEN_ENTRADA).where({ tenant_id: tenantId, id: f.id })
-          .update({ ...campos, updated_at: trx.fn.now(), updated_by: CAPTURISTA_SUITE }));
-
         const oc = `${sucursal} OC ${f.oc_folio}`;
+        const comparada = i.tipo === 'vale' && !('lanzo' in i.res);
+        const paraCompras = await this.tk.run(tenantId, async (trx) => {
+          await trx(TABLA_ORDEN_ENTRADA).where({ tenant_id: tenantId, id: f.id })
+            .update({ ...campos, ...(comparada ? { compared_at: trx.fn.now() } : {}), updated_at: trx.fn.now(), updated_by: CAPTURISTA_SUITE });
+          if (i.tipo !== 'vale' || !i.noCuadra || !recibido) return null;
+          const datos = { tenantId, cierreId: f.id, sucursal, ocFolio: f.oc_folio, vale: i.vale, delVale: i.noCuadra, recibido, cerradaEn: f.closed_at };
+          // En su propio punto de retorno: si falla, el estado de la orden se guarda igual, y la nota dice que Compras no la tiene.
+          return trx.transaction((sp) => pasarDiferenciasACompras(sp, datos, { userId: null })).catch(async (e: unknown) => {
+            const m = (e as Error)?.message ?? String(e);
+            this.logger.error(`[PQ.112.19] ${oc}: la diferencia no pasó a Compras: ${m}`);
+            r.fallas.push(`${oc}: la diferencia no pasó a Compras (${m})`);
+            await trx(TABLA_ORDEN_ENTRADA).where({ tenant_id: tenantId, id: f.id }).update({ note: `${campos.note}${SIN_BANDEJA}`, compared_at: null });
+            return null;
+          });
+        });
+        if (paraCompras && this.aviso) await this.aviso.avisar(tenantId, paraCompras);
+
         const nueva = i.tipo === 'vale' && !('lanzo' in i.res) && i.res.ok && !i.res.yaExistia;
         if (campos.status === 'escrito') { if (nueva) { r.escritas++; disponibles--; } else r.ya_estaban++; }
         else if (campos.status === 'a_mano') { r.a_mano++; r.fallas.push(`${oc}: ${campos.note}`); }
@@ -138,11 +160,56 @@ export class OrdenEntradaKeplerService {
         if (i.tipo === 'no_conecta' && i.reintentable) { r.detenidas.push(`${sucursal}: Kepler no contesta; sigue en la siguiente`); break; }
       }
     }
+    await this.compararCerradas(tenantId, r);
     if (r.candidatos) {
       this.logger.log(`[PQ.112.6] orden de entrada: ${r.candidatos} candidatas · ${r.escritas} escritas · ${r.ya_estaban} ya estaban · ${r.esperando} esperando el vale`
         + ` · ${r.a_mano} a mano · ${r.reintentos} reintentos · ${r.rechazadas} rechazadas · ${r.en_duda} en duda`);
     }
     return r;
+  }
+
+  /**
+   * `[PQ.112.19]` **Lo que se cerró sin vale se compara cuando Recepción lo captura.** Son las recepciones que la escritura no
+   * va a tomar (a mano, rechazadas, o con el interruptor apagado): sin esto, lo que faltó nunca le llegaría a Compras. Sólo lee
+   * el vale en el ODS; no escribe nada en Kepler. Con varios vales vivos no se sabe cuál es: se espera a que quede uno.
+   */
+  private async compararCerradas(tenantId: string, r: ResultadoPasadaOrden): Promise<void> {
+    const filas = await this.tk.run(tenantId, async (trx) => trx(`${TABLA_ORDEN_ENTRADA} as w`)
+      .leftJoin('commercial.kepler_push_switch as s', function () {
+        this.on('s.tenant_id', '=', 'w.tenant_id').andOn('s.sucursal', '=', 'w.sucursal').andOnVal('s.tipo', '=', TIPO_INTERRUPTOR);
+      })
+      .whereNull('w.compared_at').whereRaw(`w.closed_at > now() - make_interval(days => ?::int)`, [DIAS_PARA_COMPARAR])
+      .where((q) => { q.whereNotIn('w.status', RETOMABLES).orWhereRaw('s.encendida IS NOT TRUE'); })
+      .orderBy('w.closed_at').select('w.id', 'w.sucursal', 'w.oc_folio', 'w.received', 'w.closed_at')).catch((e: unknown) => {
+      this.logger.error(`[PQ.112.19] no se pudo leer lo que falta comparar con su vale: ${(e as Error)?.message}`);
+      return [];
+    });
+    for (const f of filas as Array<{ id: string; sucursal: string; oc_folio: string; received: unknown; closed_at: unknown }>) {
+      try {
+        const pasado = await this.tk.run(tenantId, (trx) => this.comparar(trx, tenantId, f));
+        if (pasado && this.aviso) await this.aviso.avisar(tenantId, pasado);
+      } catch (e: unknown) {
+        this.logger.error(`[PQ.112.19] ${f.sucursal} OC ${f.oc_folio}: la diferencia no pasó a Compras: ${(e as Error)?.message}`);
+        r.fallas.push(`${f.sucursal} OC ${f.oc_folio}: la diferencia no pasó a Compras (${(e as Error)?.message})`);
+      }
+    }
+  }
+
+  private async comparar(
+    trx: Knex.Transaction, tenantId: string, f: { id: string; sucursal: string; oc_folio: string; received: unknown; closed_at: unknown },
+  ): Promise<PasadoACompras | null> {
+    // Dos procesos a la vez (el cierre en la API y el oyente en el worker): el segundo espera y ya la ve comparada.
+    if (!(await trx(TABLA_ORDEN_ENTRADA).where({ tenant_id: tenantId, id: f.id }).whereNull('compared_at').forUpdate().first('id'))) return null;
+    const recibido = recibidoDeLaFila(f.received);
+    const { vale, renglones } = await leerValeDeLaOc(trx, f.sucursal, f.oc_folio);
+    // Un vale sin renglones todavía no terminó de llegar: compararlo diría que todo sobró.
+    if (!recibido || !vale || !renglones.length) return null;
+    const pasado = await pasarDiferenciasACompras(trx, {
+      tenantId, cierreId: f.id, sucursal: f.sucursal, ocFolio: f.oc_folio, vale, delVale: renglones, recibido, cerradaEn: iso(f.closed_at),
+    }, { userId: null });
+    await trx(TABLA_ORDEN_ENTRADA).where({ tenant_id: tenantId, id: f.id })
+      .update({ compared_at: trx.fn.now(), note: trx.raw('replace(note, ?, ?)', [SIN_BANDEJA, '']), updated_at: trx.fn.now(), updated_by: CAPTURISTA_SUITE });
+    return pasado;
   }
 
   /**

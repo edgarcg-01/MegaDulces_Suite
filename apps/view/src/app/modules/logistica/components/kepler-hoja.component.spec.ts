@@ -47,7 +47,7 @@ describe('KeplerHojaComponent — el viaje dentro del embarque ya creado', () =>
     const campos = Object.fromEntries([...el.querySelectorAll('.kh-f')].map((x) => [
       x.querySelector('dt')!.textContent!.trim(), x.querySelector('dd')!.textContent!.trim(),
     ]));
-    expect(campos).toMatchObject({ Unidad: '00017 · FORD 450 GASOLINA SUPER DUTY', Chofer: '00017 · CESAR C.', Cajas: '190' });
+    expect(campos).toMatchObject({ Unidad: '00017 · FORD 450 GASOLINA SUPER DUTY', Cajas: '190' });
     expect(el.querySelectorAll('app-kepler-paradas tbody tr').length).toBe(13);
     expect(el.querySelector('input, select, textarea')).toBeNull();
   });

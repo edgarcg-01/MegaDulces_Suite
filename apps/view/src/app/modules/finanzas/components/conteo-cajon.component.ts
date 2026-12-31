@@ -28,10 +28,10 @@ import { money } from '../pages/finanzas-format';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, InputNumberModule],
   template: `
-    <section class="cc" [attr.aria-label]="sentido() === 'entra' ? 'Conteo de lo que entra al cajón' : 'Conteo de lo que sale del cajón'">
+    <section class="cc" [attr.aria-label]="sentido() === 'entra' ? (queSeCuenta() ? 'Conteo de ' + queSeCuenta() : 'Conteo de lo que entra al cajón') : 'Conteo de lo que sale del cajón'">
       @if (sentido() === 'entra') {
         <!-- [LE.6.7] Al recibir no hay «cuadra» que exigir: se cuenta lo que llega y la pantalla lo compara. -->
-        <p class="cc-veredicto" role="status">Cuenta lo que te entregan, por pieza: van <b class="cc-num" data-testid="cc-suma">{{ mx(suma()) }}</b>.</p>
+        <p class="cc-veredicto" role="status">Cuenta {{ queSeCuenta() || 'lo que te entregan' }}, por pieza: van <b class="cc-num" data-testid="cc-suma">{{ mx(suma()) }}</b>.</p>
       } @else {
       <p class="cc-veredicto" role="status" [class.cc-ok]="veredicto().ok" [class.cc-mal]="!veredicto().ok && hayAlgo()">
         @if (veredicto().ok) {
@@ -148,6 +148,11 @@ export class ConteoCajonComponent {
    * cobro) sólo cuenta: lo que llegue de más o de menos lo compara y lo declara quien lo usa.
    */
   readonly sentido = input<'sale' | 'entra'>('sale');
+  /**
+   * `[CAH.1.4e]` Al contar lo que ENTRA, qué se cuenta (`lo que hay en la caja`, `lo que te dieron por el
+   * cheque`). Vacío = lo de siempre: «lo que te entregan». Quien lo usa pinta su propio veredicto arriba.
+   */
+  readonly queSeCuenta = input('');
   /** Lo contado, en pesos: sólo para mostrar (el servidor lo vuelve a valuar con `valorDePiezas`). */
   readonly suma = computed(() => this.grupos().flatMap((g) => g.piezas)
     .reduce((s, d) => s + d.valor * (Number(this.piezas()[d.key]) || 0), 0));

@@ -461,6 +461,33 @@ Kepler. La historia del producto sí la muestra, a propósito.
 ⚠️ **Lo que no hace:** no reabre una lista **terminada**. En 8 Esquinas ya no aplica. Cerrar la lista de una sucursal antes
 de revisar sus conteos dudosos cierra también esta salida.
 
+### S.5 «Mandar negativos a contar» (`[ICR.SEG.29]`, 2026-12-30)
+
+**De dónde sale.** El cierre deja como está un producto en negativo que nadie encontró: no hay conteo que afirmar. Tampoco
+entraba a la lista de Prevención, así que nadie volvía a buscarlo. Edgar, 2026-12-30: *«necesito que todo lo que esté en
+negativos se le mande a la sucursal a recontar»*, y sólo los que tuvieron salida **después del inventario**. Los demás se
+quedan como están hasta que él lo pida.
+
+| | |
+|---|---|
+| Quién | Prevención, con la llave de gestionar |
+| Cuáles | en negativo hoy en Kepler, dentro del inventario, con salida desde el día del corte (o la fecha que se elija) y sin tarea en la lista |
+| Cuáles no | los que no están en el inventario (no hay renglón que contar) y los que no tienen ficha de Kepler en la sucursal: el diálogo dice cuántos |
+| Con la lista terminada | se vuelve a abrir, con su plazo completo desde hoy. «Qué pasó» guarda quién la había cerrado |
+| Si se pide dos veces | no agrega nada ni la vuelve a abrir |
+| Quién los cuenta | cualquiera de la sucursal, menos quien ya contó ese producto en el inventario |
+
+**Cómo llegan a Kepler.** Depende de si la rectificación del inventario ya salió:
+
+- **No ha salido:** entran en ella cuando la lista termina, por el camino de siempre. Testigo: Kepler tenía −5 al corte, se
+  vendieron 2 y se contaron 3; la entrada es de 10. «No lo encontré» es un conteo de cero y sube el producto a cero.
+- **Ya salió:** esos documentos no cambian. Sólo cuentan los recuentos pedidos antes de que salieran; lo pedido después se
+  rectifica en Seguimiento, producto por producto. Sin este corte, el ajuste diría que lo capturado ya no coincide y pediría
+  un contraajuste que no toca.
+
+⚠️ **Lo que no hace:** no escribe en Kepler. Y no se combina con subir negativos a cero por un documento aparte: la
+rectificación no ve los documentos de inventario físico, así que el mismo producto entraría dos veces.
+
 ---
 
 ## 0. La conclusión, antes de los detalles

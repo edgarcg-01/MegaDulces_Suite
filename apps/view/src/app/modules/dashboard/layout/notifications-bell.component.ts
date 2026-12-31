@@ -17,6 +17,7 @@ import { avisoDePrecio } from '../../tienda/aviso-precio';
 import { DesktopNoticeService } from '../../../core/services/desktop-notice.service';
 import { ComprasService } from '../../compras/compras.service';
 import { EntradasService } from '../../compras/entradas.service';
+import { ReceivingClaimsService } from '../../compras/receiving-claims.service';
 import { CobrosClientesApi } from '../../finanzas/cobros-clientes.service';
 import { warehouseName } from '@megadulces/contracts/http/warehouse-order';
 
@@ -127,15 +128,32 @@ const FINANCE_NOTIF_ENABLED = false;
           }
 
           <!-- [CAU.1.6] Un cobro que la Suite registró en Kepler y Kepler no timbró en 48 h: un cobro sin CFDI que hay que
-               cancelar en Kepler. Sólo aparece cuando hay alguno (o cuando no se pudo leer): casi siempre es cero. -->
+               cancelar en Kepler. Sólo aparece cuando hay alguno (o cuando no se pudo leer): casi siempre es cero.
+               [CAU.8.6] Lleva a Crédito › Cobros de clientes, que dejó de ser una vista de Bancos. -->
           @if (stActivo() && ((stN() ?? 0) > 0 || stFallo())) {
             <div class="px-2 py-2 border-b border-divider">
-              <a routerLink="/finanzas/bancos" [queryParams]="{ view: 'cobros' }" (click)="close()"
+              <a routerLink="/finanzas/credito/cobros-clientes" (click)="close()"
                  class="flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-surface-hover text-left transition-colors">
                 <i class="pi pi-exclamation-triangle text-base" style="color: var(--bad-fg)" aria-hidden="true"></i>
                 <span class="flex-1 min-w-0">
                   <span class="block text-sm text-content-main">{{ stN() === null ? 'Cobros sin timbre: sin medir' : stN() + ' cobro(s) de clientes sin timbre' }}</span>
-                  <span class="block text-xs text-content-muted">Bancos · cancélalos en Kepler y regístralos a mano</span>
+                  <span class="block text-xs text-content-muted">Crédito · cancélalos en Kepler y regístralos a mano</span>
+                </span>
+                <i class="pi pi-angle-right text-content-muted" aria-hidden="true"></i>
+              </a>
+            </div>
+          }
+
+          <!-- [PQ.112.19] Lo que no cuadró al recibir y Compras no ha decidido. Se cuenta en el servidor: quien no tenía la Suite
+               abierta cuando llegó el aviso igual lo ve al entrar. Con cero no ocupa lugar. -->
+          @if (rcActivo() && ((rcN() ?? 0) > 0 || rcFallo())) {
+            <div class="px-2 py-2 border-b border-divider">
+              <a routerLink="/compras/reclamos" [queryParams]="{ status: 'open' }" (click)="close()"
+                 class="flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-surface-hover text-left transition-colors">
+                <i class="pi pi-inbox text-base" style="color: var(--warn-fg)" aria-hidden="true"></i>
+                <span class="flex-1 min-w-0">
+                  <span class="block text-sm text-content-main">{{ rcN() === null ? 'Reclamos de recepción: sin medir' : rcN() === 1 ? '1 reclamo de recepción por decidir' : rcN() + ' reclamos de recepción por decidir' }}</span>
+                  <span class="block text-xs text-content-muted">Compras · lo que no cuadró con el vale</span>
                 </span>
                 <i class="pi pi-angle-right text-content-muted" aria-hidden="true"></i>
               </a>
@@ -266,7 +284,17 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
    * uno de menos no existe.
    */
   private readonly misSucursales = signal<Set<string> | null>(null);
-  readonly attentionCount = computed(() => this.criticos() + this.accionesPend() + (this.rqN() ?? 0) + (this.devN() ?? 0) + (this.stN() ?? 0));
+  readonly attentionCount = computed(() => this.criticos() + this.accionesPend() + (this.rqN() ?? 0) + (this.devN() ?? 0) + (this.stN() ?? 0) + (this.rcN() ?? 0));
+
+  /**
+   * `[PQ.112.19]` Reclamos de recepción sin decidir, a quien tiene la llave de decidirlos (Compras). Sin `isAdmin()`: el
+   * god-mode la tiene, y lo de Compras no es su trabajo del día. El aviso del momento llega aparte, por el socket.
+   */
+  readonly rcActivo = computed(() => !this.perms.isAdmin() && this.perms.has(Permission.COMPRAS_COSTO_DECIDIR));
+  readonly rcN = signal<number | null>(null);
+  readonly rcFallo = signal(false);
+  private rcNegado = false;
+  private pararReclamos: PararEncuesta | null = null;
 
   /**
    * `[CAU.1.6]` Cobros de clientes que la Suite registró y Kepler no timbró en 48 h. A quien tiene la llave de atenderlos
@@ -381,6 +409,11 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
     if (this.stActivo()) {
       this.pollSinTimbre();
       this.pararSinTimbre = encuestarVisible(300_000, () => this.pollSinTimbre(), { destroyRef: this.destroyRef, zone: this.zone });
+    }
+    // `[PQ.112.19]` El aviso del momento llega por el socket; esto es para lo que quedó de antes.
+    if (this.rcActivo()) {
+      this.pollReclamos();
+      this.pararReclamos = encuestarVisible(300_000, () => this.pollReclamos(), { destroyRef: this.destroyRef, zone: this.zone });
     }
     if (this.devActivo()) {
       this.pollDevueltas();
@@ -498,6 +531,20 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** `[PQ.112.19]` Como los cobros sin timbre: un fallo se dice «sin medir», y un 403 para la encuesta. */
+  private pollReclamos(): void {
+    if (this.rcNegado) { this.pararReclamos?.(); this.pararReclamos = null; return; }
+    this.injector.get(ReceivingClaimsService).undecided().subscribe({
+      next: (r) => { this.rcN.set(r.undecided); this.rcFallo.set(false); },
+      error: (e: { status?: number } | null) => {
+        this.rcN.set(null);
+        this.rcNegado = e?.status === 403;
+        this.rcFallo.set(!this.rcNegado);
+        if (this.rcNegado) { this.pararReclamos?.(); this.pararReclamos = null; }
+      },
+    });
+  }
+
   /**
    * [RE.83] Lee las devueltas. Al abrir la Suite entran al feed las que llegaron desde la última vez que se
    * abrió la campana (no sólo las que se devuelvan con la pestaña abierta); de ahí en adelante, cada
@@ -583,6 +630,8 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
     const at = Date.parse(a.emitted_at) || Date.now();
     this.feed.update((f) => [{ type: a.type, severity: a.severity, title: a.title, message: a.message, at, route: a.data?.route }, ...f].slice(0, 20));
     this.newSince.set(true);
+    // [PQ.112.19] El aviso queda en la lista y el conteo se pone al día.
+    if (a.type === ('recepcion_no_cuadra' as any) && this.rcActivo()) this.pollReclamos();
     // Una alerta financiera implica hallazgos nuevos → refresca el conteo.
     if (a.type === ('finance_finding' as any) && this.canSeeFinance()) this.refresh();
   }
@@ -620,7 +669,7 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
   toggle(): void {
     const willOpen = !this.open();
     this.open.set(willOpen);
-    if (willOpen) { this.markRead(); if (this.canSeeFinance()) this.refresh(); if (this.rqActivo()) this.pollRequisiciones(); if (this.devActivo() && !this.devNegado) this.pollDevueltas(); if (this.stActivo() && !this.stNegado) this.pollSinTimbre(); }
+    if (willOpen) { this.markRead(); if (this.canSeeFinance()) this.refresh(); if (this.rqActivo()) this.pollRequisiciones(); if (this.devActivo() && !this.devNegado) this.pollDevueltas(); if (this.stActivo() && !this.stNegado) this.pollSinTimbre(); if (this.rcActivo() && !this.rcNegado) this.pollReclamos(); }
   }
   close(): void { this.open.set(false); }
 

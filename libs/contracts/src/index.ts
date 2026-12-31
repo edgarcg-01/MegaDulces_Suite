@@ -200,6 +200,7 @@ export * from './http/box-labels.contract';
 // `[PQ.112.12]` La caja tiene número: la etiqueta horizontal de la recepción por escaneo y el color del rollo por mes.
 export * from './http/receiving-boxes.contract';
 export * from './http/recepcion-por-oc.contract';
+export * from './http/reclamos-recepcion.contract';
 // `[SDB.1]` Salidas de bodega: lo que el almacenista saca de la bodega para surtir el piso (sólo control).
 export * from './http/salidas-de-bodega.contract';
 // [MCP.1] Mesa de Control de Preventa: pedido PD- de la Suite ligado a su documento de Kepler.
@@ -230,6 +231,8 @@ export * from './http/contabilidad-contpaqi.contract';
 export * from './http/visit-monitor.contract';
 // [MCP.19] Recuento del día del vendedor: lo levantado, el surtido, las visitas y lo pendiente.
 export * from './http/seller-day-recap.contract';
+// [MCP.92] «Mi venta»: el reporte personal del vendedor.
+export * from './http/seller-sales.contract';
 export * from './http/order-modify.contract';
 // [MCP.5] Guías de carga de preventa: el repartidor pesca sus pedidos y la cajera imprime la guía.
 export * from './http/presale-load-guide.contract';

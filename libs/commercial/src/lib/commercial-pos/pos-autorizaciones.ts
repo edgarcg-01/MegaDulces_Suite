@@ -16,7 +16,7 @@ import {
  * Quién puede autorizar no se decide aquí: lo contesta `puede` (llave `STORE_POS_AUTORIZAR` + la sucursal en su alcance),
  * que el servicio arma con el caché de permisos y el alcance. Una llave registrada no autoriza a quien ya perdió el permiso.
  */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const scryptAsync = promisify(scrypt) as (clave: string, sal: Buffer, largo: number) => Promise<Buffer>;
 
 export type PuedeAutorizar = (userId: string, roleName: string) => Promise<boolean>;
@@ -27,7 +27,7 @@ interface Credencial {
 }
 
 /** Las credenciales vivas de personas vivas. */
-const vivas = async (trx: Knex.Transaction, tenantId: string, extra = '', params: Knex.RawBinding[] = []): Promise<Credencial[]> => (await trx.raw(
+export const vivas = async (trx: Knex.Transaction, tenantId: string, extra = '', params: Knex.RawBinding[] = []): Promise<Credencial[]> => (await trx.raw(
   `SELECT c.id, c.user_id, c.kind, c.key_code, c.public_key, c.pin_hash, c.label, c.created_at,
           upper(btrim(u.username)) AS username, nullif(btrim(u.nombre), '') AS nombre, u.role_name
      FROM commercial.pos_approver_credentials c

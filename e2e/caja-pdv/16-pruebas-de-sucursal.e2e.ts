@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { CACAHUATE, CHICLE, CLIENTES, PALETA, SUC, mx } from './apoyo/catalogo';
-import { abrirCaja, abrirTurno, aCobro, aviso, cmd, contar, escanear, filas, leerLibro, prepararCaja, sinFugas, teclear, tipos, total, type Sim } from './apoyo/simulador';
+import { abrirCaja, abrirTurno, aCobro, aviso, cmd, contar, escanear, filas, leerLibro, prepararCaja, registrarCaja, sinFugas, teclear, tipos, total, type Sim } from './apoyo/simulador';
 
 /**
  * `[PDV.MOS]` Lo que encontraron las pruebas en sucursal del 2026-12-22, uno por uno. Los importes salen del catálogo de
@@ -138,6 +138,7 @@ test.describe('con turno abierto', () => {
 test('F6 mientras se cuenta el fondo: el código no son billetes, y al salir el conteo sigue', async ({ page, context }) => {
   sim = await prepararCaja(page, context, { sucursalPropia: SUC });
   await abrirCaja(page);
+  await registrarCaja(page);
   await expect(page.getByText('Abrir turno · cuenta el fondo que recibes')).toBeVisible();
   await page.keyboard.press('F6');
   await teclear(page, PALETA.clave, 'Enter');

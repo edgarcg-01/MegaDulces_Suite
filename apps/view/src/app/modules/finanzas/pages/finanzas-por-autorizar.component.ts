@@ -8,7 +8,7 @@ import { TextareaModule } from 'primeng/textarea';
 import { ToastModule } from 'primeng/toast';
 import { RouterLink } from '@angular/router';
 import { MessageService } from 'primeng/api';
-import { MOTIVO_MAX, comoQuedo, masNuevaPrimero, proximoVencimiento, type AccionDecisionPedido, type BandejaAutorizacion, type DecisionVigente, type PedidoAutorizadoSolo, type PedidoPorAutorizar, type PedidosPasaronSolos } from '@megadulces/contracts';
+import { MOTIVO_MAX, comoQuedo, masNuevaPrimero, proximoVencimiento, riesgoAlto, type AccionDecisionPedido, type BandejaAutorizacion, type DecisionVigente, type PedidoAutorizadoSolo, type PedidoPorAutorizar, type PedidosPasaronSolos } from '@megadulces/contracts';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -78,6 +78,33 @@ export function fraseDe(p: PedidoPorAutorizar): string {
   const sistema = motivosDelSistema(p)[0]?.texto;
   if (sistema) return `cumple las condiciones del cliente, pero ${sistema}`;
   return 'cumple todo: se autorizaría solo con la autorización automática encendida';
+}
+
+/**
+ * `[CAU.8.4]` D-H3 (Edgar, 2026-12-29; reemplaza a D27): las razones de riesgo alto del pedido en una frase, o null. La misma función
+ * que usa el servidor para exigir el motivo, así que la fila y el 400 nunca dicen cosas distintas.
+ */
+export function riesgoDe(p: PedidoPorAutorizar): string | null {
+  if (p.es_contado) return null;
+  const r = riesgoAlto(p.resultado);
+  return r.length ? r.join('; ') : null;
+}
+
+/**
+ * `[CAU.8.4]` D26: arriba lo de más riesgo —el vencido más viejo, luego cuántas veces su límite— y el resto en el
+ * orden en que llega. Estable: dos pedidos sin riesgo no cambian de lugar entre sí.
+ */
+export function ordenarPorRiesgo(ps: readonly PedidoPorAutorizar[]): PedidoPorAutorizar[] {
+  const clave = (p: PedidoPorAutorizar): [number, number, number] => {
+    if (!riesgoDe(p)) return [0, 0, 0];
+    const n = p.resultado.numeros;
+    const veces = n.limite && n.limite > 0 && n.comprometido != null ? n.comprometido / n.limite : 0;
+    return [1, n.dias_vencido_max ?? 0, veces];
+  };
+  return ps
+    .map((p, i) => ({ p, i, k: clave(p) }))
+    .sort((a, b) => b.k[0] - a.k[0] || b.k[1] - a.k[1] || b.k[2] - a.k[2] || a.i - b.i)
+    .map((x) => x.p);
 }
 
 /** Cuántas facturas se pintan en el panel: el resto está en el estado de cuenta. */
@@ -403,6 +430,7 @@ export function esperaDe(p: PedidoPorAutorizar): string {
                   <span>{{ frase(p) }}</span>
                 </div>
                 @if (dato(p); as x) { <div class="pa-tenue">{{ x }}</div> }
+                @if (riesgo(p); as r) { <div class="pa-riesgo">Riesgo alto: pide motivo · {{ r }}</div> }
               </td>
               <td role="cell" data-label="Importe" class="comm-num">{{ dinero(p.importe) }}</td>
               <td role="cell" data-label="Espera" class="comm-num pa-tenue">{{ espera(p) }}</td>
@@ -606,6 +634,8 @@ export function esperaDe(p: PedidoPorAutorizar): string {
               <p class="pa-tenue" id="pa-motivo-ayuda">
                 @if (!escrituraEncendida(p)) { Autorizar desde la Suite está apagado en {{ p.sucursal_nombre }}: por ahora, en Kepler › Autorización de Pedidos. Rechazar sí queda registrado aquí. }
                 @else { Autorizar lo pasa a AUTORIZADO en Kepler. Rechazar no cambia Kepler: lo saca de esta lista con tu motivo. }
+                @if (riesgo(p); as r) { <strong class="pa-riesgo-texto">Riesgo alto ({{ r }}): para autorizar escribe el motivo.</strong> }
+                @else { Para autorizar no hace falta escribir: si lo dejas vacío, queda guardado por qué no pasó solo. }
                 @if (sePuedeRegresar(p)) { Regresar lo devuelve a CREADO en Kepler: vuelve a esperar decisión. }
                 @else { Pasar a Dirección tampoco cambia Kepler: lo saca de tu lista y queda a nombre de Dirección General. }
               </p>
@@ -682,6 +712,8 @@ export function esperaDe(p: PedidoPorAutorizar): string {
     .pa-motivo-campo { display: flex; flex-direction: column; gap: var(--sp-1); }
     /* Fondo, borde y anillo de foco los pone pTextarea (el tema). Acá sólo el ancho y el alto mínimo. */
     .pa-motivo-input { width: 100%; resize: vertical; font-size: var(--fs-sm); }
+    .pa-riesgo { margin-top: var(--sp-1); font-size: var(--fs-xs); font-weight: 700; color: var(--bad-soft-fg); }
+    .pa-riesgo-texto { color: var(--bad-soft-fg); }
     .pa-error { margin: 0; font-size: var(--fs-xs); color: var(--bad-soft-fg); display: flex; gap: var(--sp-1); align-items: center; }
     .pa-facturas { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); margin: var(--sp-2) 0; }
     .pa-facturas th { text-align: left; font-weight: 600; color: var(--text-muted); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--border-color); }
@@ -813,7 +845,7 @@ export class FinanzasPorAutorizarComponent implements OnInit {
     if (this.vista() === 'contado') return d.contado;
     // «Pasaron solos» tiene su propia tabla: la lista de decisión queda vacía para que nada la pinte encima.
     if (this.vista() === 'solos') return [];
-    return d.pendientes;
+    return ordenarPorRiesgo(d.pendientes);
   });
 
   readonly cifras = computed<MetricStripItem[]>(() => {
@@ -1059,13 +1091,15 @@ export class FinanzasPorAutorizarComponent implements OnInit {
 
   /**
    * `[GP.A.5]` Autorizar o rechazar, con el motivo. Un clic deshabilita los dos botones hasta que conteste el
-   * servidor. Sin motivo no manda nada: marca el campo, lo enfoca y deja que el error se anuncie — en vez de
+   * servidor. `[CAU.8.4]` Autorizar sin motivo se manda (D25: el servidor guarda las razones), salvo riesgo alto
+   * (D27). Rechazar, regresar o pasar a Dirección sin motivo no manda nada: marca el campo, lo enfoca y deja que el error se anuncie — en vez de
    * ofrecer un botón apagado que no explica por qué.
    */
   decidir(p: PedidoPorAutorizar, accion: AccionDecisionPedido): void {
     const motivo = this.motivo().trim();
     if (this.enviando()) return;
-    if (!motivo) {
+    // [CAU.8.4] D25: autorizar no pide motivo (el servidor guarda las razones de la regla), salvo riesgo alto (D-H3).
+    if (!motivo && (accion !== 'autorizar' || riesgoDe(p))) {
       this.intento.set(true);
       this.campoMotivo()?.nativeElement.focus();
       return;
@@ -1091,6 +1125,10 @@ export class FinanzasPorAutorizarComponent implements OnInit {
         this.toast.add({ severity: 'error', summary: 'No se pudo', detail: msg, life: 8000 });
       },
     });
+  }
+
+  riesgo(p: PedidoPorAutorizar): string | null {
+    return riesgoDe(p);
   }
 
   subtitulo(p: PedidoPorAutorizar): string {

@@ -1,6 +1,9 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import type {
+  CerrarReclamoRequest, DecidirReclamoRequest, DecisionDeReclamo, DecisionDelReclamo, EstadoDeReclamo, ReclamosSinDecidirResponse, TipoDeReclamo,
+} from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
 /**
@@ -11,13 +14,22 @@ import { environment } from '../../../environments/environment';
  * que va aparte de `ComprasService` en vez de forzarle otra base URL.
  */
 
-export type ClaimKind = 'faltante' | 'dañado' | 'producto_incorrecto' | 'caducidad_corta';
-export type ClaimStatus = 'open' | 'claimed' | 'accepted' | 'discarded' | 'written_off';
+export type ClaimKind = TipoDeReclamo;
+export type ClaimStatus = EstadoDeReclamo;
 export type ClaimResponsibleKind = 'supplier' | 'branch';
 
 export interface ReceivingClaim {
   id: string;
-  folio: string;                 // vale VE-YYYY-NNNNN
+  folio: string;                 // vale VE-YYYY-NNNNN, o el folio del vale de Kepler si viene de una OC
+  /** `[PQ.112.19]` La OC recibida en la Suite de la que sale; `null` en un reclamo de vale de la Suite. */
+  entry_write_id: string | null;
+  oc_folio: string | null;
+  /** Quién contó ese producto, y quién cerró la recepción: pueden ser personas distintas. */
+  counted_by: string | null;
+  closed_by: string | null;
+  /** Lo que Compras decidió (la vigente) y todas, en orden. */
+  decision: DecisionDeReclamo | null;
+  decisions: DecisionDelReclamo[];
   source_ref: string | null;     // sucursal/folio del documento del ERP
   kind: ClaimKind;
   status: ClaimStatus;
@@ -33,7 +45,8 @@ export interface ReceivingClaim {
   unit_cost: number | null;
   /** Estimación para priorizar. null = sin costo en el documento (NO es $0). */
   amount: number | null;
-  amount_source: 'erp_line' | 'sin_dato';
+  /** `con_impuesto`: sale del vale de Kepler. `erp_line`: del documento, SIN impuestos. No se suman juntos. */
+  amount_source: 'erp_line' | 'sin_dato' | 'con_impuesto';
   responsible_kind: ClaimResponsibleKind;
   responsible_code: string | null;
   /** Nombre tal cual lo trae el documento. Nunca una sucursal deducida. */
@@ -61,9 +74,15 @@ export interface ReceivingClaim {
 
 export interface ReceivingClaimKpis {
   open_count: number;
+  /** Los que nadie ha decidido. */
+  undecided: number;
+  /** Con impuestos; sin lo que llegó de más. */
   open_amount: number;
+  /** Los que sólo traen importe sin impuestos (vales de la Suite). */
+  open_amount_net: number;
   open_without_amount: number;
-  oldest_days: number;
+  /** Días que lleva el más viejo de los que nadie ha decidido. */
+  oldest_undecided_days: number;
   suppliers_open: number;
   transfer_open: number;
   transfer_without_owner: number;
@@ -75,6 +94,8 @@ export interface ReceivingClaimsPage {
   total: number;
   page: number;
   pageSize: number;
+  /** Los códigos de las sucursales con algún reclamo, para el filtro. */
+  warehouses: string[];
   kpis: ReceivingClaimKpis;
 }
 
@@ -93,11 +114,12 @@ export interface TransferOriginPending {
 }
 
 export interface ClaimsQuery {
-  status?: string;                        // 'abiertos' | open | claimed | accepted | discarded | written_off
+  status?: string;                        // 'abiertos' | 'cerrados' | open | claimed | accepted | discarded | written_off
   responsible_kind?: ClaimResponsibleKind;
   kind?: ClaimKind;
   supplier_id?: string;
   warehouse_id?: string;
+  warehouse_code?: string;
   date_from?: string;
   date_to?: string;
   search?: string;
@@ -121,9 +143,9 @@ export class ReceivingClaimsService {
     return this.http.get<ReceivingClaim>(`${this.base}/${id}`);
   }
 
-  /** Lo pasó al responsable (canal + nota). */
-  markClaimed(id: string, body: { channel?: string; note?: string }): Observable<ReceivingClaim> {
-    return this.http.post<ReceivingClaim>(`${this.base}/${id}/claim`, body);
+  /** Qué se hace con lo que no cuadró. */
+  decide(id: string, body: DecidirReclamoRequest): Observable<ReceivingClaim> {
+    return this.http.post<ReceivingClaim>(`${this.base}/${id}/decide`, body);
   }
 
   /** Cantidad de un dañado / producto incorrecto (el andén no la tiene). */
@@ -131,8 +153,13 @@ export class ReceivingClaimsService {
     return this.http.post<ReceivingClaim>(`${this.base}/${id}/qty`, { qty_claimed: qty });
   }
 
-  resolve(id: string, body: { resolution: 'accepted' | 'discarded' | 'written_off'; note?: string }): Observable<ReceivingClaim> {
+  resolve(id: string, body: CerrarReclamoRequest): Observable<ReceivingClaim> {
     return this.http.post<ReceivingClaim>(`${this.base}/${id}/resolve`, body);
+  }
+
+  /** Cuántos esperan que Compras decida: lo que dice la campana. */
+  undecided(): Observable<ReclamosSinDecidirResponse> {
+    return this.http.get<ReclamosSinDecidirResponse>(`${this.base}/undecided`);
   }
 
   transferOrigins(): Observable<{ mapped: TransferOriginMapped[]; pending: TransferOriginPending[] }> {

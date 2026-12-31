@@ -1,4 +1,4 @@
-import type { Corte, RenglonDeSolicitud, SolicitudDePersona } from '@megadulces/contracts';
+import type { Corte, DetalleDeSolicitud, RenglonDeSolicitud, SolicitudDePersona } from '@megadulces/contracts';
 import { warehouseName } from '@megadulces/contracts';
 // Por subruta, no por el barrel: ver tsconfig.base.json (bundle inicial).
 import { PROVEEDOR_DE_LA_SOLICITUD, ROL_LABEL, SIN_CENTRO_LABEL } from '@megadulces/contracts/http/cierre-viaje';
@@ -37,6 +37,16 @@ export function textoDelCorte(c: Corte): string {
 export const CSV_CABECERA = [
   'Proveedor', 'Beneficiario', 'Cuenta', 'Concepto', 'Descripcion', 'Centro_costo', 'Centro_nombre', 'Destino', 'Operaciones', 'Importe',
 ] as const;
+
+/**
+ * `[EMB.SIN-TRIPULACION]` La columna «Cómo se calcula» del PDF, con la misma marca que la pantalla (Pagos a
+ * personas): lo por cerrar, o la maniobra por registrar, no se pide todavía. Antes decía «(Kepler)»; la
+ * fuente conserva el nombre `kepler` por compatibilidad, pero el chofer de ese renglón lo eligió Logística.
+ */
+export function comoSeCalcula(d: Pick<DetalleDeSolicitud, 'rol' | 'codigo' | 'fuente' | 'concepto' | 'calculo'>): string {
+  const marca = d.fuente === 'kepler' ? ` · ${d.concepto === 'carga' ? 'por registrar' : 'por cerrar'} (no se pide todavía)` : '';
+  return `${ROL_LABEL[d.rol]} · ${d.codigo}${marca}: ${d.calculo}`;
+}
 
 /** `[EMB.53]` El centro como se escribe en el formato: código y nombre, o por qué no hay. */
 export function centroDelRenglon(r: RenglonDeSolicitud): { codigo: string; nombre: string } {
@@ -131,8 +141,7 @@ export async function descargarPdfSolicitudes(solicitudes: SolicitudDePersona[],
       startY: y + 6,
       head: [['Fecha', 'Guía', 'Destino', 'Cómo se calcula', 'Importe']],
       body: s.detalle.map((d) => [
-        fechaCorta(d.fecha), `${warehouseName(d.sucursal)} ${d.guia}`, d.destino,
-        `${ROL_LABEL[d.rol]} · ${d.codigo}${d.fuente === 'kepler' ? ' (Kepler)' : ''}: ${d.calculo}`, money(d.importe),
+        fechaCorta(d.fecha), `${warehouseName(d.sucursal)} ${d.guia}`, d.destino, comoSeCalcula(d), money(d.importe),
       ]),
       styles: { ...tablaBase.styles, fontSize: 7 },
       // `[EMB.51]` Cada peso con su cálculo: es lo que la persona firma.
