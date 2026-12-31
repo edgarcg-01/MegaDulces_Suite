@@ -987,3 +987,62 @@ todavía no se sabe) son de la pantalla del 2026-12-30.
 
 **Lo que sigue:** el paso a código va por rebanadas con su ficha, y la primera es la que Edgar ponga en prioridad.
 Nada de esto está construido todavía.
+
+### 8.12 Ficha de CAU.8.12 — Cobros › Asignar cliente (firmada por Edgar el 2026-12-31, D-A1 a D-A3 como se recomiendan)
+
+Es la primera rebanada de la v10. Va primero porque mueve dinero: mientras un depósito sin clave no se aplica, la
+cartera se ve más alta, se detienen pedidos de clientes que ya pagaron y Cobranza les vuelve a cobrar. Pedidos por
+autorizar (D-V1, D-V3) va después: ahorra clics, no dinero.
+
+```
+FICHA: Cobros › Asignar cliente
+1. Acto:       registrar en Kepler el cobro de un depósito sin clave ni RFC, eligiendo a qué cliente pertenece
+2. Quién:      Crédito (2 personas, computadora, oficina); Prevención y Finanzas lo ven sin botón
+3. Cuándo:     primera semana de enero, en las sucursales con la escritura de cobros encendida; no es un evento
+4. Tamaño:     grande: escribe en Kepler (que timbra el complemento de pago), maneja dinero y cambia una regla
+               que la propuesta de cobro ya usa
+5. Datos:      depósitos de finance.bank_statement_lines; facturas vivas y su saldo al día del depósito de
+               analytics.customer_receivables_current (con lo aplicado después regresado, como saldoAlDia);
+               clientes de kepler_ods.kdud; testigo: el cobro U-A-7 que Crédito capturó a mano (kdm1)
+6. Heredado:   proponerCobro se detiene en «sin_referencia» (hoy sólo se cuenta); repartirCobro reparte sólo con
+               cliente claro; registrar-cobro.motor y .kepler escriben el cobro con interruptor por sucursal y
+               bitácora (de ahí la marca «La Suite»); la revisión de cobros de Kepler del mismo importe ya existe
+7. Decisiones: D-A1 a D-A3 (abajo) y D-A4 (pendiente, sale de R1)
+8. Rebanadas:  R1 medir el universo (C0) · R2 el servidor (C1–C2) · R3 la pantalla con sus estados (C3) ·
+               R4 una persona de Crédito con su cuenta en una sucursal (C4)
+9. Pruebas:    ya capturado a mano (frena) · cliente sin factura de ese importe (pasa al reparto) · dos personas
+               a la vez (uno escribe) · Kepler rechaza · factura no fiscal o PUE · depósito de contado (no
+               entra) · se cae la conexión (no dice «registrado»); cada uno con su control sin la falla
+```
+
+| | Decisión |
+|---|---|
+| D-A1 | Entran a «Sin cliente» sólo los depósitos de las cuentas que reciben cobros de crédito, menos los que la conciliación ya ligó a otro documento. |
+| D-A2 | La propuesta por importe siempre pide un clic; nunca se registra sola. |
+| D-A3 | El permiso es la misma llave con la que Crédito ya registra cobros en Cobros de clientes. |
+
+**Lo medido antes de firmar** (depósitos de diciembre, en sólo lectura): de los depósitos sin clave ni RFC, unos 34
+por día hábil terminan en un cobro capturado a mano en Kepler. De ésos, 3 de cada 10 tenían una sola factura viva del
+mismo importe; la Suite habría propuesto al cliente correcto en 95 de cada 100 (por eso D-A2). La mayoría de los demás
+se pagaron contra varias facturas: van por la búsqueda y el reparto.
+
+**R1 · lo medido (2026-12-31):**
+
+- De los depósitos sin clave de diciembre, la conciliación de Bancos ligó la mitad a ventas de contado (U-A-5), un
+  cuarto a cobros de crédito (U-A-7) y unos pocos a otros documentos; la sexta parte quedó sin ligar.
+- **Cuándo llega cada uno.** El depósito entra a la Suite, en la mitad de los casos, al día siguiente de llegar al
+  banco; Crédito captura el cobro en Kepler, en la mitad de los casos, a los dos días. De los cobros capturados a mano,
+  cuatro de cada diez se capturaron después de que el depósito ya estaba en la Suite, y otros cuatro el mismo día. La
+  pantalla llega a tiempo para la mayoría, no para todos.
+- **El ruido.** Una venta de contado tarda en ligarse, en la mitad de los casos, un día después de entrar a la Suite
+  (en nueve de cada diez, una semana). Mientras no se liga, se vería en «Sin cliente» como si fuera de un cliente.
+- **Por cuenta.** Seis cuentas reciben casi sólo cobros de crédito (tres de cada cuatro depósitos sin clave son
+  cobros) y concentran dos tercios de los cobros. Tres cuentas son mixtas (uno de cada cinco es cobro) y traen casi
+  todo el resto. Las demás casi no reciben cobros.
+- La tabla de cuentas no dice cuál recibe cobros de crédito (`finance.bank_accounts.kind` es «bank» en todas y
+  `kepler_link` está vacío): D-A1 necesita ese dato con dueño.
+
+**D-A4 (pendiente):** qué cuentas entran y cómo se guarda. Recomendación: una marca «recibe cobros de crédito» en
+cada cuenta, que pone Crédito (ley 5: una regla es un dato con dueño; pide una migración que aprueba Edgar). Se
+arranca con las seis cuentas casi sólo de crédito; las mixtas entran cuando la pantalla deje marcar «no es de un
+cliente».
