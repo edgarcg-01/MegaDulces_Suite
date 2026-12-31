@@ -158,7 +158,7 @@ FICHA: <nombre>
 En lo chico, la ficha va en el chat y en el mensaje del commit. En lo mediano va en el chat, y no se
 escribe código hasta el «sí» de Edgar. En lo grande va arriba de su doc de fase
 ([plantilla](IMPLEMENTACION/FASES/_PLANTILLA_FASE.md)). Si además cambia una pantalla, el commit lleva su
-ficha de pantalla de cinco preguntas, que ya exige el `commit-msg`.
+ficha de pantalla de ocho preguntas; el `commit-msg` exige las cinco primeras.
 
 ### A.5 El tamaño se cuenta, no se supone
 
@@ -247,9 +247,9 @@ inventario. Tres de esos commits eran de la sesión que escribía el análisis d
 
 Hoy lo empujan cuatro cosas:
 - `CLAUDE.md`, que cada sesión carga y que enlaza aquí.
-- El hook `recuerda-diseno.js`, que la primera vez que una sesión toca una pantalla le pone enfrente el
-  criterio de diseño.
-- El `commit-msg`, que frena un commit de pantalla sin su ficha de cinco preguntas
+- El hook `recuerda-diseno.js`, que le pone enfrente a la sesión el criterio de diseño en tres momentos: cuando
+  el mensaje habla de una interfaz, antes de crear una maqueta o un artefacto y al tocar una pantalla.
+- El `commit-msg`, que frena un commit de pantalla sin las cinco primeras preguntas de su ficha
   (`check-ficha-pantalla.js`).
 - Las compuertas del `pre-push` y del CI.
 

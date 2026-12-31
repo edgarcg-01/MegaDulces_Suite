@@ -374,7 +374,7 @@ sección el día que nació):
 Un diseño (en Figma, en Stitch o en papel) que llega sin esto **no se puede evaluar contra la
 tabla**, y lo que falte se va a inventar al construirlo:
 
-1. **Las cinco preguntas de [`diseno` §0b](../diseno/SKILL.md)**, contestadas por escrito, y la
+1. **Las ocho preguntas de [`diseno` §0b](../diseno/SKILL.md)**, contestadas por escrito, y la
    prueba de la frase.
 2. **Primario · secundario · terciario** nombrados, con su token `--fs-*` / `--fw-*`.
 3. **Sólo tokens**: ningún color, espacio, radio o duración fuera de las escalas de `VALORES.md`.
@@ -452,10 +452,11 @@ cosas»*). Antes de cualquier acento o ratio suelto, contesta con la pantalla vi
 
 0. **El análisis de propósito de [`diseno` §0a](../diseno/SKILL.md)** (los doce pasos: propósito,
    quién entra, estado real medido, mapa de desglose…), con el ejemplo resuelto de Pagos. Una
-   auditoría que no sabe para qué existe la pantalla audita celdas. Dentro de él van **las cinco
+   auditoría que no sabe para qué existe la pantalla audita celdas. Dentro de él van **las ocho
    preguntas de [`diseno` §0b](../diseno/SKILL.md)**, contestadas por escrito ANTES de lo demás: qué debe ver el usuario y en qué orden · qué no · qué accesibilidad necesita la
    información · si está ligada a otro proceso (¿se ve el folio de origen y de destino?) · si este
-   proceso la debe ver. *Caso (2026-10-29): `/compras/oc-abiertas` arrancaba por la orden más vieja y
+   proceso la debe ver · quién sigue y cómo se entera · qué puede salir distinto y su salida · qué número
+   va a mejorar. *Caso (2026-10-29): `/compras/oc-abiertas` arrancaba por la orden más vieja y
    no decía de qué requisición salía cada OC; se auditó la celda y no se hizo esta pregunta.*
 0b. **El tipo de la pantalla** ([`TIPOS_DE_PANTALLA.md`](../../../docs/TIPOS_DE_PANTALLA.md)): el que declara en
    `scripts/tipos-de-pantalla.json` o, si no declara, el que decide la pregunta de la persona. Contrasta lo que

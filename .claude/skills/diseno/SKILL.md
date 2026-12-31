@@ -55,7 +55,7 @@ que reordenar fallaba **4 de cada 10 veces**. Eso no se ve auditando celdas: se 
 primero para qué existe la pantalla.
 
 **Los doce pasos, por escrito y en este orden**, antes de la primera línea de plantilla. Cada uno
-se apoya en el anterior; los pasos 4–9 son las cinco preguntas de §0b, ahora con su base:
+se apoya en el anterior; los pasos 4–9 son las cinco primeras preguntas de §0b, ahora con su base:
 
 | # | Paso | La salida que se escribe |
 |---|---|---|
@@ -80,8 +80,9 @@ se apoya en el anterior; los pasos 4–9 son las cinco preguntas de §0b, ahora 
 > qué accesibilidad necesita la información, si está ligada a otro proceso, si este proceso la debe
 > ver. Tienen que generarse ese cuestionamiento.»* — Edgar, después de encontrar él los errores.
 
-Las cinco preguntas se **contestan por escrito** (en el plan, el commit o el doc de fase) **antes**
-de la primera línea de plantilla, y se vuelven a contestar con la pantalla terminada. Una pantalla
+Las ocho preguntas (cinco del 2026-10-29 y tres que Edgar aprobó el 2026-12-30) se **contestan por
+escrito** (en el plan, el commit o el doc de fase) **antes** de la primera línea de plantilla, y se
+vuelven a contestar con la pantalla terminada. Una pantalla
 cuyo autor no puede contestarlas en una línea cada una no está diseñada: está maquetada.
 
 | # | Pregunta | Qué obliga a decidir |
@@ -91,6 +92,9 @@ cuyo autor no puede contestarlas en una línea cada una no está diseñada: est�
 | 3 | **¿Qué accesibilidad necesita la información?** | A cuántos clics, ordenada cómo, buscable, desglosable, por nombre y no por código. Un clic que la persona da SIEMPRE (reordenar, filtrar, abrir) es un defecto del default |
 | 4 | **¿Está ligada a otro proceso?** | De dónde viene y a dónde va: el folio de origen y el de destino se ven **en la fila** y se abren. Si los datos ya traen la liga y la pantalla no la muestra, es un hueco, no un detalle |
 | 5 | **¿Este proceso la debe ver?** | ¿Le toca a esta pantalla y a este rol, o vive en otra? Dos listas del mismo hecho (o una pestaña de algo muerto) se funden en una |
+| 6 | **¿Quién sigue y cómo se entera?** | Al terminar, la pantalla dice qué se hizo, qué sigue y de quién es, con su enlace; y a esa persona le aparece en su pantalla. «Pídele a un administrador», sin que nada le avise a él, es un relevo roto |
+| 7 | **¿Qué puede salir distinto, y cuál es su salida?** | Las tres o cuatro formas en que el caso real se sale del perfecto (llegó de más, falta un dato, se canceló). Cada una dice desde cuándo está así, quién la resuelve y con qué botón. Lo que no tiene salida aquí se va al teléfono o a Excel |
+| 8 | **¿Qué número va a mejorar?** | Uno solo, con su valor de hoy: clics con N casos, minutos, rechazos, detenidos. Si nadie lo ha medido, se escribe NO MEDIDO y cómo se va a medir. Que guste no prueba que se trabaje mejor |
 
 > **El caso que la creó (2026-10-29, `/compras/oc-abiertas`, `[PQ.28]`–`[PQ.30]`).** Una sesión de
 > Claude «simplificó» la pantalla y el PM encontró, mirándola, lo que el cuestionario habría cazado:
@@ -118,7 +122,13 @@ Ficha de pantalla: /compras/oc-abiertas
 3. Alcance: buscable por folio y proveedor; la requisición de origen a un clic
 4. Ligas: viene de la requisición (folio en la fila), va a la recepción
 5. Le toca: sí; el pago vive en Calendario de pagos
+6. Sigue: quien recibe en la sucursal; le aparece en Recibir compra
+7. Distinto: el proveedor no la surte → se cancela aquí, con motivo
+8. Mejora: clics para abrir la OC recién hecha, de 2 a 0
 ```
+
+Los renglones 6 a 8 del ejemplo son ilustrativos. La compuerta todavía exige sólo del 1 al 5: los nuevos se
+contestan igual, pero que falten no frena el commit.
 
 Si el cambio no toca ninguna decisión de diseño (un tipo, un import, un renombre):
 `Ficha de pantalla: no aplica — <por qué, en una frase>`. El hook `commit-msg` frena el commit sin ficha; el

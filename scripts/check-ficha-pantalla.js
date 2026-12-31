@@ -71,7 +71,11 @@ const PLANTILLA = `Ficha de pantalla: /ruta/de/la/pantalla
 2. No ve: <lo que sale de la vista, y a cuántos clics queda>
 3. Alcance: <a cuántos clics, buscable por qué, en qué orden>
 4. Ligas: <de dónde viene y a dónde va; folios en la fila>
-5. Le toca: <por qué vive aquí y no en otra pantalla>`;
+5. Le toca: <por qué vive aquí y no en otra pantalla>
+6. Sigue: <quién continúa el trabajo y cómo se entera>
+7. Distinto: <qué puede salir distinto, y su salida>
+8. Mejora: <qué número va a mejorar, y cuánto vale hoy>`;
+// Los renglones 6 a 8 (aprobados por Edgar el 2026-12-30) se piden pero todavía no frenan: `fichaDe` exige del 1 al 5.
 
 const ENCABEZADO = /^\s*ficha de pantalla\s*:\s*(.*?)\s*$/i;
 const RESPUESTA = /^\s*([1-5])\s*[.)]\s*(.*?)\s*$/;
@@ -176,7 +180,7 @@ function avisoDe(malos) {
     c.pantallas.slice(0, 4).map((p) => `       ${p}`).join('\n') + (c.pantallas.length > 4 ? `\n       … y ${c.pantallas.length - 4} más` : '')).join('\n');
 }
 
-const COMO = `   Las cinco preguntas de la skill diseno §0b, en el mensaje del commit (que exista; no se juzga):
+const COMO = `   Las preguntas de la skill diseno §0b, en el mensaje del commit (que exista; no se juzga; frenan de la 1 a la 5):
 
 ${PLANTILLA.split('\n').map((l) => '     ' + l).join('\n')}
 

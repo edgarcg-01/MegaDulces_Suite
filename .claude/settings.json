@@ -45,6 +45,17 @@
     ]
   },
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/recuerda-diseno.js\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash|PowerShell",
@@ -61,6 +72,16 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/candados-de-sesion.js\""
+          }
+        ]
+      },
+      {
+        "matcher": "Artifact|mcp__claude-artifacts__(create_from_type|publish_files|publish_version|edit_version)|mcp__stitch__(create_project|generate_screen_from_text|generate_variants|edit_screens)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/recuerda-diseno.js\"",
+            "timeout": 10
           }
         ]
       }

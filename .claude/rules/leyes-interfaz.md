@@ -27,6 +27,6 @@ La ley de diseño es [`ESTANDAR_DE_INTERFACES.md`](../../docs/ESTANDAR_DE_INTERF
 14. **Toda pantalla se arma con las piezas del sistema**, que el agente consulta y el lint hace cumplir: cada tipo de
     pantalla es una plantilla con todos sus estados. — *203 pantallas no distinguían cargando, vacío y error.* ◐ `check:pantalla`
 
-Antes de generar una pantalla: las cinco preguntas por escrito, [`REGLAS_DE_INTERFAZ.md`](../../docs/REGLAS_DE_INTERFAZ.md)
+Antes de generar una pantalla: las ocho preguntas por escrito, [`REGLAS_DE_INTERFAZ.md`](../../docs/REGLAS_DE_INTERFAZ.md)
 y [`VOCABULARIO_DE_PANTALLA.md`](../../docs/VOCABULARIO_DE_PANTALLA.md) enteras, y su tipo en
 [`TIPOS_DE_PANTALLA.md`](../../docs/TIPOS_DE_PANTALLA.md).

@@ -3,13 +3,15 @@
 > Lo que cumple **toda** pantalla nueva o cambiada. Resume el [estándar](ESTANDAR_DE_INTERFACES.md) —que
 > manda si chocan— y [`DESIGN.md`](../DESIGN.md); el porqué y los casos viven allá. Al escribir texto, el
 > [vocabulario](VOCABULARIO_DE_PANTALLA.md). **Tope: 6 KB.** Si crece, se quita algo.
-> Estado: firmada por Edgar el 2026-12-07 (`[EA.2.1]`). Cambiarla pide su firma.
+> Estado: firmada por Edgar el 2026-12-07 (`[EA.2.1]`); reglas 1 y 7 ampliadas con su sí el 2026-12-30.
+> Cambiarla pide su firma.
 
 ## Antes de generar
 
 1. **Escribe la ficha** (en el doc de fase o el commit): qué ve la persona y en qué orden · qué no ve · qué
    accesibilidad necesita (teléfono a 390 px, lector, escritorio) · con qué otro proceso se liga · si este
-   proceso la debe mostrar.
+   proceso la debe mostrar · quién sigue y cómo se entera · qué puede salir distinto y cuál es su salida ·
+   qué número va a mejorar.
 2. **Una pregunta por pantalla.** Si al escribirla necesitas «y», son dos.
 3. **Busca la pieza antes de escribirla** (skill `diseno` §5). No copies a la pantalla vecina.
 
@@ -20,8 +22,9 @@
 5. **Un solo botón principal**, con el color de acción. Lo destructivo, lejos y sin ese color.
 6. **Lo que define el estado se ve sin clic y completo:** nada vital plegado, ningún dato cortado con «…».
    Todo total se abre a sus renglones ahí mismo.
-7. **Lo que el sistema ya sabe no se le pregunta a nadie:** se propone hecho y la persona decide la
-   excepción, con nombre. El siguiente paso, listo y con el foco.
+7. **Lo que el sistema ya sabe no se le pregunta a nadie:** se propone hecho **sólo si nada lo contradice**, y
+   la persona decide la excepción, con nombre. Lo dudoso llega sin marcar y dice qué no cuadra. El siguiente
+   paso, listo y con el foco.
 8. **Ver, actuar y corregir en la misma pantalla.** Lo secundario, en una ventana encima, nunca arriba de la
    tarea.
 9. **Neutro por defecto.** `--action` sólo para el botón principal; `--bad` sólo para lo que está mal y pide
