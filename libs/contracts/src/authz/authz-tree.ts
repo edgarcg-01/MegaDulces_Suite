@@ -255,6 +255,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // [MCP.10] Revisión en caja de la preventa surtida, antes de cobrar. Mismo permiso de la caja
           // que las guías: ya repartido a cajero y encargado_tienda (sin permiso nuevo que repartir).
           { id: 'preventa-revision', label: 'Revisión de pedidos (caja)', route: '/almacen/pedidos/revision', view: [Permission.PREVENTA_GUIAS_GESTIONAR], manage: [Permission.PREVENTA_GUIAS_GESTIONAR, Permission.PREVENTA_COBRAR_EN_KEPLER] },
+          // [MCP.94] Reimprimir los tickets de esos pedidos. La misma clave de la caja: sólo lee tickets de preventa de su sucursal.
+          { id: 'preventa-tickets', label: 'Reimprimir ticket (preventa)', route: '/almacen/pedidos/tickets', view: [Permission.PREVENTA_GUIAS_GESTIONAR], manage: [] },
           // [MCP.72] Devoluciones de preventa ya cobrada: registrar (caja) y autorizar (encargada o auxiliar). Las dos entran.
           { id: 'preventa-devoluciones', label: 'Devoluciones de clientes', route: '/almacen/pedidos/devoluciones', view: [Permission.PREVENTA_DEVOLUCION_REGISTRAR, Permission.PREVENTA_DEVOLUCION_AUTORIZAR], manage: [Permission.PREVENTA_DEVOLUCION_REGISTRAR, Permission.PREVENTA_DEVOLUCION_AUTORIZAR] },
           // `[UB.0]` Ubicaciones de mercancía (Fase UB, ADR-090). Permisos PROPIOS (ver el

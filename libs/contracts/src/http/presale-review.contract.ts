@@ -215,6 +215,51 @@ export interface PresaleReviewTicketLookup {
   ticket: string | null;
 }
 
+/** `[MCP.94]` Un ticket de Kepler ligado a un pedido de preventa, en la lista para reimprimir. */
+export interface PresaleTicketRow {
+  /** La identidad completa: `01UD1004-0004013`. */
+  ticket: string;
+  order_code: string;
+  customer_name: string | null;
+  /** Clave de la sucursal del ticket. */
+  branch: string;
+  /** El día en que se cobró (`YYYY-MM-DD`). `null` = todavía no se puede leer de Kepler. */
+  date: string | null;
+  /** La hora del cobro, sólo si lo escribió la Suite: Kepler no la guarda. */
+  charged_at: string | null;
+  /** Lo que dice Kepler. `null` = todavía no se puede leer. */
+  total_with_taxes: number | null;
+  payment_method: 'cash' | 'credit_card' | 'debit_card' | 'transfer' | null;
+}
+
+export interface PresaleTicketsResponse {
+  today: string;
+  /** El día de la lista. `null` = es una búsqueda, de cualquier día. */
+  date: string | null;
+  q: string | null;
+  scope: 'todos' | 'propios' | 'ninguno';
+  /** Hay más de los que se devuelven. */
+  truncated: boolean;
+  /** No se pudo leer Kepler: faltan totales y los tickets que se ligaron a mano. */
+  incomplete: boolean;
+  data: PresaleTicketRow[];
+}
+
+/** El ticket completo para imprimirlo. `D` es el documento de Tickets de venta, el mismo de esa pantalla. */
+export interface PresaleTicketReprint<D> {
+  row: PresaleTicketRow;
+  document: D;
+}
+
+/**
+ * La identidad del ticket (`01UD1004-0004013`) de lo que se leyó o tecleó, o `null` si no es una. El separador puede faltar o
+ * venir cambiado: según el teclado de la computadora, el lector escribe otro signo donde va el guion.
+ */
+export function folioDeTicketKepler(texto: string | null | undefined): string | null {
+  const m = /^(\d{2})(UD\d{4})[^A-Z0-9]?(\d{1,7})$/.exec(String(texto ?? '').trim().toUpperCase());
+  return m ? `${m[1]}${m[2]}-${m[3].padStart(7, '0')}` : null;
+}
+
 export interface PresaleReviewFinishRequest {
   /**
    * Una entrada por cada renglón de la revisión. `final` = lo que se queda en el pedido y se cobra

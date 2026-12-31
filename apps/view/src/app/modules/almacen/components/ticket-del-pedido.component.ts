@@ -1,5 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router } from '@angular/router';
+import { Permission } from '../../../core/constants/permissions';
+import { irConservandoPanel } from '../../../core/panel/ir-conservando-panel';
+import { PermissionsService } from '../../../core/services/permissions.service';
 import { TicketsService } from '../../comercial/tickets.service';
 import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import { PresaleReviewService } from '../presale-review.service';
@@ -47,6 +51,8 @@ type Estado =
             <button #btn type="button" class="tp-btn" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" [disabled]="imprimiendo()" (click)="reimprimir(e.ticket)">
               <i class="pi" [class.pi-print]="!imprimiendo()" [class.pi-spin]="imprimiendo()" [class.pi-spinner]="imprimiendo()" aria-hidden="true"></i> Reimprimir ticket
             </button>
+            } @else if (tienePestanaReimprimir) {
+              <button type="button" class="tp-btn" (click)="irAReimprimir()"><i class="pi pi-receipt" aria-hidden="true"></i> Ir a Reimprimir ticket</button>
             } @else { <span>Ya está cobrado. Tu usuario no puede reimprimirlo desde aquí: hazlo en Kepler.</span> }
             @if (aviso(); as a) { <span class="tp-mal"><i class="pi pi-times" aria-hidden="true"></i> {{ a }}</span> }
           }
@@ -88,6 +94,11 @@ export class TicketDelPedidoComponent {
   readonly puedeCobrar = input(false);
   /** `[MCP.69]` La cajera que cobra puede no tener la clave de Tickets de venta: se le dice, no se le ofrece un 403. */
   readonly puedeImprimir = input(true);
+  /** `[MCP.94]` Sin esa clave, la caja lo saca en su pestaña «Reimprimir ticket». */
+  readonly tienePestanaReimprimir = inject(PermissionsService).has(Permission.PREVENTA_GUIAS_GESTIONAR);
+  private readonly router = inject(Router);
+  irAReimprimir(): void { void irConservandoPanel(this.router, '/almacen/pedidos/tickets'); }
+
   /** El `order_id` del pedido por cobrar. */
   readonly cobrar = output<string>();
 
