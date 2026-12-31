@@ -42,7 +42,7 @@ describe('[MCP.94] el papel de la reimpresión', () => {
   });
   it('⭐ los importes son los de Kepler, sin recalcular', () => {
     expect(papel()).toEqual(expect.arrayContaining([
-      r42('  4 PZA x $58.49', '$233.96'), 'CACAHUATE 1KG (2 PAQ)', r42('  20 PZA x $7.52', '$150.32'), r42('Sin impuestos', '$373.15'), r42('IEPS incluido', '$11.13'),
+      r42('  4 PZA     x 58.49  IVA 0%', '$233.96'), '2 CACAHUATE 1KG (2 PAQ)', r42('  20 PZA     x 7.52  IVA 0%', '$150.32'), r42('Subtotal sin impuestos', '$373.15'), r42('IEPS incluido', '$11.13'),
       r42('TOTAL', '$384.28'), r42('Efectivo', '$384.28'), 'Pedido PD-2026-00138. Los precios ya incluyen impuestos.',
     ]));
   });

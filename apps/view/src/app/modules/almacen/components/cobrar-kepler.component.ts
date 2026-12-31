@@ -468,7 +468,8 @@ export class CobrarKeplerComponent {
     try { salio = imprimirTicketDelCobro(t, etiqueta); } catch { salio = false; }
     this.avisoPapel.set(salio ? null : 'Ya se cobró, pero el navegador no dejó imprimir el ticket. Permite la impresión para este sitio y toca «Imprimir otra vez el ticket».');
     // [MCP.69] El papel se lleva el foco y al quitarse (1.5 s) lo deja en la nada: se le regresa al resultado.
-    if (salio) setTimeout(() => this.regresarFoco(), 1800);
+    // [MCP.96] Con etiqueta son dos envíos y se quita más tarde (a lo más, 3.7 s).
+    if (salio) setTimeout(() => this.regresarFoco(), etiqueta ? 4000 : 1800);
   }
 
   private regresarFoco(): void {

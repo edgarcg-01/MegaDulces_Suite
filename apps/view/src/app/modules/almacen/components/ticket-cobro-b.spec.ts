@@ -41,8 +41,8 @@ describe('[MCP.88] el ticket de la ruta vecinal con la opción B', () => {
   it('⭐ productos, artículos, impuestos, pago y TOTAL son los del cobro', () => {
     const n = de(ticket(), 'normal');
     expect(n).toEqual(expect.arrayContaining([
-      'PALOMITA JUMBO QUESO', r42('  4 PZA x $58.49', '$233.96'), 'CACAHUATE 1KG', r42('  2 PAQ x $75.16', '$150.32'),
-      '6 artículos', r42('Sin impuestos', '$373.15'), r42('IEPS incluido', '$11.13'), r42('Efectivo', '$384.28'),
+      '00038 PALOMITA JUMBO QUESO', r42('  4 PZA     x 58.49', '$233.96'), '83522 CACAHUATE 1KG', r42('  2 PAQ     x 75.16', '$150.32'),
+      '6 artículos', r42('Subtotal sin impuestos', '$373.15'), r42('IEPS incluido', '$11.13'), r42('Efectivo', '$384.28'),
     ]));
     expect(n.some((x) => x.startsWith('IVA'))).toBe(false);
     expect(de(ticket(), 'grande')).toEqual([r42('TOTAL', '$384.28')]);
@@ -50,14 +50,14 @@ describe('[MCP.88] el ticket de la ruta vecinal con la opción B', () => {
 
   it('con IVA e IEPS salen los dos; dice el medio que eligió la cajera', () => {
     const n = de(ticket(PREVIA, { ...ESCRITO, vat_total: 32.27 }, 'Tarjeta de crédito'), 'normal');
-    expect(n).toEqual(expect.arrayContaining([r42('Sin impuestos', '$340.88'), r42('IVA incluido', '$32.27'), r42('Tarjeta de crédito', '$384.28')]));
+    expect(n).toEqual(expect.arrayContaining([r42('Subtotal sin impuestos', '$340.88'), r42('IVA incluido', '$32.27'), r42('Tarjeta de crédito', '$384.28')]));
   });
 
   it('⛔ no inventa: sin impuestos del servidor no salen; ni datos fiscales por llenar, ni cambio, ni ahorro, ni QR', () => {
     const viejo: Escrito = { ...ESCRITO, vat_total: undefined, excise_total: undefined };
     const bs = bloquesDelCobro(ticket(PREVIA, viejo, null), AHORA);
     const todo = textos(bs).map((b) => b.texto).join('\n');
-    expect(todo).not.toMatch(/Sin impuestos|IVA|IEPS|\[|RFC|Cambio|Ahorraste|Efectivo|PRÁCTICA/);
+    expect(todo).not.toMatch(/sin impuestos|IVA|IEPS|\[|RFC|Cambio|Ahorraste|Efectivo|PRÁCTICA/);
     expect(todo).toContain('Los precios ya incluyen impuestos.');
     expect(bs.some((b) => b.t === 'qr')).toBe(false);
   });
@@ -69,7 +69,7 @@ describe('[MCP.88] el ticket de la ruta vecinal con la opción B', () => {
   it('el granel cuenta como un artículo y sale con sus kilos', () => {
     const p = { ...PREVIA, total_with_taxes: 1221.77, lines: [{ sku: '17067', description: 'GOMITA A GRANEL', quantity: 20.86, unit: 'KG', unit_factor: 1, amount_with_taxes: 1221.77 }] };
     const n = de(ticket(p, { ...ESCRITO, total_with_taxes: 1221.77, excise_total: 0 }), 'normal');
-    expect(n).toEqual(expect.arrayContaining([r42('  20.86 KG x $58.57', '$1,221.77'), '1 artículo']));
+    expect(n).toEqual(expect.arrayContaining([r42('  20.86 KG  x 58.57  IVA 0%', '$1,221.77'), '1 artículo']));
   });
 
   it('ningún renglón se sale de su letra: 42, 56 en la chica y 21 en la marca', () => {

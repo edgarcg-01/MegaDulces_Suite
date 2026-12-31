@@ -530,8 +530,8 @@ export function paginaDelRollo(altoPx: number): string | null {
 }
 
 /**
- * `[MCP.77.4]` Otro papel que sale en el MISMO envío que el ticket, después de un salto de página (la impresora corta entre
- * los dos): la etiqueta del pedido al cobrar. Un solo diálogo de impresión en vez de dos. `html` ya viene escapado por quien
+ * `[MCP.77.4]` Otro papel que sale detrás del ticket: la etiqueta del pedido al cobrar. `[MCP.96]` Va en su propio envío: la
+ * impresora corta al TERMINAR un envío, no en el salto de página, y los dos salían pegados (David, 2026-12-31). `html` ya viene escapado por quien
  * lo arma; `css` son sus reglas, que no deben tocar `pre` ni `body`.
  */
 export interface PapelExtra {
@@ -569,6 +569,9 @@ export function cuerpoEnRollo(titulo: string, cuerpo: string, css: string, despu
   return imprimirEnRollo(titulo, cuerpo, despues, CSS_AL_ANCHO + css, true);
 }
 
+/** `[MCP.96]` Respiro entre el ticket y el otro papel, para que el primer envío ya esté en la cola de la impresora. */
+const ENTRE_PAPELES_MS = 500;
+
 /** Las medidas del rollo de 80 mm dichas en ancho de papel: 72 mm = 90vw, 4 mm = 5vw, 3 mm = 3.75vw. */
 const CSS_AL_ANCHO = `
   body { width: 90vw; padding: 3.75vw 5vw; }
@@ -599,19 +602,36 @@ function imprimirEnRollo(titulo: string, cuerpo: string, extra: PapelExtra | nul
   pre { margin: 0; white-space: pre; }
   /* La etiqueta trae su ancho (72 mm con su propio margen): se saca del margen del ticket para que quede donde sale sola. */
   .papel-extra { margin: -3mm -4mm 0; }
-  .papel-extra.tras-ticket { break-before: page; page-break-before: always; margin-top: 0; }
+  /* [MCP.96] Cada papel se imprime solo: mientras sale uno, el otro no está. */
+  body.solo-ticket > .papel-extra, body.solo-extra > pre { display: none; }
   ${css}
   ${extra ? extra.css : ''}
 </style></head><body>${cuerpo}${extra ? `<div class="papel-extra${cuerpo ? ' tras-ticket' : ''}">${extra.html}</div>` : ''}</body></html>`);
   doc.close();
 
-  const lanzar = () => {
-    const pagina = alAncho ? null : paginaDelRollo(doc.documentElement.getBoundingClientRect().height);
-    if (pagina) { const s = doc.createElement('style'); s.textContent = pagina; doc.head.appendChild(s); }
+  const hoja = doc.createElement('style');
+  doc.head.appendChild(hoja);
+  const imprimir = () => {
+    hoja.textContent = (alAncho ? null : paginaDelRollo(doc.documentElement.getBoundingClientRect().height)) ?? '';
     try { win.focus(); win.print(); } catch { /* si el navegador lo niega, queda el boton manual */ }
-    // El iframe se retira DESPUES de imprimir: quitarlo antes cancela el trabajo en algunos
-    // navegadores. 1.5 s alcanza incluso con el dialogo abierto.
-    setTimeout(() => marco.remove(), 1500);
+  };
+  // El iframe se retira DESPUES de imprimir: quitarlo antes cancela el trabajo en algunos
+  // navegadores. 1.5 s alcanza incluso con el dialogo abierto.
+  const retirar = () => setTimeout(() => marco.remove(), 1500);
+  const lanzar = () => {
+    if (!extra || !cuerpo) { imprimir(); retirar(); return; }
+    // [MCP.96] Primero el ticket; cuando ese envío terminó, el otro papel en un envío aparte.
+    let siguio = false;
+    const elOtro = () => {
+      if (siguio) return;
+      siguio = true;
+      setTimeout(() => { doc.body.className = 'solo-extra'; imprimir(); retirar(); }, ENTRE_PAPELES_MS);
+    };
+    doc.body.className = 'solo-ticket';
+    win.addEventListener('afterprint', elOtro);
+    imprimir();
+    // Por si el navegador no avisa que terminó: el segundo papel no se puede perder.
+    setTimeout(elOtro, 1500);
   };
   // Deja pintar antes de disparar; si no, algunas termicas sacan la hoja en blanco.
   if (doc.readyState === 'complete') setTimeout(lanzar, 120);
