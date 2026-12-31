@@ -41,10 +41,11 @@ function tmp(nombre) {
  * ⛔ Nada se invoca por el intérprete de comandos. `shell: true` concatena los
  * argumentos sin escaparlos (DEP0190), y Node 24 ya ni siquiera deja arrancar un
  * `.cmd` sin él (`npx.cmd` devuelve EINVAL). Así que a vitest se le llama por su
- * módulo, con el mismo `node` que corre este script, y a bun por su ejecutable.
+ * módulo, con el mismo `node` que corre este script, y a bun por el ejecutable
+ * de `node_modules` (npm lo llama `bun.exe` en los tres sistemas): así se mide
+ * la versión fijada en el lock, no la que cada quien tenga en su máquina.
  */
-const ESWIN = process.platform === 'win32';
-const BIN = { bun: ESWIN ? 'bun.exe' : 'bun' };
+const BUN = path.join(RAIZ, 'node_modules', 'bun', 'bin', 'bun.exe');
 const VITEST = path.join(RAIZ, 'node_modules', 'vitest', 'vitest.mjs');
 
 /**
@@ -87,7 +88,11 @@ function correrVitest(config, specs) {
 /** Corre bun test y devuelve Map<ruta, {pruebas, fallan}>. */
 function correrBun(specs) {
   const salida = tmp('bun.xml');
-  const err = correr(BIN.bun, ['test', '--reporter=junit', '--reporter-outfile', salida, ...specs]);
+  // ⛔ `--no-env-file`: esto corre en la raíz, y Bun carga solo el archivo de entorno de ahí.
+  // `--parallel` aísla cada archivo, como vitest; sin eso comparten módulos y el veredicto cambia.
+  const err = correr(BUN, [
+    '--no-env-file', '--no-install', 'test', '--parallel=3', '--reporter=junit', '--reporter-outfile', salida, ...specs,
+  ]);
   if (!fs.existsSync(salida)) {
     throw new Error(`bun no escribió su informe JUnit.\n${(err || '(sin salida)').slice(0, 900)}`);
   }

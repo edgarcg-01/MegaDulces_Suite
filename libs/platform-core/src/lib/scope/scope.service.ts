@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
-import { Knex } from 'knex';
+import type { Knex } from 'knex';
 import { KNEX_CONNECTION } from '../database/database.module';
 import { TenantContextService } from '../tenant/tenant-context.service';
 import { isPlatformAdminRole } from '../ability/platform-admin';

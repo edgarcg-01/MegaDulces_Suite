@@ -5,7 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { Knex } from 'knex';
+import type { Knex } from 'knex';
 import { KNEX_CONNECTION } from '../database/database.module';
 import { KNEX_VECTOR_DB } from '../database/vector-database.module';
 import { EmbeddingsService } from '../ai/embeddings.service';

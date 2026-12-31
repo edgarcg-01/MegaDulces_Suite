@@ -5,7 +5,7 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Knex } from 'knex';
+import type { Knex } from 'knex';
 import { KNEX_CONNECTION } from '../database/database.module';
 import { KNEX_VECTOR_DB } from '../database/vector-database.module';
 import { EmbeddingsService } from '../ai/embeddings.service';

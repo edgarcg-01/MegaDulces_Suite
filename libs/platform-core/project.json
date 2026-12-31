@@ -13,5 +13,15 @@
     "él mismo en cada corrida. Ningún proyecto del repo tiene config propia de eslint: la flat",
     "config de la raíz cubre todo, y por eso el plugin puede inferirlo sin más.",
     "Ver el detalle en libs/contracts/project.json."
-  ]
+  ],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default", "^production", "{workspaceRoot}/scripts/prueba-bun.js", { "externalDependencies": ["bun"] }, { "env": "CI" }],
+      "options": {
+        "command": "node scripts/prueba-bun.js libs/platform-core"
+      }
+    }
+  }
 }

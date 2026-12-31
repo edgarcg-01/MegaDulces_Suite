@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { Knex } from 'knex';
+import type { Knex } from 'knex';
 import { firstValueFrom, from, Observable } from 'rxjs';
 import { KNEX_CONNECTION_RAW } from '../database/database.module';
 import { SKIP_TENANT_TX_KEY } from '../decorators/skip-tenant-tx.decorator';

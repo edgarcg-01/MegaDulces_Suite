@@ -15,15 +15,16 @@ const AGENTE = path.join(RAIZ, 'database/importers/checadores/agente');
 const { ErrorEnvio } = require(path.join(AGENTE, 'enviar.js'));
 // `reloj.js` carga `node-zklib`, que sólo está en la imagen del lector: se carga con una librería vacía (igual que en
 // `agente-envio-no-pierde.spec.ts`) y se restaura enseguida.
+// Se sustituye `Module.prototype.require` y no `Module._load`: Bun ignora `_load` y buscaría la librería real.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const Modulo = require('module') as { _load: (req: string, ...r: unknown[]) => unknown };
-const cargaOriginal = Modulo._load;
-Modulo._load = function (req: string, ...r: unknown[]) {
-  return req === 'node-zklib' || req.startsWith('node-zklib/') ? function ZKVacio() { /* sin reloj */ } : cargaOriginal.call(this, req, ...r);
+const Modulo = require('module') as { prototype: { require: (req: string) => unknown } };
+const cargaOriginal = Modulo.prototype.require;
+Modulo.prototype.require = function (req: string) {
+  return req === 'node-zklib' || req.startsWith('node-zklib/') ? function ZKVacio() { /* sin reloj */ } : cargaOriginal.call(this, req);
 };
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { RelojJob } = require(path.join(AGENTE, 'reloj.js'));
-Modulo._load = cargaOriginal;
+Modulo.prototype.require = cargaOriginal;
 
 type Lote = { usuarios?: Array<{ codigo: string; nombre: string }>; checadas: unknown[]; completa: boolean };
 

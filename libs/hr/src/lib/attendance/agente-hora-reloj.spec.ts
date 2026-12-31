@@ -18,18 +18,19 @@ const corregirHoraCon = (v?: string): boolean =>
   configDelEntorno(v === undefined ? ENTORNO : { ...ENTORNO, HR_AGENT_CORREGIR_HORA: v }).intervalos.corregirHora;
 // `node-zklib` sólo está en la imagen del lector: se carga una de mentira con los dos códigos que usa la hora
 // (los de node-zklib 1.3.0: CMD_GET_TIME 201, CMD_SET_TIME 202) y se restaura enseguida.
+// Se sustituye `Module.prototype.require` y no `Module._load`: Bun ignora `_load` y buscaría la librería real.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const Modulo = require('module') as { _load: (req: string, ...r: unknown[]) => unknown };
-const cargaOriginal = Modulo._load;
+const Modulo = require('module') as { prototype: { require: (req: string) => unknown } };
+const cargaOriginal = Modulo.prototype.require;
 const ZK_FALSO = Object.assign(function ZKVacio() { /* sin reloj */ }, { COMMANDS: { CMD_GET_TIME: 201, CMD_SET_TIME: 202 } });
-Modulo._load = function (req: string, ...r: unknown[]) {
-  return req === 'node-zklib' || req.startsWith('node-zklib/') ? ZK_FALSO : cargaOriginal.call(this, req, ...r);
+Modulo.prototype.require = function (req: string) {
+  return req === 'node-zklib' || req.startsWith('node-zklib/') ? ZK_FALSO : cargaOriginal.call(this, req);
 };
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { RelojJob } = require(path.join(AGENTE, 'reloj.js'));
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const hora = require(path.join(AGENTE, 'zk/hora.js'));
-Modulo._load = cargaOriginal;
+Modulo.prototype.require = cargaOriginal;
 
 const DIA = 24 * 3600 * 1000;
 

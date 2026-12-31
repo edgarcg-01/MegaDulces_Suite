@@ -3,5 +3,15 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "libs/service-desk/src",
   "projectType": "library",
-  "tags": ["scope:service-desk", "type:feature"]
+  "tags": ["scope:service-desk", "type:feature"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["default", "^production", "{workspaceRoot}/scripts/prueba-bun.js", { "externalDependencies": ["bun"] }, { "env": "CI" }],
+      "options": {
+        "command": "node scripts/prueba-bun.js libs/service-desk"
+      }
+    }
+  }
 }

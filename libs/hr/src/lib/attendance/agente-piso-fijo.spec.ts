@@ -22,12 +22,13 @@ const leer = vi.fn(async () => ({
   serie: null, info: equipo(), horaReloj: null, logs: memoria.map((l) => ({ ...l })), users: [{ userId: '96', name: 'X' }],
 }));
 
-const Modulo = require('module') as { _load: (req: string, ...r: unknown[]) => unknown };
-const cargaOriginal = Modulo._load;
+// Se sustituye `Module.prototype.require` y no `Module._load`: Bun ignora `_load` y buscaría la librería real.
+const Modulo = require('module') as { prototype: { require: (req: string) => unknown } };
+const cargaOriginal = Modulo.prototype.require;
 const RUTA = path.join(AGENTE, 'reloj.js');
-Modulo._load = function (req: string, ...r: unknown[]) {
+Modulo.prototype.require = function (req: string) {
   if (req === 'node-zklib' || req.startsWith('node-zklib/')) return function ZKVacio() { /* sin reloj */ };
-  const m = cargaOriginal.call(this, req, ...r) as Record<string, unknown>;
+  const m = cargaOriginal.call(this, req) as Record<string, unknown>;
   if (req === './descubrir') return { ...m, descubrir: async () => ({ ip: '10.0.0.1', cambio: false }) };
   if (req === './zk/lectura-verificada') {
     fmt = m['fmt'] as typeof fmt;
@@ -39,7 +40,7 @@ Modulo._load = function (req: string, ...r: unknown[]) {
 delete require.cache[RUTA];
 const { RelojJob } = require(RUTA);
 delete require.cache[RUTA];
-Modulo._load = cargaOriginal;
+Modulo.prototype.require = cargaOriginal;
 const { configDelEntorno } = require(path.join(AGENTE, 'config.js'));
 
 const checar = (codigo: string, cuando: Date) => memoria.push({ deviceUserId: codigo, recordTime: cuando });

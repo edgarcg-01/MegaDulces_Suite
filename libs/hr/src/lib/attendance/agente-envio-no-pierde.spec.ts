@@ -18,15 +18,16 @@ const AGENTE = path.join(RAIZ, 'database/importers/checadores/agente');
 const { Enviador, ErrorEnvio } = require(path.join(AGENTE, 'enviar.js'));
 // `reloj.js` carga `node-zklib` (el protocolo de los relojes), que sólo está en la imagen del lector. El ciclo de
 // envío que se prueba no habla con ningún reloj: se carga con una librería vacía en su lugar y se restaura enseguida.
+// Se sustituye `Module.prototype.require` y no `Module._load`: Bun ignora `_load` y buscaría la librería real.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const Modulo = require('module') as { _load: (req: string, ...r: unknown[]) => unknown };
-const cargaOriginal = Modulo._load;
-Modulo._load = function (req: string, ...r: unknown[]) {
-  return req === 'node-zklib' || req.startsWith('node-zklib/') ? function ZKVacio() { /* sin reloj */ } : cargaOriginal.call(this, req, ...r);
+const Modulo = require('module') as { prototype: { require: (req: string) => unknown } };
+const cargaOriginal = Modulo.prototype.require;
+Modulo.prototype.require = function (req: string) {
+  return req === 'node-zklib' || req.startsWith('node-zklib/') ? function ZKVacio() { /* sin reloj */ } : cargaOriginal.call(this, req);
 };
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { RelojJob } = require(path.join(AGENTE, 'reloj.js'));
-Modulo._load = cargaOriginal;
+Modulo.prototype.require = cargaOriginal;
 
 type Fila = { id: number; codigo: string; fechaHora: string; tipo: number };
 
