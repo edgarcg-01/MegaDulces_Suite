@@ -1,7 +1,10 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard, todayMx } from '@megadulces/platform-core';
-import type { CobroAllocationDto, CobrosClientesDto, CobrosDeClienteDto, PagosPendientesDto, CobrosEscritosPorSuiteDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+import type {
+  CobroAllocationDto, CobrosClientesDto, CobrosDeClienteDto, CuentaCobrosDeCreditoDto, DepositosSinClienteDto, MarcaCobrosDeCreditoDto, PagosPendientesDto, CobrosEscritosPorSuiteDto,
+  CobrosSinTimbreDto, RegistroCobroClienteDto,
+} from '@megadulces/contracts';
 
 import { CobrosClientesService } from './cobros-clientes.service';
 import type { EleccionDeReparto } from './propuesta-cobro';
@@ -16,6 +19,13 @@ function leerReparto(a: unknown): EleccionDeReparto | null {
   }
   return { sucursal: x.branch, cliente: x.customer, facturas: x.invoices.map((i) => ({ docto: i.docto, monto: i.amount })) };
 }
+
+/** `[CAU.8.12]` «Sin cliente» mira un mes atrás: Crédito captura en Kepler, en la mitad de los casos, a los dos días. */
+const haceUnMes = (hoy: string): string => {
+  const x = new Date(`${hoy}T12:00:00Z`);
+  x.setUTCDate(x.getUTCDate() - 30);
+  return x.toISOString().slice(0, 10);
+};
 
 const haceUnaSemana = (hoy: string): string => {
   const x = new Date(`${hoy}T12:00:00Z`);
@@ -73,10 +83,33 @@ export class CobrosClientesController {
     return this.svc.delCliente(sucursal, cliente);
   }
 
+  @Get('sin-cliente')
+  @RequirePermissions(Permission.FINANCE_BANK_VER)
+  @ApiOperation({ summary: '[CAU.8.12] «Sin cliente»: los depósitos sin clave ni RFC de las cuentas que reciben cobros de crédito, sin ligar ni registrar, con la factura que cuadra por importe y los cobros iguales de Kepler. Sólo lee.' })
+  sinCliente(@Query('date_from') desde?: string, @Query('date_to') hasta?: string): Promise<DepositosSinClienteDto> {
+    const hoy = todayMx();
+    return this.svc.sinCliente(desde || haceUnMes(hoy), hasta || hoy);
+  }
+
+  @Get('cuentas')
+  @RequirePermissions(Permission.FINANCE_BANK_VER)
+  @ApiOperation({ summary: '[CAU.8.12] Las cuentas del banco con su marca «recibe cobros de crédito» (D-A4), quién la puso y cuándo. Sólo lee.' })
+  cuentas(): Promise<CuentaCobrosDeCreditoDto[]> {
+    return this.svc.cuentasCobrosDeCredito();
+  }
+
+  @Put('cuentas/:id/cobros-de-credito')
+  @RequirePermissions(Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR)
+  @ApiOperation({ summary: '[CAU.8.12] Crédito pone ({ since: YYYY-MM-DD }) o quita ({ since: null }) la marca «recibe cobros de crédito» de una cuenta (D-A4). Repetirlo deja lo mismo.' })
+  marcarCuenta(@Param('id') id: string, @Body() body?: MarcaCobrosDeCreditoDto): Promise<CuentaCobrosDeCreditoDto> {
+    if (!body || !('since' in body) || (body.since !== null && typeof body.since !== 'string')) throw new BadRequestException('Falta since: YYYY-MM-DD, o null para quitar la marca');
+    return this.svc.marcarCobrosDeCredito(id, body.since);
+  }
+
   @Post(':lineKey/registrar')
   @HttpCode(200)
   @RequirePermissions(Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR)
-  @ApiOperation({ summary: '[CAU.1.3] Registra en Kepler el cobro CFDI del depósito (Kepler lo timbra). La propuesta la recalcula el servidor; repetirlo no duplica. Con { ensayo: true } corre los pasos previos sin DocNew. [CAU.4.5] Con { allocation } registra el reparto entre facturas que escogió la persona.' })
+  @ApiOperation({ summary: '[CAU.1.3] Registra en Kepler el cobro CFDI del depósito (Kepler lo timbra). La propuesta la recalcula el servidor; repetirlo no duplica. Con { ensayo: true } corre los pasos previos sin DocNew. [CAU.4.5] Con { allocation } registra el reparto entre facturas que escogió la persona. [CAU.8.12] En un depósito sin cliente, allocation lleva el cliente que asignó Crédito.' })
   registrar(@Param('lineKey') lineKey: string, @Body() body?: { ensayo?: boolean; allocation?: CobroAllocationDto }): Promise<RegistroCobroClienteDto> {
     return this.svc.registrar(lineKey, body?.ensayo === true, 'clic', leerReparto(body?.allocation));
   }

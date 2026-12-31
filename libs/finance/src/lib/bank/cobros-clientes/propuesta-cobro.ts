@@ -60,8 +60,8 @@ export interface ClienteDeSucursal {
   nombre?: string | null;
 }
 
-/** Cómo se reconoció al cliente. */
-export type ReconocidoPor = 'codigo' | 'rfc';
+/** Cómo se reconoció al cliente. `[CAU.8.12]` `persona`: el depósito no lo decía y lo asignó Crédito. */
+export type ReconocidoPor = 'codigo' | 'rfc' | 'persona';
 
 /** Por qué un depósito no sale solo. Cada motivo es una pregunta distinta que contesta una persona. */
 export type MotivoAMano =

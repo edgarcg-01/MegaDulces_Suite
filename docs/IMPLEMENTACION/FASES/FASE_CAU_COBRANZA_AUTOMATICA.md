@@ -1007,7 +1007,7 @@ FICHA: Cobros › Asignar cliente
 6. Heredado:   proponerCobro se detiene en «sin_referencia» (hoy sólo se cuenta); repartirCobro reparte sólo con
                cliente claro; registrar-cobro.motor y .kepler escriben el cobro con interruptor por sucursal y
                bitácora (de ahí la marca «La Suite»); la revisión de cobros de Kepler del mismo importe ya existe
-7. Decisiones: D-A1 a D-A3 (abajo) y D-A4 (pendiente, sale de R1)
+7. Decisiones: D-A1 a D-A4 (abajo)
 8. Rebanadas:  R1 medir el universo (C0) · R2 el servidor (C1–C2) · R3 la pantalla con sus estados (C3) ·
                R4 una persona de Crédito con su cuenta en una sucursal (C4)
 9. Pruebas:    ya capturado a mano (frena) · cliente sin factura de ese importe (pasa al reparto) · dos personas
@@ -1042,7 +1042,34 @@ se pagaron contra varias facturas: van por la búsqueda y el reparto.
 - La tabla de cuentas no dice cuál recibe cobros de crédito (`finance.bank_accounts.kind` es «bank» en todas y
   `kepler_link` está vacío): D-A1 necesita ese dato con dueño.
 
-**D-A4 (pendiente):** qué cuentas entran y cómo se guarda. Recomendación: una marca «recibe cobros de crédito» en
-cada cuenta, que pone Crédito (ley 5: una regla es un dato con dueño; pide una migración que aprueba Edgar). Se
-arranca con las seis cuentas casi sólo de crédito; las mixtas entran cuando la pantalla deje marcar «no es de un
-cliente».
+**D-A4 (firmada por Edgar el 2026-12-31, como se recomienda):** cada cuenta lleva una marca «recibe cobros de
+crédito», que pone Crédito (ley 5: una regla es un dato con dueño). Es una fecha, no un sí/no: desde ese día sus
+depósitos sin clave entran a «Sin cliente», y el atraso que Crédito ya capturó a mano no. Se arranca con las seis
+cuentas casi sólo de crédito; las mixtas entran cuando la pantalla deje marcar «no es de un cliente».
+
+**R2 · el servidor (escrito el 2026-12-31, sin empujar):**
+
+- Migración `cau812_cuentas_que_reciben_cobros_de_credito`: tres columnas en `finance.bank_accounts`
+  (`credit_collections_since`, `_set_by`, `_set_at`). No marca ninguna cuenta: el repo es público y los alias no se
+  escriben en él.
+- `GET finance/bank/cobros-clientes/sin-cliente`: los depósitos que pasan D-A1, cada uno con la factura que cuadra por
+  importe (si hay una sola) y los cobros de Kepler del mismo importe entre un día antes y cinco después.
+- `GET …/cuentas` y `PUT …/cuentas/:id/cobros-de-credito`: Crédito pone o quita la marca, con su nombre y la hora.
+- El registro de siempre (`POST …/:lineKey/registrar` con el reparto) acepta el cliente que eligió Crédito sólo si el
+  depósito no trae clave ni RFC, lo pidió una persona (D-A2) y pasa D-A1 en el servidor. Si Kepler ya tiene un cobro de
+  ese cliente por ese importe, se niega. Lo demás (factura fiscal, PPD, viva, la suma al centavo) es el reparto de CAU.4.5.
+- La llave es la de registrar cobros (D-A3); poner la marca usa la misma.
+
+**Lo medido en R2:**
+
+- **Sombra de diciembre**, con el código nuevo y los datos de prod leídos en sólo lectura: la Suite propone una sola
+  factura en 315 de los 2,807 depósitos sin clave. De las 221 que Crédito cobró a mano, 211 fueron al cliente que la
+  Suite propone (95 de cada 100, lo mismo que R1). Hoy sólo 27 de las 315 saldrían registrables: 248 porque Crédito ya
+  saldó la factura a mano (en tiempo real no estaría saldada) y 40 porque la factura no es fiscal y su cobro se captura
+  en Kepler.
+- **La lectura de «ya ligado»** se ejerció en prod como `app_runtime`, en una transacción de sólo lectura: escrita como
+  `EXISTS` por renglón pasaba de 60 segundos; calculada una vez y unida tarda 75 ms y cuenta lo mismo (2,825 ligados).
+- ⛔ **NO MEDIDO:** escribir la marca contra la base real con el rol de la app (la columna no existe hasta aplicar la
+  migración); el método de pago (PPD o PUE) no entró a la sombra; el job de pruebas contra Postgres del CI sólo arma
+  las tablas de caja y no corre nada de Bancos. La primera escritura de la marca, en R4, es la prueba con gente y se
+  mira en la base al momento.

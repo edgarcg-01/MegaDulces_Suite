@@ -39,6 +39,12 @@ export function propuestaDelDeposito(hechos: HechosCobrosClientes, lineKey: stri
   return d ? propuestaDe(hechos, facturasPorCuenta(hechos), d) : null;
 }
 
+/** `[CAU.8.12]` La propuesta de varios depósitos a la vez (la misma que `propuestaDelDeposito`), sin rearmar la cartera por cada uno. */
+export function propuestasDeLosDepositos(hechos: HechosCobrosClientes, lineKeys: ReadonlySet<string>): Map<string, PropuestaCobro> {
+  const porCuenta = facturasPorCuenta(hechos);
+  return new Map(hechos.depositos.filter((d) => lineKeys.has(d.line_key)).map((d) => [d.line_key, propuestaDe(hechos, porCuenta, d)]));
+}
+
 export function armarCobrosClientes(hechos: HechosCobrosClientes, desde: string, hasta: string): CobrosClientesDto {
   const porCuenta = facturasPorCuenta(hechos);
   const nombres = new Map<string, string>();

@@ -48,8 +48,8 @@ export interface CobroClienteDto {
   evidencia: string | null;
   estado: 'lista' | 'a_mano';
   motivo: MotivoCobroAManoDto | null;
-  /** Cómo se reconoció al cliente. */
-  por: 'codigo' | 'rfc' | null;
+  /** Cómo se reconoció al cliente. `[CAU.8.12]` `persona`: lo asignó Crédito. */
+  por: 'codigo' | 'rfc' | 'persona' | null;
   sucursal: string | null;
   cliente: string | null;
   /** El nombre del cliente en la ficha de Kepler de SU sucursal (`kdud.c3`); null = la ficha no lo tiene. */
@@ -305,6 +305,67 @@ export interface CobrosEscritosPorSuiteDto {
   hoy: { tope: number; usados: number };
   /** A partir de cuántas horas un `escrito` sin timbre es un problema (el mismo umbral de la campana). */
   desde_horas: number;
+}
+
+/**
+ * `[CAU.8.12]` Lo que la Suite propone para un depósito sin cliente, por su importe: la única factura viva (en la cartera
+ * de todas las sucursales, con el saldo del día del depósito) que cuadra al centavo. D-A2: siempre pide un clic.
+ */
+export type PropuestaPorImporteDto =
+  | { estado: 'una'; sucursal: string; cliente: string; cliente_nombre: string | null; docto: string; saldo: number; se_puede_registrar: boolean; por_que_no: string | null }
+  | { estado: 'ninguna' }
+  | { estado: 'varias'; cuantas: number };
+
+/** `[CAU.8.12]` Un cobro de Kepler del mismo importe, entre un día antes y cinco después: quizá Crédito ya lo capturó. */
+export interface CobroIgualEnKeplerDto {
+  sucursal: string;
+  folio: string;
+  cliente: string;
+  cliente_nombre: string | null;
+  total: number;
+  fecha: string;
+}
+
+/** `[CAU.8.12]` Un depósito sin clave ni RFC de una cuenta que recibe cobros de crédito, que nadie ha ligado ni registrado. */
+export interface DepositoSinClienteDto {
+  renglon_banco: string;
+  fecha_banco: string;
+  importe: number;
+  /** Concepto y referencia del banco, como llegaron. */
+  textos: string[];
+  /** La cuenta del banco por su alias. */
+  cuenta: string;
+  propuesta: PropuestaPorImporteDto;
+  /** Vacío = Kepler no tiene ningún cobro igual. Con uno o más, la pantalla avisa antes de registrar. */
+  cobros_iguales: CobroIgualEnKeplerDto[];
+}
+
+/** `[CAU.8.12]` Lo que contesta `GET finance/bank/cobros-clientes/sin-cliente`. */
+export interface DepositosSinClienteDto {
+  desde: string;
+  hasta: string;
+  renglones: DepositoSinClienteDto[];
+  /** Cuántas cuentas reciben hoy cobros de crédito: con 0, el grupo está vacío porque nadie las ha marcado (D-A4). */
+  cuentas_marcadas: number;
+  /** Las sucursales donde hoy se puede registrar desde la Suite. */
+  registro_activo: string[];
+  cartera_al: string | null;
+}
+
+/** `[CAU.8.12]` Una cuenta del banco y su marca de cobros de crédito (D-A4), con quién la puso y cuándo. */
+export interface CuentaCobrosDeCreditoDto {
+  id: string;
+  cuenta: string;
+  banco: string | null;
+  /** Desde qué día sus depósitos sin clave entran a «Sin cliente». `null` = no recibe cobros de crédito. */
+  desde: string | null;
+  puesta_por: string | null;
+  puesta_el: string | null;
+}
+
+/** `[CAU.8.12]` Lo que manda Crédito para poner (`since`) o quitar (`null`) la marca. */
+export interface MarcaCobrosDeCreditoDto {
+  since: string | null;
 }
 
 /**

@@ -1,10 +1,13 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import type {
-  CobrosClientesDto, CobrosDeClienteDto, CobrosEscritosPorSuiteDto, CobrosSinTimbreDto, PagosPendientesDto, RegistroCobroClienteDto,
+  CobrosClientesDto, CobrosDeClienteDto, CobrosEscritosPorSuiteDto, CobrosSinTimbreDto, CuentaCobrosDeCreditoDto, DepositosSinClienteDto, PagosPendientesDto,
+  RegistroCobroClienteDto,
 } from '@megadulces/contracts';
 import type { Knex } from 'knex';
 
+import { armarSinCliente, asignarCliente, porQueNoSeAsigna } from './asignar-cliente';
+import { leerCuentaDelRenglon, leerCuentasConMarca, leerCuentasDeLosDepositos, marcarCuenta, type CuentaDelRenglon } from './asignar-cliente.query';
 import {
   armarCobrosClientes, candidatosRepartoSinClic, candidatosSinClic, cobroDelDepositoEnKepler, conRegistro, conReparto, cuentasParaRepartir, facturasDeLaCuenta, facturasParaRepartir, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta,
 } from './cobros-clientes.armado';
@@ -159,6 +162,51 @@ export class CobrosClientesService {
     return { desde, hasta, cobros, hoy: { tope: this.kepler.topeSinClic(), usados: await this.intentosSinClicDeHoy(hasta) }, desde_horas: HORAS_PARA_AVISAR };
   }
 
+  /**
+   * `[CAU.8.12]` El grupo «Sin cliente»: los depósitos sin clave ni RFC de las cuentas que reciben cobros de crédito
+   * (D-A4), que la conciliación no ligó y la Suite no registró (D-A1), con la propuesta por importe y los cobros
+   * iguales de Kepler. Lee lo mismo que la bandeja (3 a 5 s): la pantalla lo pide aparte.
+   */
+  async sinCliente(desde: string, hasta: string): Promise<DepositosSinClienteDto> {
+    if (!FECHA.test(desde) || !FECHA.test(hasta) || desde > hasta) throw new BadRequestException('date_from y date_to: YYYY-MM-DD, en orden');
+    const dias = (Date.parse(`${hasta}T12:00:00Z`) - Date.parse(`${desde}T12:00:00Z`)) / 86_400_000;
+    if (dias > DIAS_MAXIMOS) throw new BadRequestException(`el rango es de ${DIAS_MAXIMOS} días como máximo`);
+    const tenantId = this.tenantCtx.requireTenantId();
+    const registro_activo = this.kepler.encendidas().sort();
+    const leido = await this.tk.run(tenantId, async (trx) => {
+      const marcadas = (await leerCuentasConMarca(trx)).filter((c) => c.desde).length;
+      const cuentas = marcadas ? await leerCuentasDeLosDepositos(trx, desde, hasta) : new Map<string, CuentaDelRenglon>();
+      if (!cuentas.size) return { marcadas, cuentas, hechos: null, registros: new Map() };
+      return { marcadas, cuentas, hechos: await leerHechosCobrosClientes(trx, tenantId, desde, hasta), registros: await registrosDelRango(trx, desde, hasta) };
+    });
+    if (!leido.hechos) return { desde, hasta, renglones: [], cuentas_marcadas: leido.marcadas, registro_activo, cartera_al: null };
+    const renglones = armarSinCliente(leido.hechos, leido.cuentas, new Set(leido.registros.keys()));
+    return { desde, hasta, renglones, cuentas_marcadas: leido.marcadas, registro_activo, cartera_al: leido.hechos.cartera_al };
+  }
+
+  /** `[CAU.8.12]` Las cuentas del banco con su marca de cobros de crédito (D-A4). */
+  async cuentasCobrosDeCredito(): Promise<CuentaCobrosDeCreditoDto[]> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(tenantId, (trx) => leerCuentasConMarca(trx));
+  }
+
+  /** `[CAU.8.12]` Crédito pone (desde un día) o quita (`null`) la marca de una cuenta. Repetirlo deja lo mismo. */
+  async marcarCobrosDeCredito(id: string, since: string | null): Promise<CuentaCobrosDeCreditoDto> {
+    const cuentaId = String(id ?? '').trim();
+    if (!/^[0-9a-f-]{36}$/i.test(cuentaId)) throw new BadRequestException('La cuenta no es válida');
+    if (since !== null && (!FECHA.test(since) || Number.isNaN(Date.parse(`${since}T12:00:00Z`)))) throw new BadRequestException('since: YYYY-MM-DD, o null para quitar la marca');
+    if (since !== null && since > ahoraMx().hoy) throw new BadRequestException('La marca no puede empezar en un día que no ha llegado');
+    const tenantId = this.tenantCtx.requireTenantId();
+    const actor = this.tenantCtx.get()?.userId ?? null;
+    return this.tk.run(tenantId, async (trx) => {
+      if (!(await marcarCuenta(trx, cuentaId, since, actor))) throw new NotFoundException('La cuenta no existe o no es de banco');
+      const c = (await leerCuentasConMarca(trx)).find((x) => x.id === cuentaId);
+      if (!c) throw new NotFoundException('La cuenta no existe o no es de banco');
+      this.logger.log(`[CAU.8.12] ${c.cuenta}: ${since ? `recibe cobros de crédito desde ${since}` : 'ya no recibe cobros de crédito'} (por ${actor ?? 'nadie'})`);
+      return c;
+    });
+  }
+
   async sinTimbre(): Promise<CobrosSinTimbreDto> {
     const tenantId = this.tenantCtx.requireTenantId();
     const escritas = await this.tk.run(tenantId, (trx) => leerAltasEscritas(trx));
@@ -255,8 +303,18 @@ export class CobrosClientesService {
           importe: base.importe, fecha_banco: renglon.fecha,
         }, hechos.cobros)
         : null;
-      if (yaEnKepler) {
+      // `[CAU.8.12]` Un depósito sin clave ni RFC: el cliente lo asigna Crédito, sólo con clic (D-A2) y sólo si pasa D-A1
+      // aquí, en el servidor: su cuenta recibe cobros de crédito y la conciliación no lo ligó a otro documento.
+      const sinCliente = !!reparto && base.estado === 'a_mano' && base.motivo === 'sin_referencia';
+      const noSeAsigna = sinCliente ? porQueNoSeAsigna({ base, fecha: renglon.fecha, origen, cuenta: await leerCuentaDelRenglon(trx, key) }) : null;
+      if (noSeAsigna) {
+        negado = noSeAsigna;
+      } else if (yaEnKepler) {
         negado = `Kepler ya tiene este depósito: el cobro ${yaEnKepler.folio} por $${Number(yaEnKepler.total).toFixed(2)}. No se reparte otra vez`;
+      } else if (reparto && sinCliente) {
+        const deposito = hechos.depositos.find((x) => x.line_key === key);
+        const r = asignarCliente(base, deposito?.textos ?? [], reparto, facturasDeLaCuenta(hechos, String(reparto.sucursal ?? '').trim(), String(reparto.cliente ?? '')));
+        if (r.ok) propuesta = r.propuesta; else negado = r.motivo;
       } else if (reparto) {
         const deposito = hechos.depositos.find((x) => x.line_key === key);
         const r = repartirCobro(base, deposito?.textos ?? [], reparto, facturasDeLaCuenta(hechos, String(reparto.sucursal ?? '').trim(), String(reparto.cliente ?? '')));
