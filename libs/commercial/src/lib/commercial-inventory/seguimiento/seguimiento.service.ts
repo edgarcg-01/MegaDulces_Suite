@@ -33,8 +33,10 @@ import {
   LISTA_PARADA,
   LISTA_SUSTITUIDA,
   LISTAS_SEGUIMIENTO,
+  NEGATIVOS_CADA_MIN,
   diasVencida,
   leerRecuento,
+  negativosApagados,
   prioridad,
   pulsoDeLaLista,
   sePuedeTomar,
@@ -47,10 +49,10 @@ import { InventoryMonitorGateway } from '../inventory-monitor.gateway';
 import { AjusteKeplerService } from '../ajuste-kepler/ajuste-kepler.service';
 import { anteLaRectificacion } from '../ajuste-kepler/prevencion-del-ajuste';
 import {
-  agregarNegativos, designarPersonas, ErrorDelSeguimiento, leerNegativosPorContar, sembrarSeguimiento, terminarSiToca as terminarLaListaSiToca,
+  agregarNegativos, desdeCuandoHayNegativosNuevos, designarPersonas, elAjusteYaEstaEnKepler, ErrorDelSeguimiento, leerNegativosPorContar, sembrarSeguimiento, terminarSiToca as terminarLaListaSiToca,
   type Designacion, type NegativoPorContar, type Siembra,
 } from './seguimiento.db';
-import { capturaEnBase, leerCaptura } from './captura';
+import { capturaEnBase, leerCaptura, leerOtrasUbicaciones, type CapturaEnBase } from './captura';
 import { armarRecorrido, indexarMapa, ordenDeAtencion, paradasDeLaTarea, paradasQueFaltan, rutaConElApartado, type UbicacionDelMapa } from './recorrido';
 
 const SEG = 'commercial.inventory_count_followups';
@@ -361,7 +363,15 @@ export interface CountFollowUpStopDto {
   quantity?: number;
   unit?: string;
   parts?: { unit: string; quantity: number }[];
+  /**
+   * `[ICR.SEG.31]` Las otras ubicaciones donde la persona encontró el mismo producto («me manda a tienda y también hay en
+   * bodega»), cada una con lo que hay ahí. Se guardan con ésta o no se guarda ninguna.
+   */
+  also?: { bin_code?: string; quantity?: number; unit?: string; parts?: { unit: string; quantity: number }[] }[];
 }
+
+/** `[ICR.SEG.31]` Una ubicación de la sucursal: `zone` = `T` tienda, `B` bodega. */
+export interface FollowUpPlace { code: string; zone: string | null; aisle: string | null }
 
 export interface CountedFollowUpStop {
   stop: { task_id: string; bin_code: string | null; quantity: number; unit: string; unit_factor: number; repeated: boolean };
@@ -1207,6 +1217,7 @@ export class SeguimientoService {
    */
   async miRecorrido(): Promise<MyFollowUpRoute> {
     const uid = this.userId();
+    await this.buscarNegativosAlAbrir(uid);
     return this.tk.run(async (trx) => {
       await this.deUnaEnUna(trx, uid);
       return this.conElSiguienteApartado(trx, uid, await this.recorridoDe(trx, uid), true);
@@ -1338,6 +1349,10 @@ export class SeguimientoService {
    * `bin_code` en nulo = «Lo que no tiene lugar»: sólo para un producto sin ubicación en el mapa (DS15). Una ubicación
    * que no está en el mapa del producto es «lo vi en otro lugar»: se suma, pero no reemplaza a las del mapa.
    * Doble clic: la misma parada con la misma suma devuelve lo mismo; otra suma se rechaza.
+   *
+   * `[ICR.SEG.31]` Con `also`, el producto se guarda en todas sus ubicaciones a la vez, en esta transacción (Edgar, 2026-12-31: «me
+   * manda a tienda pero yo sé que existe en bodega»). ⛔ Una por una no servía: al guardar el último lugar del mapa el producto
+   * cierra (DS24) y la bodega ya no se podía agregar.
    */
   async contarParada(taskId: string, dto: CountFollowUpStopDto): Promise<CountedFollowUpStop> {
     const uid = this.userId();
@@ -1345,6 +1360,8 @@ export class SeguimientoService {
     const leida = leerCaptura(dto);
     if ('error' in leida) throw new BadRequestException(leida.error);
     const codigo = dto.bin_code === null || dto.bin_code === undefined ? null : String(dto.bin_code).trim() || null;
+    const otras = leerOtrasUbicaciones(dto.also);
+    if ('error' in otras) throw new BadRequestException(otras.error);
     const delFolio = await this.tk.run(async (trx) => {
       const r = (await trx(RECUENTOS).where({ id: taskId }).whereIn('list', [...LISTAS_SEGUIMIENTO]).first('count_id')) as { count_id: string } | undefined;
       if (r) await this.terminarSiToca(trx, r.count_id, uid);
@@ -1357,15 +1374,27 @@ export class SeguimientoService {
       const t = await this.tareaParaContar(trx, taskId);
       const { u, captura } = await this.capturaDeLaTarea(trx, t, leida.partes);
       const bin = codigo ? await this.ubicacionDelAlmacen(trx, t.warehouse_id, codigo) : null;
+      const lugares: { bin: { id: string; code: string } | null; captura: CapturaEnBase }[] = [{ bin, captura }];
+      for (const o of otras.lugares) {
+        const b = await this.ubicacionDelAlmacen(trx, t.warehouse_id, o.codigo);
+        if (lugares.some((x) => x.bin?.id === b.id)) throw conflicto('UBICACION_REPETIDA', `La ubicación ${b.code} viene dos veces: anota ahí todo lo que hay.`);
+        const c = capturaEnBase(o.partes, u.base, u.unidades);
+        if ('sinEquivalencia' in c) throw conflicto('UNIDAD_SIN_EQUIVALENCIA', c.sinEquivalencia);
+        lugares.push({ bin: b, captura: c });
+      }
 
       // Doble clic: la parada ya está. Misma suma en la unidad base = la misma captura.
-      const ya = (await trx(RECUENTOS)
-        .where({ parent_id: t.id, list: LISTA_PARADA })
-        .whereRaw(`coalesce(bin_id, '00000000-0000-0000-0000-000000000000'::uuid) = coalesce(?::uuid, '00000000-0000-0000-0000-000000000000'::uuid)`, [bin?.id ?? null])
-        .first('quantity', 'qty_unit', 'qty_factor', 'recounted_by')) as { quantity: string; qty_unit: string; qty_factor: string; recounted_by: string } | undefined;
-      if (ya) {
-        if (ya.recounted_by !== uid || num(ya.quantity) !== captura.cantidad)
-          throw conflicto('PARADA_YA_CONTADA', 'Ese producto ya está contado en este lugar; lo asentado no se cambia. Avisa a Prevención si te equivocaste.');
+      const yaEstan = (await trx(RECUENTOS).where({ parent_id: t.id, list: LISTA_PARADA })
+        .select('bin_id', 'quantity', 'qty_unit', 'qty_factor', 'recounted_by')) as { bin_id: string | null; quantity: string; qty_unit: string; qty_factor: string; recounted_by: string }[];
+      const yaDe = (b: { id: string } | null) => yaEstan.find((x) => (x.bin_id ?? null) === (b?.id ?? null));
+      for (const l of lugares) {
+        const ya = yaDe(l.bin);
+        if (ya && (ya.recounted_by !== uid || num(ya.quantity) !== l.captura.cantidad))
+          throw conflicto('PARADA_YA_CONTADA', `Ese producto ya está contado en ${l.bin && l.bin !== bin ? l.bin.code : 'este lugar'}; lo asentado no se cambia. Avisa a Prevención si te equivocaste.`);
+      }
+      const nuevos = lugares.filter((l) => !yaDe(l.bin));
+      if (!nuevos.length) {
+        const ya = yaDe(bin) as { qty_unit: string; qty_factor: string };
         return this.respuestaDeParada(trx, uid, t, codigo, captura.cantidad, ya.qty_unit, num(ya.qty_factor) ?? captura.factor, true);
       }
 
@@ -1377,28 +1406,29 @@ export class SeguimientoService {
 
       const kepler = await this.keplerAhora(trx, t.warehouse_id, t.product_id);
       const ahora = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t as Date;
-      const nota = notaDelRecuento(ahora, captura.tecleado, captura.cantidad, u.base, bin?.code ?? null, uid);
-      await trx(RECUENTOS).insert({
+      const notaDe = (l: (typeof lugares)[number]) => notaDelRecuento(ahora, l.captura.tecleado, l.captura.cantidad, u.base, l.bin?.code ?? null, uid);
+      const nota = nuevos.map(notaDe).join('\n');
+      await trx(RECUENTOS).insert(nuevos.map((l) => ({
         tenant_id: trx.raw('public.current_tenant_id()'),
         count_id: t.count_id,
         list: LISTA_PARADA,
         parent_id: t.id,
-        bin_id: bin?.id ?? null,
+        bin_id: l.bin?.id ?? null,
         status: 'hecha',
-        quantity: captura.cantidad,
-        qty_unit: captura.unidad,
-        qty_factor: captura.factor,
-        qty_factor_source: captura.fuente,
+        quantity: l.captura.cantidad,
+        qty_unit: l.captura.unidad,
+        qty_factor: l.captura.factor,
+        qty_factor_source: l.captura.fuente,
         recounted_by: uid,
         recounted_at: ahora,
         book_qty: kepler,
         book_read_at: kepler === null ? null : ahora,
-        note: nota,
+        note: notaDe(l),
         created_by: uid,
         created_at: ahora,
         updated_by: uid,
         updated_at: ahora,
-      });
+      })));
       // La nota de la tarea lleva cada parada en el formato de siempre: Prevención la lee en «Qué pasó» sin cambiar nada.
       await trx(RECUENTOS).where({ id: t.id }).update({ note: trx.raw(`concat_ws(chr(10), NULLIF(note, ''), ?::text)`, [nota]), updated_at: ahora, updated_by: uid });
 
@@ -1490,7 +1520,71 @@ export class SeguimientoService {
       | { status: string; vencio: boolean }
       | undefined;
     if (h?.status === 'abierta' && h.vencio) await this.cerrarLasCompletas(trx, countId, actor);
+    // `[ICR.SEG.30]` Antes de terminar, los negativos que salieron mientras se contaba.
+    if (h?.status === 'abierta' && !h.vencio) {
+      const viva = await trx(RECUENTOS).where({ count_id: countId }).whereIn('list', [...LISTAS_SEGUIMIENTO]).whereIn('status', VIVAS).first('id');
+      if (!viva) await this.entranSolos(trx, countId);
+    }
     return terminarLaListaSiToca(trx, countId, actor);
+  }
+
+  // ── `[ICR.SEG.30]` Los negativos entran solos ─────────────────────────────────────────────────────────────
+
+  /** Cuándo se buscaron por última vez, por folio. En memoria a propósito: si se pierde, sólo se busca una vez de más. */
+  private readonly negativosBuscados = new Map<string, number>();
+
+  /**
+   * **Al abrir la lista en la sucursal** (Edgar, 2026-12-31: «siempre hay que mandar a re-contar a sus negativos»). Sin cron: lo dispara
+   * quien va a contar, y como mucho cada `NEGATIVOS_CADA_MIN` por folio, porque cada aviso hace que todos los teléfonos la vuelvan a pedir.
+   *
+   * ⛔ Nunca impide contar: si falla, queda en la bitácora y la lista se abre como estaba.
+   */
+  private async buscarNegativosAlAbrir(uid: string): Promise<void> {
+    try {
+      const folios = await this.tk.run(async (trx) => (await trx(`${SEG} as h`)
+        .join('commercial.inventory_counts as c', 'c.id', 'h.count_id').join('identity.users as u', 'u.warehouse_id', 'c.warehouse_id')
+        .where({ 'u.id': uid, 'h.status': 'abierta' }).whereRaw('clock_timestamp() < h.due_at').select('h.count_id')) as { count_id: string }[]);
+      for (const { count_id: id } of folios) {
+        const antes = this.negativosBuscados.get(id) ?? 0;
+        if (Date.now() - antes < NEGATIVOS_CADA_MIN * 60_000) continue;
+        this.negativosBuscados.set(id, Date.now());
+        // Se pregunta sin candado; sólo si falta alguno se toma, para no detener a quien está guardando un conteo.
+        if (!(await this.tk.run((trx) => desdeCuandoHayNegativosNuevos(trx, id)))) continue;
+        const una = await this.tk.run(async (trx) => {
+          await candado13(trx, id);
+          return this.entranSolos(trx, id);
+        });
+        if (una) this.avisar(id, una, 'libre', null);
+      }
+    } catch (e) {
+      this.logger.warn(`[ICR.SEG.30] no se pudieron buscar los negativos nuevos: ${(e as Error).message}`);
+    }
+  }
+
+  /**
+   * **Entran a la lista los negativos que le faltan**, con el candado del folio puesto. Devuelve una de sus tareas, o `null` si no entró
+   * ninguno. Cada producto entra una sola vez por lista. ⛔ El que el inventario sí encontró espera a que su ajuste llegue a Kepler.
+   *
+   * En un punto de guardado: si la búsqueda falla, el conteo que la disparó se guarda igual.
+   */
+  private async entranSolos(trx: Knex.Transaction, id: string): Promise<string | null> {
+    try {
+      return await trx.transaction(async (sp) => {
+        const desde = await desdeCuandoHayNegativosNuevos(sp, id);
+        if (!desde) return null;
+        const n = await this.negativosDelFolio(sp, id, desde);
+        if (negativosApagados(await this.sucursalDe(sp, n.lista.warehouse_id))) return null;
+        const enKepler = n.productos.some((p) => p.lista !== LISTA_BUSCAR) && (await elAjusteYaEstaEnKepler(sp, id));
+        const entran = n.productos.filter((p) => p.lista === LISTA_BUSCAR || enKepler);
+        if (!entran.length) return null;
+        const a = await agregarNegativos(sp, id, entran, null, `Entró solo: está en negativo en Kepler y tuvo salida desde el ${desde}, después del inventario.`);
+        this.logger.log(`[ICR.SEG.30] ${id}: ${entran.length} negativo(s) entraron solos a la lista.`);
+        return a.una_tarea;
+      });
+    } catch (e) {
+      this.logger.warn(`[ICR.SEG.30] ${id}: no se pudieron agregar los negativos nuevos: ${(e as Error).message}`);
+      return null;
+    }
   }
 
   /** Dónde dice el mapa que está el producto de la tarea (la misma columna que ve la persona en su lista). */
@@ -1613,6 +1707,23 @@ export class SeguimientoService {
       // `[ICR.SEG.23]` Si ya era suyo no hay novedad. Cada aviso hace que TODOS los teléfonos vuelvan a pedir su lista.
       if (!(t.status === 'tomada' && t.taken_by === uid)) this.avisar(t.count_id, taskId, 'tomada', (await this.nombres(trx, [uid])).get(uid) ?? null);
       return mias;
+    });
+  }
+
+  /**
+   * `GET follow-up-tasks/:taskId/places` — `[ICR.SEG.31]` Las ubicaciones de la sucursal del producto, para agregar otra sin escribir un
+   * código que no existe. Son las mismas que acepta `ubicacionDelAlmacen`: si aquí faltara una, el teléfono rechazaría un lugar bueno.
+   */
+  async lugares(taskId: string): Promise<FollowUpPlace[]> {
+    const uid = this.userId();
+    if (!UUID.test(taskId ?? '')) throw new BadRequestException('task_id inválido');
+    return this.tk.run(async (trx) => {
+      const t = (await trx(`${RECUENTOS} as r`).join('commercial.inventory_counts as c', 'c.id', 'r.count_id')
+        .where('r.id', taskId).whereIn('r.list', [...LISTAS_SEGUIMIENTO]).first('c.warehouse_id')) as { warehouse_id: string } | undefined;
+      if (!t) throw new NotFoundException('Esa tarea no existe.');
+      if (!(await this.esDeLaSucursal(trx, uid, t.warehouse_id, taskId))) throw new ForbiddenException('Ese producto es de otra sucursal.');
+      const filas = (await trx('commercial.warehouse_bins').where({ warehouse_id: t.warehouse_id }).orderBy('code').select('code', 'zona', 'pasillo')) as { code: string; zona: string | null; pasillo: string | null }[];
+      return filas.map((f) => ({ code: String(f.code).trim(), zone: f.zona, aisle: f.pasillo }));
     });
   }
 

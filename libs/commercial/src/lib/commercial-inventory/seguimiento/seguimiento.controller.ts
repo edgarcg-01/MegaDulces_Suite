@@ -17,6 +17,7 @@ import {
   type FollowUpRecountAgain,
   type FollowUpRectification,
   type FollowUpRemoval,
+  type FollowUpPlace,
   type MyFollowUpRoute,
   type MyFollowUpTask,
   type RecountAgainDto,
@@ -145,6 +146,12 @@ export class FollowUpTasksController {
     return this.service.miRecorrido();
   }
 
+  @Get(':taskId/places')
+  @ApiOperation({ summary: 'Las ubicaciones de la sucursal del producto, para agregar otra donde también está — ICR.SEG.31' })
+  places(@Param('taskId') taskId: string): Promise<FollowUpPlace[]> {
+    return this.service.lugares(taskId);
+  }
+
   @Post(':taskId/take')
   @ApiOperation({ summary: 'Apartar un producto antes de caminar hasta él; se suelta solo si no se cuenta — ICR.SEG.15' })
   take(@Param('taskId') taskId: string): Promise<MyFollowUpTask[]> {
@@ -152,7 +159,7 @@ export class FollowUpTasksController {
   }
 
   @Post(':taskId/stops')
-  @ApiOperation({ summary: 'Contar un producto en una parada del recorrido; la tarea cierra con la suma cuando todas sus ubicaciones están contadas — ICR.SEG.14' })
+  @ApiOperation({ summary: 'Contar un producto en una parada del recorrido y, si se quiere, en otras ubicaciones a la vez (also); la tarea cierra con la suma cuando todas sus ubicaciones están contadas — ICR.SEG.14' })
   countStop(@Param('taskId') taskId: string, @Body() dto: CountFollowUpStopDto): Promise<CountedFollowUpStop> {
     return this.service.contarParada(taskId, dto ?? {});
   }

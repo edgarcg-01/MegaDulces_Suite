@@ -2,7 +2,7 @@
  * `[ICR.SEG.2]` Las reglas puras del seguimiento: qué entra a la lista, en qué orden y a quién le toca. Los valores
  * esperados salen de las decisiones DS1, DS2 y DS5 (Edgar, 2026-12-09), calculados a mano, no del código.
  */
-import { elegirLaLista, LISTA_BUSCAR, LISTA_RECONTAR, prioridad, repartir, validarReglas, type RenglonDelCierre } from './seguimiento';
+import { elegirLaLista, LISTA_BUSCAR, LISTA_RECONTAR, negativosApagados, prioridad, repartir, validarReglas, type RenglonDelCierre } from './seguimiento';
 
 const renglon = (item_id: string, follow_up_group: string, abc_class: string | null, variance_value: number | null, counted_by: string[] | null = null): RenglonDelCierre =>
   ({ item_id, product_id: `p-${item_id}`, follow_up_group, abc_class, variance_value, counted_by });
@@ -97,5 +97,16 @@ describe('[ICR.SEG.2] repartir: un dueño por tarea, nunca quien lo contó, la c
   it('un dueño excluido (dato inconsistente) no la conserva', () => {
     const r = repartir([t('1', 900, ['ana'], 'ana')], ['ana', 'beto']);
     expect(Object.fromEntries(r.cambios)).toEqual({ '1': 'beto' });
+  });
+});
+
+describe('[ICR.SEG.30] negativosApagados: el interruptor por sucursal', () => {
+  it('sin variable, encendido: es la regla de Edgar', () => {
+    expect(negativosApagados('01', undefined)).toBe(false);
+    expect(negativosApagados('01', '')).toBe(false);
+  });
+  it('apaga sólo las nombradas, o todas con *', () => {
+    expect([negativosApagados('01', '01, 03'), negativosApagados('03', '01, 03'), negativosApagados('02', '01, 03')]).toEqual([true, true, false]);
+    expect([negativosApagados('02', '*'), negativosApagados(null, '*'), negativosApagados(null, '01')]).toEqual([true, true, false]);
   });
 });

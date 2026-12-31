@@ -214,7 +214,16 @@ export interface FollowUpCountedStop {
 }
 export interface MyFollowUpRoute { tasks: MyFollowUpTask[]; steps: FollowUpRouteStep[]; counted: FollowUpCountedStop[] }
 /** `bin_code: null` = «Lo que no tiene lugar» (sólo un producto sin ubicación en el mapa). */
-export interface CountFollowUpStop { bin_code: string | null; quantity?: number; unit?: string; parts?: { unit: string; quantity: number }[] }
+export interface CountFollowUpStop {
+  bin_code: string | null;
+  quantity?: number;
+  unit?: string;
+  parts?: { unit: string; quantity: number }[];
+  /** `[ICR.SEG.31]` Las otras ubicaciones donde también está: se guardan con ésta, o no se guarda ninguna. */
+  also?: { bin_code: string; quantity?: number; unit?: string; parts?: { unit: string; quantity: number }[] }[];
+}
+/** `[ICR.SEG.31]` Una ubicación de la sucursal: `zone` = `T` tienda, `B` bodega. */
+export interface FollowUpPlace { code: string; zone: string | null; aisle: string | null }
 export interface CountedFollowUpStop {
   stop: { task_id: string; bin_code: string | null; quantity: number; unit: string; unit_factor: number; repeated: boolean };
   /** `hecha` con la suma cuando ya se contaron todas sus ubicaciones; si no, las que faltan. */
@@ -283,6 +292,10 @@ export class SeguimientoApi {
   /** `[ICR.SEG.14]` Contar un producto en un lugar; la respuesta trae el recorrido que queda. */
   contarParada(taskId: string, body: CountFollowUpStop): Observable<CountedFollowUpStop> {
     return this.http.post<CountedFollowUpStop>(`${this.tareas}/${taskId}/stops`, body);
+  }
+  /** `[ICR.SEG.31]` Las ubicaciones de la sucursal del producto, para agregar otra. */
+  lugares(taskId: string): Observable<FollowUpPlace[]> {
+    return this.http.get<FollowUpPlace[]>(`${this.tareas}/${taskId}/places`);
   }
   /**
    * ⛔⛔ `[ICR.SEG.21]` **Apartar el producto que la pantalla acaba de mostrar** (DS21).

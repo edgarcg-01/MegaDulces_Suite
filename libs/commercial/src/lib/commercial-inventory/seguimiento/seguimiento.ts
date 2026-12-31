@@ -228,6 +228,19 @@ export function repartir(tareas: readonly TareaARepartir[], personas: readonly s
  */
 export const CADUCA_LA_TOMA_EN_MINUTOS = 15;
 
+/** `[ICR.SEG.30]` Cada cuánto, a lo más, se buscan negativos nuevos al abrir la lista de una sucursal. */
+export const NEGATIVOS_CADA_MIN = 30;
+
+/**
+ * `[ICR.SEG.30]` El interruptor por sucursal (ley 15) de los negativos que entran solos. Encendido de fábrica: es la regla de Edgar del
+ * 2026-12-31. `SEGUIMIENTO_NEGATIVOS_APAGADOS` = códigos de Kepler separados por coma («01,03»), o `*` para todas. El botón de
+ * Prevención no depende de esto.
+ */
+export function negativosApagados(sucursal: string | null, valor: string | undefined = process.env.SEGUIMIENTO_NEGATIVOS_APAGADOS): boolean {
+  const lista = (valor ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  return lista.includes('*') || (!!sucursal && lista.includes(sucursal.trim()));
+}
+
 /**
  * `[ICR.SEG.22]` **Lo empezado se queda con quien lo empezó** una jornada (8 h). Un producto con varios lugares ya
  * contado en uno no «caduca» a los 15 minutos: medido el 2026-12-28 en 8 Esquinas, 96 de 241 productos tienen más de

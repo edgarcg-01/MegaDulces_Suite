@@ -411,9 +411,10 @@ function conCuenta(opciones: OpcionDeFiltro[]): { value: string; texto: string }
     <!-- [ICR.SEG.29] Se dice cuántos son antes de mandarlos: es trabajo para la sucursal. -->
     <p-dialog [visible]="verNegativos()" (visibleChange)="$event || cerrarNegativos()" [modal]="true" header="Mandar negativos a contar"
               [style]="{ width: '30rem', maxWidth: '96vw' }" [dismissableMask]="!mandando()" [closable]="!mandando()" [closeOnEscape]="!mandando()">
-      <p>Productos de este inventario con existencia negativa en Kepler que no están en la lista.</p>
+      <p>Productos de este inventario con existencia negativa en Kepler que no están en la lista. Mientras la lista está abierta, los que salen después del inventario entran solos; aquí mandas los demás.</p>
       <label class="sg-campo" for="sg-neg-desde">Con salida desde</label>
-      <p-datepicker inputId="sg-neg-desde" [ngModel]="negDesde()" (ngModelChange)="leerNegativos($event)" [maxDate]="hoy" [readonlyInput]="true"
+      <!-- El campo no se teclea: fuera del orden de foco, o el diálogo lo enfoca al abrir y el calendario tapa el total. Con teclado, su botón. -->
+      <p-datepicker inputId="sg-neg-desde" [tabindex]="-1" iconAriaLabel="Cambiar la fecha" [ngModel]="negDesde()" (ngModelChange)="leerNegativos($event)" [maxDate]="hoy" [readonlyInput]="true"
                     [disabled]="mandando()" dateFormat="dd/mm/yy" [showIcon]="true" appendTo="body"></p-datepicker>
       <app-load-state [loading]="leyendoNegativos()" [error]="errorNegativos()" (retry)="leerNegativos(negDesde())">
         @if (negativos(); as n) {

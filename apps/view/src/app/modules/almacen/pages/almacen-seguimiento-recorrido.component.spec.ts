@@ -8,7 +8,7 @@ import type { CountedFollowUpStop, MyFollowUpRoute, MyFollowUpTask } from '../se
 /**
  * `[ICR.SEG.14]` «Buscar y recontar» por recorrido, montado con el HTTP falso: el pasillo y la ubicación arriba, un
  * producto a la vez, lo contado va al lugar donde se está, el cambio de pasillo se anuncia, «No hay aquí» con
- * confirmación, «Lo vi en otro lugar» con su ubicación, varias unidades (DS17), y nada de Kepler en pantalla.
+ * confirmación, varias unidades (DS17), y nada de Kepler en pantalla.
  * El producto es el de la foto de Edgar: pieza, paquete de 16 y caja de 320.
  */
 const tarea = (id: string, o: Partial<MyFollowUpTask> = {}): MyFollowUpTask => ({
@@ -172,26 +172,6 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent', () => {
     q.flush(contado(ruta(['T-A', 'T', 'A', [['TA040', ['t1']]]])));
     f.detectChanges();
     expect(texto()).toContain('Listo: CHOC OSCURO, no hay en TA033.');
-  });
-
-  it('«Lo vi en otro lugar» pide la ubicación, la manda, y vuelve al lugar de aquí con el campo vacío', async () => {
-    await montar(COMPLETA);
-    tocar('Lo vi en otro lugar');
-    expect(boton('No hay aquí')).toBeUndefined();
-    await teclear('input.bc-num', '2');
-    tocar('PAQ');
-    expect(boton('Guardar conteo')!.disabled).toBe(true); // falta dónde
-    await teclear('input.bc-texto', ' tz 001 ');
-    tocar('Guardar conteo');
-    const q = parada('t1');
-    expect(q.request.body).toEqual({ bin_code: 'TZ001', quantity: 2, unit: 'PAQ' });
-    q.flush(contado(COMPLETA));
-    f.detectChanges();
-    await f.whenStable();
-    expect(el().querySelector('.bc-bin')!.textContent!.trim()).toBe('TA033');
-    expect(el().querySelector('input.bc-texto')).toBeNull();
-    expect((el().querySelector('input.bc-num') as HTMLInputElement).value).toBe('');
-    expect(texto()).toContain('Listo: CHOC OSCURO, 2 paquetes en TZ001.');
   });
 
   it('⭐ DS17: 1 caja + 2 paquetes en un lugar se manda como dos partes, una sola vez aunque se toque dos veces', async () => {

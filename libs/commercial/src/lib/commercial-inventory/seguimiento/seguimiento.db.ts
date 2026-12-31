@@ -190,10 +190,60 @@ export async function leerNegativosPorContar(trx: Knex.Transaction, countId: str
 }
 
 /**
+ * `[ICR.SEG.30]` **¿Desde qué día se buscan los negativos que entran solos?** El siguiente al del corte (Edgar, 2026-12-31: «los que
+ * tuvieron salida después del inventario»); `null` = no hay nada que buscar: la lista no está abierta, ya venció, o no hay un solo
+ * negativo que le falte.
+ *
+ * ⛔ Va antes que `leerNegativosPorContar` porque ésa lee la vista entera del seguimiento: medido en prod el 2026-12-31, 1.1 s contra
+ * 0.14 s de ésta, y casi siempre no hay ninguno. Vencida, la lista ya no recibe más: si no, nunca cerraría y su rectificación nunca
+ * saldría.
+ */
+export async function desdeCuandoHayNegativosNuevos(trx: Knex.Transaction, countId: string): Promise<string | null> {
+  const { rows: hay } = await trx.raw(`SELECT to_regclass('analytics.v_kepler_negative_stock') IS NOT NULL AND to_regclass(?) IS NOT NULL AS ok`, [VISTA]);
+  if (hay[0]?.ok !== true) return null;
+  const f = (await trx(`${SEG} as h`).join('commercial.inventory_counts as c', 'c.id', 'h.count_id')
+    .where({ 'h.count_id': countId, 'h.status': 'abierta' }).whereRaw('clock_timestamp() < h.due_at')
+    .first('c.warehouse_id', trx.raw(`to_char((COALESCE(c.cut_at, c.created_at) AT TIME ZONE 'America/Mexico_City')::date + 1, 'YYYY-MM-DD') AS dia`))) as
+    { warehouse_id: string; dia: string } | undefined;
+  if (!f) return null;
+  const { rows } = await trx.raw(
+    `WITH neg AS MATERIALIZED (SELECT product_id FROM analytics.v_kepler_negative_stock WHERE warehouse_id = :almacen AND product_id IS NOT NULL AND ult_salida >= :dia::date)
+     SELECT EXISTS (SELECT 1 FROM neg JOIN commercial.inventory_count_items i ON i.count_id = :folio AND i.product_id = neg.product_id
+                     WHERE NOT EXISTS (SELECT 1 FROM ${RECUENTOS} r WHERE r.count_id = :folio AND r.item_id = i.id AND r.list = ANY(:listas::text[]))) AS falta`,
+    { almacen: f.warehouse_id, dia: f.dia, folio: countId, listas: [...LISTAS_SEGUIMIENTO] },
+  ) as { rows: { falta: boolean }[] };
+  return rows[0]?.falta === true ? f.dia : null;
+}
+
+/**
+ * `[ICR.SEG.30]` **¿El ajuste del inventario ya está en Kepler?** Mientras no, un producto que el inventario sí encontró sigue en
+ * negativo porque nadie ha escrito su conteo: mandarlo a contar otra vez sería trabajo de más.
+ *
+ * Piden las dos cosas: los documentos de inventario físico (`N`/`30`) ya se leen en el kárdex de la sucursal, y salieron hace más de
+ * una hora. ⛔ El lote «exportado» no basta (sólo dice que se descargó el archivo), ni el kárdex solo (la salida puede llegar minutos
+ * antes que la entrada y dejar todo en negativo).
+ */
+export async function elAjusteYaEstaEnKepler(trx: Knex.Transaction, countId: string): Promise<boolean> {
+  const salio = (await trx('commercial.inventory_adjustment_batches').where({ count_id: countId, seccion: 'folio' }).whereNull('contraajuste_de').whereNot('estado', 'contraajustado')
+    .first(trx.raw(`count(*) > 0 AND bool_and(estado <> 'generado') AND max(exportado_at) < clock_timestamp() - interval '1 hour' AS ok`))) as unknown as { ok: boolean | null } | undefined;
+  if (salio?.ok !== true) return false;
+  const { rows } = await trx.raw(
+    `SELECT EXISTS (SELECT 1 FROM commercial.inventory_counts c
+                      JOIN commercial.warehouses w ON w.id = c.warehouse_id
+                      JOIN kepler_ods.kdij j ON j.sucursal = btrim(w.kepler_code) AND btrim(j.c1) = btrim(w.kepler_code)
+                       AND j.c10 >= (COALESCE(c.cut_at, c.created_at) AT TIME ZONE 'America/Mexico_City')::date
+                       AND btrim(j.c4) = 'N' AND btrim(j.c6::text) = '30'
+                     WHERE c.id = ?) AS ok`, [countId]) as { rows: { ok: boolean }[] };
+  return rows[0]?.ok === true;
+}
+
+/**
  * **Agregarlos a la lista**, y volver a abrirla si ya había terminado: el trabajo nuevo trae su plazo completo desde hoy.
  * Cada tarea guarda quién la mandó y por qué (ley 3). Va con el candado del folio puesto por quien llama.
+ *
+ * `actor` en nulo = entraron solos (`[ICR.SEG.30]`): el plazo de la lista no se mueve, o cada negativo nuevo lo alargaría sin fin.
  */
-export async function agregarNegativos(trx: Knex.Transaction, countId: string, productos: readonly NegativoPorContar[], actor: string, nota: string): Promise<{ reabierta: boolean; vence: string; una_tarea: string | null }> {
+export async function agregarNegativos(trx: Knex.Transaction, countId: string, productos: readonly NegativoPorContar[], actor: string | null, nota: string): Promise<{ reabierta: boolean; vence: string; una_tarea: string | null }> {
   const enc = (await trx(SEG).where({ count_id: countId }).forUpdate().first('id', 'status', 'due_at')) as { id: string; status: string; due_at: Date | string } | undefined;
   if (!enc) throw new ErrorDelSeguimiento('el folio no tiene lista de seguimiento');
   if (!productos.length) return { reabierta: false, vence: new Date(enc.due_at).toISOString(), una_tarea: null };
@@ -205,7 +255,7 @@ export async function agregarNegativos(trx: Knex.Transaction, countId: string, p
   const [h] = (await trx(SEG).where({ id: enc.id }).update({
     status: 'abierta', closed_at: null, closed_by: null, close_reason: null,
     products_search: trx.raw('products_search + ?', [buscar]), products_recount: trx.raw('products_recount + ?', [productos.length - buscar]),
-    due_at: trx.raw(`GREATEST(due_at, ((date_trunc('day', clock_timestamp() AT TIME ZONE 'America/Mexico_City') + make_interval(days => days + 1)) AT TIME ZONE 'America/Mexico_City') - interval '1 second')`),
+    due_at: actor === null ? trx.ref('due_at') : trx.raw(`GREATEST(due_at, ((date_trunc('day', clock_timestamp() AT TIME ZONE 'America/Mexico_City') + make_interval(days => days + 1)) AT TIME ZONE 'America/Mexico_City') - interval '1 second')`),
     updated_at: trx.raw('clock_timestamp()'), updated_by: actor,
   }).returning('due_at')) as { due_at: Date | string }[];
   return { reabierta: enc.status !== 'abierta', vence: new Date(h.due_at).toISOString(), una_tarea: una.id };

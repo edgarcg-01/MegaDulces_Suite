@@ -488,6 +488,44 @@ quedan como están hasta que él lo pida.
 ⚠️ **Lo que no hace:** no escribe en Kepler. Y no se combina con subir negativos a cero por un documento aparte: la
 rectificación no ve los documentos de inventario físico, así que el mismo producto entraría dos veces.
 
+### S.6 Los negativos entran solos a la lista (`[ICR.SEG.30]`, 2026-12-31)
+
+**De dónde sale.** El botón de la S.5 depende de que alguien lo apriete, y mientras la sucursal cuenta sigue vendiendo: al día
+siguiente de mandar las dos primeras listas ya había más productos en negativo. Edgar, 2026-12-31: *«siempre hay que mandar a
+re-contar a sus negativos»*, y aprobó estas reglas el mismo día (**DS25**).
+
+| | |
+|---|---|
+| Cuándo entran | al abrir la lista en la sucursal (a lo más una búsqueda cada 30 minutos) y al contar el último producto, antes de que la lista termine. No hay tarea programada |
+| Cuáles | en negativo hoy en Kepler, con salida **después** del día del inventario, y que nunca han estado en esa lista |
+| Cuáles esperan | los que el inventario sí encontró, hasta que su ajuste esté en Kepler: ese ajuste los corrige. Que se haya descargado el archivo no basta; se busca el documento en el kárdex |
+| Hasta cuándo | hasta que venza la lista, **sin mover la fecha**. Sin ese límite la lista nunca cerraría y su rectificación nunca saldría |
+| Quién los mandó | nadie: «Qué pasó» dice «Entró solo», con la fecha desde la que se buscó |
+| Si la búsqueda falla | la lista se abre y el conteo se guarda igual; queda en la bitácora del servidor |
+| Cómo se apaga | variable `SEGUIMIENTO_NEGATIVOS_APAGADOS` en la API: códigos de Kepler separados por coma, o `*` para todas |
+
+El botón «Mandar negativos a contar» se queda, para mandar los del mismo día del inventario o más viejos.
+
+**Fuera, a propósito:** los negativos viejos sin salida reciente y las sucursales sin una lista abierta.
+
+### S.7 «Agregar otra ubicación» en el teléfono (`[ICR.SEG.31]`, 2026-12-31)
+
+**De dónde sale.** Edgar, 2026-12-31: *«me manda a tienda pero yo sé que existe en bodega, dar la opción de que se agregue bodega
+también… u otra ubicación»*. Ya existía «Lo vi en otro lugar», pero no servía para eso: se usó en 2 de 839 conteos por lugar, y al
+guardar el último lugar del mapa el producto cierra (DS24), así que la bodega ya no se podía sumar. **DS26** (firmada el mismo día):
+«Agregar otra ubicación» lo reemplaza.
+
+- **En el teléfono:** debajo de la cantidad, «Agregar otra ubicación». Se escanea la etiqueta del anaquel o se escribe el código
+  (sugiere los de la sucursal), se anota cuánto hay ahí y se ve la lista con su total. Se pueden agregar varias y quitar cualquiera.
+- **Se guarda todo junto**, en una sola transacción: si una ubicación no existe o se repite, no se guarda ninguna. Repetir el
+  envío no duplica.
+- **Un producto sin lugar en el mapa** se guarda en la ubicación donde apareció.
+- **Lo escrito se queda en el teléfono** ocho horas si la pantalla se cierra, por persona, producto y lugar.
+- **Prevención** ve en «Qué pasó» cuánto se contó en cada ubicación.
+
+⚠️ **Lo que no hace:** no cambia el mapa. Si el producto vive en esa bodega, el siguiente inventario lo encuentra porque el
+recorrido ya usa los lugares contados (S.4), pero la ubicación asignada sigue siendo la de antes.
+
 ---
 
 ## 0. La conclusión, antes de los detalles
