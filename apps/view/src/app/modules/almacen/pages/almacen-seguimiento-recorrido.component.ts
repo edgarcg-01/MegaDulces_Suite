@@ -1,16 +1,19 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
+import { AuthService } from '../../../core/services/auth.service';
 import { CountFocusService } from '../../../core/services/count-focus.service';
 import { InventoryMonitorSocketService } from '../../comercial/inventory-monitor-socket.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { motivoHttp } from '../shared/http-motivo';
+import { guardarBorrador, leerBorrador, limpiarBorradoresViejos } from '../seguimiento/borrador-del-conteo';
 import { CapturaMixta } from '../seguimiento/captura-mixta';
-import { dichoDeLaParada, loQueSigue } from '../seguimiento/recorrido.logic';
+import { OtrasUbicaciones } from '../seguimiento/otras-ubicaciones';
+import { dichoDeLaParada, loQueSigue, nombreDeZona } from '../seguimiento/recorrido.logic';
 import { SeguimientoApi, type CountFollowUpStop, type MyFollowUpRoute } from '../seguimiento/seguimiento.api';
-import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } from '../seguimiento/seguimiento.logic';
+import { diaCorto, enPalabras, rotuloCorto, tituloDeTarea, vacioDeLaLista } from '../seguimiento/seguimiento.logic';
 
 /**
  * ⭐⭐ `[ICR.SEG.14]` **«Buscar y recontar» por recorrido** (C3; tipo `piso`: «¿qué sigue aquí?»). Reemplaza al conteo de
@@ -21,8 +24,11 @@ import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } f
  * el sistema suma los lugares de cada producto (DS13). Arriba y grande: el pasillo y la ubicación; el cambio de pasillo
  * se anuncia. La cantidad, en las unidades de la ficha, mezcladas si hace falta (DS17).
  *
+ * `[ICR.SEG.31]` «Agregar otra ubicación»: si el producto también está en bodega o en otro anaquel, se anota ahí mismo y se
+ * guarda todo junto. Reemplaza a «Lo vi en otro lugar», que se usó 2 veces en 839 conteos y llegaba tarde (DS26).
+ *
  * ⛔ Ciega: ni Kepler, ni lo que contó el inventario, ni si cuadró. ⛔ En línea: sin red no se guarda, y lo escrito se
- * queda en el campo.
+ * queda en el teléfono, aunque se cierre la pantalla.
  */
 @Component({
   selector: 'app-almacen-seguimiento-recorrido',
@@ -68,21 +74,15 @@ import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } f
           @if (!cap.unidades().length) {
             <p class="bc-aviso" role="note">Este producto no tiene unidad en Kepler para esta sucursal. Avisa a Prevención y sigue con otro.</p>
           } @else {
-            @if (otro()) {
-              <label class="bc-campo">
-                <span class="bc-campo-et">¿Dónde lo viste?</span>
-                <input #otroCampo type="text" (focus)="alEnfocar($event)" autocomplete="off" autocapitalize="characters" enterkeyhint="next" class="bc-texto" placeholder="Ubicación"
-                       [ngModel]="otroBin()" (ngModelChange)="otroBin.set($event); error.set(null)" />
-              </label>
-            }
+            @if (recuperado()) { <p class="bc-nota" role="status">Recuperamos lo que habías escrito.</p> }
             <label class="bc-campo">
-              <span class="bc-campo-et">{{ otro() && !cap.partes().length ? '¿Cuánto hay ahí?' : cap.pregunta() }}</span>
+              <span class="bc-campo-et">{{ cap.pregunta() }}</span>
               <input #campo type="text" (focus)="alEnfocar($event)" inputmode="decimal" enterkeyhint="done" autocomplete="off" class="bc-num"
                      [ngModel]="cap.texto()" (ngModelChange)="cap.texto.set($event); error.set(null)" (keydown.enter)="alTerminar()"
                      [attr.aria-invalid]="!!cap.errorNumero()" aria-describedby="bc-error" />
             </label>
             @if (cap.unidades().length > 1) {
-              <div #unidadesEl class="bc-chips" role="group" aria-label="En qué unidad contaste">
+              <div class="bc-chips" role="group" aria-label="En qué unidad contaste">
                 @for (u of cap.unidades(); track u.unit) {
                   <button type="button" class="bc-chip bc-chip--unidad" [class.bc-chip--sel]="u.unit === cap.unidad()" [attr.aria-pressed]="u.unit === cap.unidad()"
                           [attr.aria-label]="u.texto" (click)="cap.unidad.set(u.unit)">{{ corto(u.unit) }}</button>
@@ -91,7 +91,7 @@ import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } f
             }
             <p class="sr-only" aria-live="polite">{{ cap.anuncio() }}</p>
             @if (cap.cuenta(); as c) { <p class="bc-total">{{ c }}</p> }
-            @if (cap.puedeAgregar() || cap.partes().length) {
+            @if (cap.puedeAgregar() || cap.partes().length || !otras.abierto()) {
               <div class="bc-mixta">
                 @if (cap.puedeAgregar()) {
                   <button pButton type="button" [text]="true" size="small" severity="secondary" (click)="agregarOtra()">
@@ -103,7 +103,74 @@ import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } f
                     <span class="p-button-label">Quitar {{ cap.ultimaParte() }}</span>
                   </button>
                 }
+                @if (!otras.abierto()) {
+                  <button #abrirOtraBtn pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="enviando()" (click)="abrirOtra()">
+                    <span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">{{ s.bin ? 'Agregar otra ubicación' : 'Agregar ubicación' }}</span>
+                  </button>
+                }
               </div>
+            }
+
+            <!-- [ICR.SEG.31] La otra ubicación se anota aquí mismo y se guarda junto con ésta. -->
+            @if (otras.abierto()) {
+              <section class="bc-otra" role="group" [attr.aria-label]="s.bin ? 'Agregar otra ubicación' : 'Agregar ubicación'">
+                <label class="bc-campo">
+                  <span class="bc-campo-et">¿En qué ubicación?</span>
+                  <input #otraCampo type="text" (focus)="alEnfocar($event)" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next" class="bc-texto"
+                         [ngModel]="otras.codigo()" (ngModelChange)="otras.codigo.set($event); otras.error.set(null)" (keydown.enter)="pasarACuanto($event)"
+                         [attr.aria-invalid]="!!otras.error()" aria-describedby="bc-otra-pista bc-otra-error" />
+                </label>
+                <p id="bc-otra-pista" class="bc-nota">Escanea la etiqueta del anaquel o escribe su código.</p>
+                @if (otras.sugeridas().length) {
+                  <div class="bc-chips" role="group" aria-label="Ubicaciones que coinciden">
+                    @for (l of otras.sugeridas(); track l.code) {
+                      <button type="button" class="bc-chip" (click)="escoger(l.code)"><b class="bc-cod">{{ l.code }}</b>@if (l.zone) { {{ zona(l.zone) }} }</button>
+                    }
+                  </div>
+                }
+                <label class="bc-campo">
+                  <span class="bc-campo-et">{{ otras.cap.partes().length ? otras.cap.pregunta() : '¿Cuánto hay ahí?' }}</span>
+                  <input #otraCuanto type="text" (focus)="alEnfocar($event)" inputmode="decimal" enterkeyhint="done" autocomplete="off" class="bc-num"
+                         [ngModel]="otras.cap.texto()" (ngModelChange)="otras.cap.texto.set($event); otras.error.set(null)" (keydown.enter)="alTerminarOtra()"
+                         [attr.aria-invalid]="!!otras.cap.errorNumero()" aria-describedby="bc-otra-error" />
+                </label>
+                @if (otras.cap.unidades().length > 1) {
+                  <div class="bc-chips" role="group" aria-label="En qué unidad contaste ahí">
+                    @for (u of otras.cap.unidades(); track u.unit) {
+                      <button type="button" class="bc-chip bc-chip--unidad" [class.bc-chip--sel]="u.unit === otras.cap.unidad()" [attr.aria-pressed]="u.unit === otras.cap.unidad()"
+                              [attr.aria-label]="u.texto" (click)="otras.cap.unidad.set(u.unit)">{{ corto(u.unit) }}</button>
+                    }
+                  </div>
+                }
+                <p class="sr-only" aria-live="polite">{{ otras.cap.anuncio() }}</p>
+                @if (otras.cap.cuenta(); as c) { <p class="bc-total">{{ c }}</p> }
+                @if (otras.error() || otras.cap.errorNumero(); as e) { <p id="bc-otra-error" class="bc-error" role="alert">{{ e }}</p> }
+                <div class="bc-otra-pie">
+                  <button #agregarBtn pButton type="button" severity="secondary" [outlined]="true" (click)="agregarUbicacion()"><span class="p-button-label">Agregar</span></button>
+                  @if (otras.cap.puedeAgregar()) {
+                    <button pButton type="button" [text]="true" severity="secondary" (click)="agregarOtraAhi()"><span class="p-button-label">Otra unidad</span></button>
+                  }
+                  <button pButton type="button" [text]="true" severity="secondary" (click)="cancelarOtra()"><span class="p-button-label">Cancelar</span></button>
+                </div>
+              </section>
+            }
+
+            @if (otras.lista().length) {
+              <section class="bc-suma" aria-label="Lo que se va a guardar">
+                <ul>
+                  @if (s.bin || cap.lectura()) {
+                    <li><span class="bc-suma-lugar"><b class="bc-cod">{{ s.bin || 'Sin ubicación' }}</b>@if (zona(s.paso.zone); as z) { @if (s.bin) { {{ z }} } }</span>
+                      <span class="bc-suma-cant">{{ cap.lectura()?.dicho ?? 'falta contar' }}</span></li>
+                  }
+                  @for (o of otras.lista(); track o.bin) {
+                    <li><span class="bc-suma-lugar"><b class="bc-cod">{{ o.bin }}</b>&ngsp;{{ o.zona }}</span>&ngsp;
+                      <span class="bc-suma-cant">{{ o.dicho }}</span>
+                      <button pButton type="button" [text]="true" severity="secondary" [disabled]="enviando()" (click)="quitarUbicacion(o.bin)" [attr.aria-label]="'Quitar ' + o.bin">
+                        <span class="p-button-icon pi pi-times" aria-hidden="true"></span></button></li>
+                  }
+                </ul>
+                @if (sumaTotal(); as t) { <p class="bc-total" role="status">Total: {{ t }}</p> }
+              </section>
             }
           }
 
@@ -123,14 +190,9 @@ import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } f
               </div>
             } @else {
               <div class="bc-otras">
-                @if (cap.unidades().length && !cap.partes().length && !otro()) {
+                @if (cap.unidades().length && !cap.partes().length && !(otras.lista().length && !s.bin)) {
                   <button pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="enviando()" (click)="confirmarNoHay.set(true)">
                     <span class="p-button-label">No hay aquí</span>
-                  </button>
-                }
-                @if (cap.unidades().length && s.bin) {
-                  <button pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="enviando()" (click)="alternarOtro()">
-                    <span class="p-button-label">{{ otro() ? 'Volver a ' + s.bin : 'Lo vi en otro lugar' }}</span>
                   </button>
                 }
                 @if (!cap.unidades().length) {
@@ -187,6 +249,17 @@ import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } f
     .bc-total { margin: 0; font-size: var(--fs-body); font-weight: 600; color: var(--text-main); font-variant-numeric: tabular-nums; }
     .bc-mixta, .bc-otras { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
     .bc-mixta button, .bc-otras button { min-height: 2.75rem; }
+    .bc-nota { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .bc-cod { font-family: var(--font-mono); font-weight: 700; }
+    .bc-otra, .bc-suma { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-lg); background: var(--card-bg); }
+    .bc-otra-pie { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+    .bc-otra-pie button { min-height: 2.75rem; }
+    .bc-suma ul { list-style: none; margin: 0; padding: 0; }
+    .bc-suma li { display: flex; align-items: center; gap: var(--sp-2); min-height: 2.75rem; font-size: var(--fs-body); color: var(--text-main); }
+    .bc-suma-lugar { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .bc-suma-cant { text-align: right; font-variant-numeric: tabular-nums; }
+    .bc-suma li button { min-width: 2.75rem; min-height: 2.75rem; }
+    .bc-suma .bc-total { padding-top: var(--sp-2); border-top: 1px solid var(--border-color); }
     .bc-error { margin: 0; color: var(--bad-fg); font-size: var(--fs-sm); }
     .bc-barra { position: sticky; bottom: 0; margin-top: auto; display: flex; flex-direction: column; gap: var(--sp-1);
       padding: var(--sp-3) 0 calc(var(--sp-3) + env(safe-area-inset-bottom)); background: var(--surface-ground); }
@@ -211,12 +284,15 @@ export class AlmacenSeguimientoRecorridoComponent {
   /** `[ICR.SEG.16]` El mismo cliente que usa el monitor del 13+13, en su cuarto propio (ley 9). */
   private readonly socket = inject(InventoryMonitorSocketService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly auth = inject(AuthService);
 
   @ViewChild('campo') private campo?: ElementRef<HTMLInputElement>;
-  @ViewChild('otroCampo') private otroCampo?: ElementRef<HTMLInputElement>;
+  @ViewChild('otraCampo') private otraCampo?: ElementRef<HTMLInputElement>;
+  @ViewChild('otraCuanto') private otraCuanto?: ElementRef<HTMLInputElement>;
+  @ViewChild('agregarBtn', { read: ElementRef }) private agregarBtn?: ElementRef<HTMLButtonElement>;
+  @ViewChild('abrirOtraBtn', { read: ElementRef }) private abrirOtraBtn?: ElementRef<HTMLButtonElement>;
   @ViewChild('guardarBtn', { read: ElementRef }) private guardarBtn?: ElementRef<HTMLButtonElement>;
   @ViewChild('barra') private barra?: ElementRef<HTMLElement>;
-  @ViewChild('unidadesEl') private unidadesEl?: ElementRef<HTMLElement>;
 
   /** `null` = todavía no se sabe; nunca se pinta «no tienes» antes de saberlo. */
   readonly ruta = signal<MyFollowUpRoute | null>(null);
@@ -242,8 +318,18 @@ export class AlmacenSeguimientoRecorridoComponent {
   private oyendo: string | null = null;
   /** `[ICR.SEG.16]` Llegó un aviso mientras la persona tecleaba: se aplica cuando termina, nunca encima. */
   private pendiente = false;
-  readonly otro = signal(false);
-  readonly otroBin = signal('');
+  /** `[ICR.SEG.31]` Las otras ubicaciones de este producto, que se guardan junto con la de aquí. */
+  readonly otras = new OtrasUbicaciones(() => this.sigue()?.tarea ?? null, () => this.sigue()?.bin ?? null,
+    () => (this.ruta()?.counted ?? []).filter((c) => c.task_id === this.sigue()?.tarea.task_id && !!c.bin_code).map((c) => c.bin_code as string));
+  /** Lo escrito que se recuperó de este teléfono: se dice, para que nadie lo guarde sin mirarlo. */
+  readonly recuperado = signal(false);
+  /** «52 piezas»: la de aquí más las otras. Sin contar la de aquí todavía no hay total que decir. */
+  readonly sumaTotal = computed(() => {
+    const s = this.sigue();
+    if (!s || !this.otras.lista().length || (s.bin && !this.cap.lectura())) return null;
+    const n = this.otras.total(this.cap.todas());
+    return n === null ? null : enPalabras(n, s.tarea.unit_base);
+  });
   readonly enviando = signal(false);
   readonly error = signal<string | null>(null);
   readonly hecho = signal<string | null>(null);
@@ -252,11 +338,14 @@ export class AlmacenSeguimientoRecorridoComponent {
   readonly confirmarNoHay = signal(false);
   readonly terminada = signal(false);
   readonly vacio = computed(() => vacioDeLaLista(!!this.hecho(), this.terminada()));
-  readonly puedeGuardar = computed(() => this.cap.puedeGuardar() && (!this.otro() || !!leerUbicacion(this.otroBin())));
+  /** Sin lugar en el mapa basta con la ubicación donde apareció; con lugar, falta decir cuánto hay aquí (o «No hay aquí»). */
+  readonly puedeGuardar = computed(() => this.cap.puedeGuardar()
+    || (!this.sigue()?.bin && !!this.cap.unidades().length && !this.cap.texto().trim() && (this.otras.lista().length > 0 || this.otras.aMedias())));
 
   readonly titulo = tituloDeTarea;
   readonly dia = diaCorto;
   readonly corto = rotuloCorto;
+  readonly zona = nombreDeZona;
 
   /** La llave del paso y la tarea que se mostraban, para saber si el pasillo o el producto cambiaron. */
   private antes: { paso: string; tarea: string; bin: string | null } | null = null;
@@ -270,6 +359,12 @@ export class AlmacenSeguimientoRecorridoComponent {
   constructor() {
     this.foco.entrar();
     this.destroyRef.onDestroy(() => this.foco.salir());
+    limpiarBorradoresViejos();
+    effect(() => {
+      const s = this.sigue();
+      const b = { texto: this.cap.texto(), unidad: this.cap.unidad(), partes: this.cap.partes(), otras: this.otras.lista() };
+      if (s) guardarBorrador(this.yo(), s.tarea.task_id, s.bin, b);
+    });
     window.addEventListener('resize', this.alCambiarDeTamano);
     window.visualViewport?.addEventListener('resize', this.alCambiarDeTamano);
     this.destroyRef.onDestroy(() => {
@@ -311,7 +406,11 @@ export class AlmacenSeguimientoRecorridoComponent {
 
   /** ¿Hay algo tecleado que se perdería al recargar? */
   private capturando(): boolean {
-    return !!this.cap.texto().trim() || this.cap.partes().length > 0;
+    return !!this.cap.texto().trim() || this.cap.partes().length > 0 || this.otras.lista().length > 0 || this.otras.aMedias();
+  }
+
+  private yo(): string | null {
+    return this.auth.user()?.sub ?? null;
   }
 
   /** Pinta el recorrido; si cambió el producto o el lugar, vacía la captura, y si el pasillo cambió, lo anuncia. */
@@ -357,8 +456,11 @@ export class AlmacenSeguimientoRecorridoComponent {
 
   private limpiar(): void {
     this.cap.reiniciar();
-    this.otro.set(false);
-    this.otroBin.set('');
+    const s = this.sigue();
+    const b = s ? leerBorrador(this.yo(), s.tarea.task_id, s.bin) : null;
+    if (b) this.cap.poner(b.texto, b.unidad, b.partes);
+    this.otras.reiniciar(b?.otras);
+    this.recuperado.set(!!b);
     this.confirmarNoHay.set(false);
     setTimeout(() => this.campo?.nativeElement.focus(), 0);
     // `[ICR.SEG.16]` Ya no hay nada tecleado que perder: se aplica el aviso que llegó mientras capturaba.
@@ -392,11 +494,23 @@ export class AlmacenSeguimientoRecorridoComponent {
     if (!campo || !barra) return;
     const c = campo.getBoundingClientRect();
     if (!c.height) return; // sin diseño (pruebas): nada que medir
+    const caja = this.contenedorQueSeDesplaza(campo);
+    // [ICR.SEG.31] El código de la otra ubicación sube hasta arriba: la pista y los códigos sugeridos van DEBAJO del campo, y a
+    // 393 × 407 (PDA) la barra los tapaba enteros.
+    if (campo.matches('input.bc-texto')) {
+      const techo = caja instanceof HTMLElement ? caja.getBoundingClientRect().top : 0;
+      const sobra = (campo.closest('label') ?? campo).getBoundingClientRect().top - techo - 8;
+      if (sobra > 0) caja.scrollBy({ top: sobra });
+      return;
+    }
     // Con el número, también los botones de la unidad (DS17): con el teclado abierto hay que poder elegirla.
-    const u = campo.matches('input.bc-num') ? this.unidadesEl?.nativeElement.getBoundingClientRect() : undefined;
-    const abajo = Math.max(c.bottom, u?.height ? u.bottom : 0);
+    const chips = campo.matches('input.bc-num') ? campo.closest('label')?.nextElementSibling : null;
+    const u = chips?.matches('.bc-chips') ? chips.getBoundingClientRect() : undefined;
+    // En el panel, además «Agregar», que va después de las unidades.
+    const pie = campo.closest('.bc-otra')?.querySelector('.bc-otra-pie')?.getBoundingClientRect();
+    const abajo = Math.max(c.bottom, u?.height ? u.bottom : 0, pie?.height ? pie.bottom : 0);
     const tapado = abajo + 8 - barra.getBoundingClientRect().top;
-    if (tapado > 0) this.contenedorQueSeDesplaza(campo).scrollBy({ top: tapado });
+    if (tapado > 0) caja.scrollBy({ top: tapado });
   }
 
   /**
@@ -429,13 +543,62 @@ export class AlmacenSeguimientoRecorridoComponent {
     setTimeout(() => this.campo?.nativeElement.focus(), 0);
   }
 
-  /** «Lo vi en otro lugar»: se cuenta en la ubicación que la persona escribe; la de aquí sigue pendiente. */
-  alternarOtro(): void {
-    const abre = !this.otro();
-    this.otro.set(abre);
-    this.otroBin.set('');
+  /** `[ICR.SEG.31]` Abre el panel. Las ubicaciones se piden una vez; si no llegan, se escribe el código y valida el servidor. */
+  abrirOtra(): void {
+    const s = this.sigue();
+    if (!s) return;
+    this.otras.abrir();
+    this.confirmarNoHay.set(false);
     this.error.set(null);
-    setTimeout(() => (abre ? this.otroCampo : this.campo)?.nativeElement.focus(), 0);
+    this.enfocar(() => this.otraCampo);
+    if (this.otras.lugares() === null)
+      this.api.lugares(s.tarea.task_id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (l) => this.otras.lugares.set(l), error: () => undefined });
+  }
+
+  /** El lector manda Enter al terminar el código: la persona pasa derecho a la cantidad. */
+  pasarACuanto(ev: Event): void {
+    ev.preventDefault();
+    this.enfocar(() => this.otraCuanto);
+  }
+
+  escoger(codigo: string): void {
+    this.otras.codigo.set(codigo);
+    this.otras.error.set(null);
+    this.enfocar(() => this.otraCuanto);
+  }
+
+  alTerminarOtra(): void {
+    if (this.otras.cap.unidades().length > 1) this.agregarBtn?.nativeElement.focus();
+    else this.agregarUbicacion();
+  }
+
+  agregarOtraAhi(): void {
+    if (this.otras.cap.agregarOtra()) this.enfocar(() => this.otraCuanto);
+  }
+
+  agregarUbicacion(): void {
+    this.error.set(null);
+    if (this.otras.agregar()) this.alCerrarPanel();
+  }
+
+  cancelarOtra(): void {
+    this.otras.cerrar();
+    this.alCerrarPanel();
+  }
+
+  quitarUbicacion(bin: string): void {
+    this.otras.quitar(bin);
+    this.error.set(null);
+    this.enfocar(() => this.abrirOtraBtn);
+  }
+
+  /** Si falta la cantidad de aquí, el foco va a su campo; si ya está, a «Guardar conteo». */
+  private alCerrarPanel(): void {
+    this.enfocar(() => (this.puedeGuardar() ? this.guardarBtn : this.campo));
+  }
+
+  private enfocar(cual: () => ElementRef<HTMLElement> | undefined): void {
+    setTimeout(() => cual()?.nativeElement.focus(), 0);
   }
 
   saltar(): void {
@@ -448,15 +611,21 @@ export class AlmacenSeguimientoRecorridoComponent {
 
   guardar(): void {
     const s = this.sigue();
+    if (!s || !this.puedeGuardar() || !this.panelListo()) return;
     const l = this.cap.lectura();
-    if (!s || !l || !this.puedeGuardar()) return;
-    const bin = this.otro() ? leerUbicacion(this.otroBin()) : s.bin;
-    this.enviar({ bin_code: bin, ...l.cuerpo }, l.dicho, bin);
+    this.enviar({ bin_code: s.bin, ...(l?.cuerpo ?? { quantity: 0, unit: this.cap.unidad() ?? undefined }) }, l?.dicho ?? null, s.bin);
+  }
+
+  /** ⛔ Lo que se quedó a medias en el panel nunca se pierde en silencio: si está completo entra, y si no, se dice qué le falta. */
+  private panelListo(): boolean {
+    if (!this.otras.aMedias() || this.otras.agregar()) return true;
+    this.enfocar(() => this.otraCampo);
+    return false;
   }
 
   noHay(): void {
     const s = this.sigue();
-    if (!s) return;
+    if (!s || !this.panelListo()) return;
     this.enviar({ bin_code: s.bin, quantity: 0, unit: this.cap.unidad() ?? undefined }, null, s.bin);
   }
 
@@ -465,16 +634,16 @@ export class AlmacenSeguimientoRecorridoComponent {
     const s = this.sigue();
     if (!s || this.enviando()) return;
     const t = s.tarea;
+    const otras = this.otras.lista();
     this.enviando.set(true);
     this.error.set(null);
-    this.api.contarParada(t.task_id, cuerpo)
+    this.api.contarParada(t.task_id, otras.length ? { ...cuerpo, also: otras.map((o) => ({ bin_code: o.bin, ...o.cuerpo })) } : cuerpo)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {
           this.enviando.set(false);
-          this.hecho.set(dichoDeLaParada(t.name || t.sku || 'el producto', dicho, bin));
-          // «Lo vi en otro lugar» no cambia de producto: la captura se vacía para el lugar de aquí.
-          if (this.otro()) this.limpiar();
+          this.hecho.set(dichoDeLaParada(t.name || t.sku || 'el producto', dicho, bin, otras));
+          guardarBorrador(this.yo(), t.task_id, s.bin, null);
           if (r.list.status !== 'abierta') {
             if (r.list.close_reason === 'vencio_el_plazo') this.terminada.set(true);
             this.mostrar({ tasks: [], steps: [], counted: [] });

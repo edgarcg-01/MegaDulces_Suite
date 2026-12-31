@@ -10,6 +10,13 @@
 
 ## [Unreleased]
 
+### Added — Almacén › Buscar y recontar: agregar otra ubicación, y los negativos entran solos (ICR.SEG.30 y ICR.SEG.31 · 2026-12-31)
+- Si la lista te manda a tienda y el producto también está en bodega o en otro anaquel, toca «Agregar otra ubicación», escanea o escribe el código y anota cuánto hay ahí. Se guarda todo junto y el sistema suma. Reemplaza a «Lo vi en otro lugar».
+- Si la pantalla se cierra antes de guardar, lo escrito se queda en el teléfono.
+- Mientras la lista de un inventario está abierta, los productos que caen en negativo en Kepler después del inventario entran solos, sin mover la fecha en que vence.
+- «Mandar negativos a contar»: el calendario ya no se abre solo encima del total.
+- Sin migración.
+
 ### Fixed — Almacén › Movimientos, Cuadre e Incidencias: un traspaso ya no se da por recibido con la recepción de otra sucursal (MX.2.10 · 2026-12-30)
 - Dos sucursales pueden mandar al mismo destino con el mismo folio. La Suite cerraba los dos embarques con una sola recepción; ahora cada recepción cierra sólo el de la sucursal que la envió.
 - Un embarque que sigue en camino vuelve a salir como pendiente, también en el Cuadre, donde no aparecía.

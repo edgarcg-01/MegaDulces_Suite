@@ -352,10 +352,20 @@ export function textoDePartes(partes: readonly ParteContada[]): string {
 export function cuentaDeLasPartes(partes: readonly ParteContada[], t: Pick<MyFollowUpTask, 'units' | 'unit_base'>): string | null {
   if (!partes.length) return null;
   const texto = textoDePartes(partes);
+  const total = enBase(partes, t);
+  return total === null ? texto : `${texto} = ${enPalabras(total, t.unit_base)}`;
+}
+
+/** La suma de las partes en la unidad base; `null` si a una le falta su factor (no se inventa). */
+export function enBase(partes: readonly ParteContada[], t: Pick<MyFollowUpTask, 'units' | 'unit_base'>): number | null {
   const factores = partes.map((p) => (t.units ?? []).find((u) => u.unit === p.unit)?.factor ?? null);
-  if (factores.some((f) => f == null) || !t.unit_base) return texto;
-  const total = +partes.reduce((s, p, i) => s + p.quantity * (factores[i] as number), 0).toFixed(3);
-  return `${texto} = ${NUM.format(total)} ${nombreDeUnidad(t.unit_base, total !== 1)}`;
+  if (factores.some((f) => f == null) || !t.unit_base) return null;
+  return +partes.reduce((s, p, i) => s + p.quantity * (factores[i] as number), 0).toFixed(3);
+}
+
+/** «352 piezas», «1 pieza». */
+export function enPalabras(n: number, unidad: string | null): string {
+  return `${NUM.format(n)} ${nombreDeUnidad(unidad, n !== 1)}`;
 }
 
 /** La unidad que sigue: la primera de la ficha que todavía no se usó. */

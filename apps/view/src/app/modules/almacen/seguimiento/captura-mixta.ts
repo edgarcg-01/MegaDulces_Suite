@@ -59,6 +59,13 @@ export class CapturaMixta {
     this.unidad.set(t ? unidadInicial(t) : null);
   }
 
+  /** Lo que la persona ya había escrito (`[ICR.SEG.31]`, el borrador del teléfono). */
+  poner(texto: string, unidad: string | null, partes: ParteContada[]): void {
+    this.texto.set(texto);
+    this.partes.set(partes);
+    if (unidad && this.unidades().some((u) => u.unit === unidad)) this.unidad.set(unidad);
+  }
+
   /** `true` si agregó la parte. */
   agregarOtra(): boolean {
     if (!this.puedeAgregar()) return false;

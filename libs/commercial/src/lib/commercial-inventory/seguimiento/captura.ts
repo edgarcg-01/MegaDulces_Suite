@@ -81,3 +81,26 @@ export function capturaEnBase(partes: readonly ParteContada[], base: string, uni
   }
   return { cantidad, unidad: base, factor: 1, fuente: todasNativas ? 'nativa' : 'erp_resuelto', tecleado };
 }
+
+/** Más ubicaciones que éstas para un solo producto son un error de captura, no mercancía. */
+export const MAXIMO_DE_UBICACIONES = 20;
+
+/**
+ * `[ICR.SEG.31]` Las otras ubicaciones donde se encontró el mismo producto: cada una con su código y lo que hay ahí, que tiene que ser
+ * mayor que cero (una ubicación se agrega porque hay algo; «no hay» se dice en la que tocaba).
+ */
+export function leerOtrasUbicaciones(also: unknown): { lugares: { codigo: string; partes: ParteContada[] }[] } | { error: string } {
+  if (also === undefined || also === null) return { lugares: [] };
+  if (!Array.isArray(also)) return { error: 'also: una lista de ubicaciones' };
+  if (also.length > MAXIMO_DE_UBICACIONES) return { error: `also: a lo más ${MAXIMO_DE_UBICACIONES} ubicaciones` };
+  const lugares: { codigo: string; partes: ParteContada[] }[] = [];
+  for (const o of also as { bin_code?: unknown; quantity?: unknown; unit?: unknown; parts?: unknown }[]) {
+    const codigo = typeof o?.bin_code === 'string' ? o.bin_code.trim() : '';
+    if (!codigo) return { error: 'also: cada ubicación lleva su código' };
+    const leida = leerCaptura(o);
+    if ('error' in leida) return { error: `also (${codigo}): ${leida.error}` };
+    if (leida.partes.every((p) => p.cantidad === 0)) return { error: `also (${codigo}): lleva una cantidad mayor que cero` };
+    lugares.push({ codigo, partes: leida.partes });
+  }
+  return { lugares };
+}

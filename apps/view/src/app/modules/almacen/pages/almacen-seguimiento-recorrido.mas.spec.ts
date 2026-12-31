@@ -107,16 +107,19 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent · lo que no se pier
 
   it('control: una ubicación que no existe se queda en el producto, con su aviso y lo escrito', async () => {
     await montar(RUTA);
-    tocar('Lo vi en otro lugar');
     await teclear('input.bc-num', '2');
     tocar('PZA');
+    tocar('Agregar otra ubicación');
+    // [ICR.SEG.31] Sin la lista de ubicaciones (no llegó), valida el servidor.
+    http.expectOne((q) => q.url.endsWith('/follow-up-tasks/t1/places')).error(new ProgressEvent('error'));
     await teclear('input.bc-texto', 'ZZ999');
+    await teclear('.bc-otra input.bc-num', '4');
     tocar('Guardar conteo');
     parada().flush({ code: 'UBICACION_NO_EXISTE', message: 'La ubicación ZZ999 no existe en este almacén.' }, { status: 409, statusText: 'Conflict' });
     f.detectChanges();
     http.expectNone((q) => q.url.endsWith('/follow-up-tasks/mine/route'));
     expect(texto()).toContain('La ubicación ZZ999 no existe en este almacén.');
     expect((el().querySelector('input.bc-num') as HTMLInputElement).value).toBe('2');
-    expect((el().querySelector('input.bc-texto') as HTMLInputElement).value).toBe('ZZ999');
+    expect((el().querySelector('.bc-suma')!.textContent ?? '').replace(/\s+/g, ' ')).toContain('ZZ999');
   });
 });

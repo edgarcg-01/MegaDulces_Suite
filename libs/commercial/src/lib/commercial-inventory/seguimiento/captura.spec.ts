@@ -3,7 +3,7 @@
  * de la foto de Edgar (2026-12-18): CHOC OSCURO PREMIUM /16 LA ROSA, pieza 1, paquete de 16, caja de 320. A mano:
  * 1 caja + 2 paquetes = 320 + 32 = 352 piezas.
  */
-import { capturaEnBase, leerCaptura, MAXIMO_DE_PARTES, type UnidadDeLaFicha } from './captura';
+import { capturaEnBase, leerCaptura, leerOtrasUbicaciones, MAXIMO_DE_PARTES, MAXIMO_DE_UBICACIONES, type UnidadDeLaFicha } from './captura';
 
 const FICHA: UnidadDeLaFicha[] = [
   { unit: 'PZA', factor: 1, native: true },
@@ -69,5 +69,32 @@ describe('[ICR.SEG.13] capturaEnBase: la suma con el factor de la ficha', () => 
     expect(capturaEnBase([{ unidad: 'CJA', cantidad: 1 }, { unidad: 'BOLSA', cantidad: 2 }], 'PZA', FICHA)).toEqual({
       sinEquivalencia: 'No sé cuántas PZA trae una BOLSA: cuenta en PZA o PAQ o CJA.',
     });
+  });
+});
+
+describe('[ICR.SEG.31] leerOtrasUbicaciones: las otras ubicaciones del mismo producto', () => {
+  it('sin nada, ninguna (el teléfono de antes no la manda)', () => {
+    expect(leerOtrasUbicaciones(undefined)).toEqual({ lugares: [] });
+    expect(leerOtrasUbicaciones(null)).toEqual({ lugares: [] });
+    expect(leerOtrasUbicaciones([])).toEqual({ lugares: [] });
+  });
+
+  it('cada una con su código y lo que hay ahí, en una o varias unidades', () => {
+    expect(leerOtrasUbicaciones([{ bin_code: ' BF031 ', quantity: 40, unit: 'pza' }, { bin_code: 'TA050', parts: [{ unit: 'CJA', quantity: 1 }, { unit: 'PAQ', quantity: 2 }] }])).toEqual({
+      lugares: [
+        { codigo: 'BF031', partes: [{ unidad: 'PZA', cantidad: 40 }] },
+        { codigo: 'TA050', partes: [{ unidad: 'CJA', cantidad: 1 }, { unidad: 'PAQ', cantidad: 2 }] },
+      ],
+    });
+  });
+
+  it('⛔ sin código, en cero, sin cantidad, de más o que no es lista: se rechaza y dice cuál', () => {
+    const error = (x: unknown) => (leerOtrasUbicaciones(x) as { error?: string }).error ?? 'LA ACEPTÓ';
+    expect(error([{ quantity: 3 }])).toMatch(/código/);
+    expect(error([null])).toMatch(/código/);
+    expect(error([{ bin_code: 'BF031', quantity: 0 }])).toMatch(/BF031.*mayor que cero/);
+    expect(error([{ bin_code: 'BF031' }])).toMatch(/BF031/);
+    expect(error({ bin_code: 'BF031', quantity: 1 })).toMatch(/lista/);
+    expect(error(Array.from({ length: MAXIMO_DE_UBICACIONES + 1 }, (_x, i) => ({ bin_code: `B${i}`, quantity: 1 })))).toMatch(/a lo más/);
   });
 });

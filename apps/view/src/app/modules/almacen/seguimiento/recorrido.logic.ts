@@ -11,11 +11,15 @@ export function esSinLugar(p: Pick<FollowUpRouteStep, 'key'>): boolean {
   return p.key === 'SIN-LUGAR' || p.key.endsWith(':SIN-LUGAR');
 }
 
+export function nombreDeZona(zone: string | null): string {
+  const z = (zone ?? '').trim().toUpperCase();
+  return z === 'T' ? 'Tienda' : z === 'B' ? 'Bodega' : z ? `Zona ${z}` : 'Sin zona';
+}
+
 /** «Tienda · pasillo A», «Bodega · pasillo C», «Lo que no tiene lugar». La zona se nombra, nunca se dice con su letra. */
 export function nombreDelPaso(p: Pick<FollowUpRouteStep, 'key' | 'zone' | 'aisle'>): string {
   if (esSinLugar(p)) return 'Lo que no tiene lugar';
-  const z = (p.zone ?? '').trim().toUpperCase();
-  const zona = z === 'T' ? 'Tienda' : z === 'B' ? 'Bodega' : z ? `Zona ${z}` : 'Sin zona';
+  const zona = nombreDeZona(p.zone);
   const pasillo = (p.aisle ?? '').trim();
   return pasillo ? `${zona} · pasillo ${pasillo}` : zona;
 }
@@ -60,8 +64,14 @@ export function loQueSigue(r: MyFollowUpRoute | null): LoQueSigue | null {
   return null;
 }
 
-/** Lo que dice «Listo: …» al guardar un lugar: «Paleta, 3 cajas en TA0301» · «Paleta, no hay en TA0301». */
-export function dichoDeLaParada(nombre: string, dicho: string | null, bin: string | null): string {
+/**
+ * Lo que dice «Listo: …» al guardar: «Paleta, 3 cajas en TA0301» · «Paleta, no hay en TA0301» · y con otras ubicaciones,
+ * «Paleta, 3 cajas en TA0301 y 40 piezas en BF031».
+ */
+export function dichoDeLaParada(nombre: string, dicho: string | null, bin: string | null, otras: readonly { bin: string; dicho: string }[] = []): string {
   const lugar = bin ? ` en ${bin}` : '';
-  return dicho === null ? `${nombre}, no hay${lugar}` : `${nombre}, ${dicho}${lugar}`;
+  // Sin lugar en el mapa y encontrado en otra ubicación, «no hay» no dice nada: sólo se nombra dónde apareció.
+  const aqui = dicho === null && !bin && otras.length ? [] : [`${dicho ?? 'no hay'}${lugar}`];
+  const todo = [...aqui, ...otras.map((o) => `${o.dicho} en ${o.bin}`)];
+  return `${nombre}, ${todo.length > 1 ? `${todo.slice(0, -1).join(', ')} y ${todo[todo.length - 1]}` : todo[0]}`;
 }
