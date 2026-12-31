@@ -1,11 +1,12 @@
 import { barrasSvg, anchoBarrasMm, escHtml } from '@megadulces/ui-web';
 import { cuerpoEnRollo, type PapelExtra, type TicketVenta } from '../../comercial/ticket-venta';
-import { anchoChico, envolver, fila, type Bloque, type EstiloTexto } from '../../tienda/ticket-mostrador';
+import { anchoChico, columnas, envolver, fila, impuestoDe, type Bloque, type EstiloTexto } from '../../tienda/ticket-mostrador';
 
 /**
  * `[MCP.88]` El ticket del cobro de preventa (ruta vecinal) con el diseño de la opción B de la caja de tienda (`[PDV.TKT]`,
  * Edgar, 2026-12-18): la marca grande, TOTAL en doble alto y el folio en código de barras. Usa sus mismas piezas (`Bloque`,
  * `fila`, `envolver`); lo que cambia es que aquí sale por el navegador, así que los bloques se dicen en HTML.
+ * `[MCP.96]` Las partidas van en las columnas de la caja de hoy (T7): código y descripción; cantidad, P.U., impuesto e importe.
  *
  * Lo que este cobro no sabe NO se imprime: los datos fiscales del emisor, el precio de mayoreo de cada producto, con cuánto
  * pagó y su cambio, y el QR (la página para facturar todavía no existe).
@@ -22,6 +23,15 @@ const FECHA = new Intl.DateTimeFormat('es-MX', {
 export const fechaHora = (d: Date): string => {
   const p = Object.fromEntries(FECHA.formatToParts(d).map((x) => [x.type, x.value]));
   return `${p['day']}/${p['month']}/${p['year']} ${p['hour']}:${p['minute']}`;
+};
+
+/** El precio sin signo, como en la columna P.U. de la caja. */
+const sinSigno = (n: number): string => n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (tasa: number): number => Math.round((Number(tasa) || 0) * 100);
+/** « 16%» si todo lo que causa el impuesto lo lleva a la misma tasa; vacío si no, igual que en la caja. */
+const tasaUnica = (tasas: number[]): string => {
+  const t = [...new Set(tasas.map(pct).filter((x) => x > 0))];
+  return t.length === 1 ? ` ${t[0]}%` : '';
 };
 
 /** Las piezas que se lleva: lo que se vende por peso cuenta como un artículo, igual que en la caja de tienda. */
@@ -52,22 +62,37 @@ export function bloquesDelCobro(t: TicketVenta, ahora: Date | string = new Date(
   if (t.cliente_nombre) tx(`Cliente: ${t.cliente_nombre}`);
   out.push({ t: 'raya' });
 
+  const c = t.cascada;
+  // El impuesto de cada producto se dice cuando se sabe: en la reimpresión, o si el ticket entero no lleva. Al cobrar, Kepler
+  // sólo devuelve el total de cada impuesto: sin saber de qué producto es, la columna no sale.
+  const porProducto = c.impuesto_desglosado || (c.iva === 0 && c.ieps === 0);
+  /** Las columnas de la caja, sin relleno al final (se recortaba con un punto) y sin pegar la cantidad al precio. */
+  const partida = (cantidad: string, pu: string, impuesto: string): string =>
+    columnas(cantidad.length + pu.length >= 17 ? `${cantidad} ` : cantidad, pu, porProducto ? impuesto : '').trimEnd();
+  out.push({ t: 'texto', texto: 'CÓD.  DESCRIPCIÓN', estilo: 'negrita', centro: false });
+  par(partida('CANT', 'P.U.', 'IMPUESTO'), 'IMPORTE', 'negrita');
+  out.push({ t: 'raya' });
   for (const l of t.lineas) {
-    tx(l.descripcion || 'PRODUCTO');
-    par(`  ${cant(l.cantidad)}${l.unidad ? ` ${l.unidad}` : ''} x ${pesos(l.precio_pagado)}`, pesos(l.importe));
+    const codigo = l.sku ? `${l.sku} ` : '';
+    const sangria = ' '.repeat(Math.min(codigo.length, 6));
+    // El primer renglón lleva el código; los demás, su sangría. Se envuelve al ancho que queda para no recortar el nombre.
+    envolver(codigo + (l.descripcion || 'PRODUCTO'), ancho - sangria.length)
+      .forEach((x, i) => out.push({ t: 'texto', texto: i ? sangria + x : x, estilo: 'normal', centro: false }));
+    par(partida(`${cant(l.cantidad)}${l.unidad ? ` ${l.unidad}` : ''}`, `x ${sinSigno(l.precio_pagado)}`,
+      impuestoDe({ ivaPct: pct(l.iva_tasa), iepsPct: pct(l.ieps_tasa) })), pesos(l.importe));
   }
   out.push({ t: 'raya' });
 
-  const c = t.cascada;
   const n = articulosDe(t);
   tx(`${cant(n)} ${n === 1 ? 'artículo' : 'artículos'}`);
   // Los impuestos son los que quedaron escritos en Kepler. Si el servidor no los manda, el papel no los inventa.
   const conImpuestos = c.iva != null && c.ieps != null;
   if (conImpuestos) {
     const iva = c.iva ?? 0, ieps = c.ieps ?? 0;
-    if (iva || ieps) par('Sin impuestos', pesos(Math.round((c.total - iva - ieps) * 100) / 100));
-    if (iva) par('IVA incluido', pesos(iva));
-    if (ieps) par('IEPS incluido', pesos(ieps));
+    const tasa = (cual: 'iva_tasa' | 'ieps_tasa'): string => (porProducto ? tasaUnica(t.lineas.map((l) => l[cual])) : '');
+    par('Subtotal sin impuestos', pesos(Math.round((c.total - iva - ieps) * 100) / 100));
+    if (iva) par(`IVA${tasa('iva_tasa')} incluido`, pesos(iva));
+    if (ieps) par(`IEPS${tasa('ieps_tasa')} incluido`, pesos(ieps));
   }
   // [MCP.94] Sólo en la reimpresión: al cobrar, los renglones ya suman el total. Sin esto el papel no cuadraría a mano.
   if (c.descuento_documento > 0) par('Descuento de cliente', `-${pesos(c.descuento_documento)}`);
@@ -86,17 +111,19 @@ export function bloquesDelCobro(t: TicketVenta, ahora: Date | string = new Date(
 }
 
 /**
- * Las letras del rollo, contadas y no «a ojo»: Courier mide 0.6 de su tamaño, y en 72 mm (272.1 px) caben 42 caracteres a
- * 10.7 px y 56 a 8 px. Todo va en negro: es papel térmico. El doble alto estira el renglón sin ensancharlo.
- * `[MCP.93]` Van en `vw`: 10.7 px de un rollo de 80 mm (302.4 px) son 3.539vw. Así llena el papel que haya, sin encogerse.
+ * Las letras del rollo, contadas y no «a ojo»: Consolas mide 0.55 de su tamaño, y en 72 mm (90vw) caben 42 caracteres a
+ * 3.88vw y 56 a 2.91vw. `[MCP.96]` Consolas en negrita y no Courier: sus trazos son gruesos y en papel térmico se leen. Las 42
+ * columnas de la caja no dejan ensanchar la letra, así que se hace más ALTA (1.3), como la de la impresora de la caja. Todo va
+ * en negro. El doble alto estira el renglón sin ensancharlo.
+ * `[MCP.93]` Van en `vw` (80 mm = 100vw). Así llena el papel que haya, sin encogerse.
  */
 export const CSS_TICKET_B = `
-  .tb { display: block; font-size: 3.539vw; line-height: 1.25; min-height: 1.25em; }
+  .tb { display: block; font-family: Consolas, "Courier New", monospace; font-weight: 700; font-size: 3.88vw; line-height: 1.25; height: 1.25em; margin-bottom: 0.375em; transform: scaleY(1.3); transform-origin: top; }
   .tb-c { text-align: center; }
   .tb-negrita { font-weight: 700; }
-  .tb-chico { font-size: 2.646vw; }
-  .tb-marca { font-size: 7.078vw; font-weight: 700; }
-  .tb-grande { font-weight: 700; height: 2.5em; margin: 1.875vw 0 1.25vw; }
+  .tb-chico { font-size: 2.91vw; }
+  .tb-marca { font-size: 7.76vw; font-weight: 700; transform: none; margin-bottom: 0; }
+  .tb-grande { font-weight: 700; height: 2.5em; margin: 1.875vw 0 1.25vw; transform: none; }
   .tb-grande > span { display: block; transform: scaleY(2); transform-origin: top; }
   .tb-barras { display: block; text-align: center; margin: 3.75vw 0 1.25vw; }
   .tb-barras svg { display: block; min-width: var(--barras); max-width: var(--barras); height: 11.25vw; margin: 0 auto; }
@@ -124,7 +151,7 @@ export function htmlDeBloques(bloques: readonly Bloque[], ancho = ANCHO_B): stri
   }).join('');
 }
 
-/** Manda el ticket al rollo de 80 mm, con la etiqueta detrás si viene. `false` = el navegador no dejó imprimir. */
+/** Manda el ticket al rollo de 80 mm, y la etiqueta después, en su propio papel, si viene. `false` = el navegador no dejó imprimir. */
 export function imprimirTicketDelCobro(t: TicketVenta, despues: PapelExtra | null = null, ahora: Date | string = new Date()): boolean {
   return cuerpoEnRollo(`Ticket ${escHtml(t.folio)}`, `<pre>${htmlDeBloques(bloquesDelCobro(t, ahora))}</pre>`, CSS_TICKET_B, despues);
 }
