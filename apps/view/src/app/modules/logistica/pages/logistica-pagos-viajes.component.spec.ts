@@ -155,7 +155,7 @@ describe('LogisticaPagosViajesComponent', () => {
     reporte(http).flush(CON_HOJA);
     await tick();
     const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/guides/g-b/complete'));
-    expect(post.request.body).toEqual({ helper1_id: 'a1', helper2_id: null, departure_time: '05:07', arrival_time: '16:45', overnight: false, driver_id: 'd1' });
+    expect(post.request.body).toEqual({ helper1_id: 'a1', helper2_id: null, extra_helper_ids: [], departure_time: '05:07', arrival_time: '16:45', overnight: false, driver_id: 'd1' });
     post.flush({ id: 'g-b', number: 'G', driver_commission: 180, helper1_commission: 120, helper2_commission: 0, per_diem_total: 200 });
     await tick();
     reporte(http).flush(CON_HOJA);
@@ -213,7 +213,7 @@ describe('LogisticaPagosViajesComponent', () => {
     await tick();
     const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/guides/g-d/tripulacion'));
     // Chofer de Kepler (d2): no se manda; tampoco horas.
-    expect(post.request.body).toEqual({ helper1_id: 'a1', helper2_id: null });
+    expect(post.request.body).toEqual({ helper1_id: 'a1', helper2_id: null, extra_helper_ids: [] });
     post.flush({ id: 'g-d', number: 'G', driver_id: 'd2', helper1_id: 'a1', helper2_id: null, crew_saved_at: '2026-11-24T14:05:00.000Z' });
     await tick();
     reporte(http).flush({ ...REPORTE, operaciones: [{ ...SIN_HORARIO, helper1_id: 'a1', tripulacion_guardada_en: '2026-11-24T14:05:00.000Z' }] });

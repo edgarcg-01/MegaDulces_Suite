@@ -105,7 +105,7 @@ describe('[EMB.SIN-TRIPULACION] Pagos de viaje: el chofer se elige del padrón',
     const listo = c.guardarTripulacion(c.op()!);
     await tick();
     const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/guides/g-y/tripulacion'));
-    expect(post.request.body).toEqual({ helper1_id: 'a1', helper2_id: null, driver_id: 'd1' });
+    expect(post.request.body).toEqual({ helper1_id: 'a1', helper2_id: null, extra_helper_ids: [], driver_id: 'd1' });
     post.flush({ id: 'g-y', number: 'G', driver_id: 'd1', helper1_id: 'a1', helper2_id: null, crew_saved_at: '2026-12-20T12:00:00.000Z' });
     await tick();
     reporte(http).flush(reporteCon({ ...CON_CHOFER, driver_id: 'd1', helper1_id: 'a1', tripulacion_guardada_en: '2026-12-20T12:00:00.000Z' }));
@@ -124,7 +124,7 @@ describe('[EMB.SIN-TRIPULACION] Pagos de viaje: el chofer se elige del padrón',
     const listo = c.guardarTripulacion(c.op()!);
     await tick();
     const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/guides/g-y/complete'));
-    expect(post.request.body).toEqual({ helper1_id: null, helper2_id: null, departure_time: '06:00', arrival_time: '15:00', overnight: false, driver_id: 'd1' });
+    expect(post.request.body).toEqual({ helper1_id: null, helper2_id: null, extra_helper_ids: [], departure_time: '06:00', arrival_time: '15:00', overnight: false, driver_id: 'd1' });
     post.flush({ id: 'g-y', number: 'G', driver_commission: 90, helper1_commission: 0, helper2_commission: 0, per_diem_total: 80 });
     await tick();
     reporte(http).flush(reporteCon({ ...CON_CHOFER, driver_id: 'd1', departure_time: '06:00', arrival_time: '15:00', faltan: ['cargadores'] }));

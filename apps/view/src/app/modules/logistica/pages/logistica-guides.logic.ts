@@ -1,4 +1,4 @@
-import { pendientesDeLaGuia } from '@megadulces/contracts';
+import { ayudantesDeLaGuia, pendientesDeLaGuia } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
 import type { DeliveryGuide, Driver, GuideStatus } from '../logistica.service';
 
@@ -17,10 +17,18 @@ export const ETIQUETA_ESTADO: Record<GuideStatus, string> = {
   cancelada: 'Cancelada',
 };
 
+/** Un ayudante de la guía con su nombre (`null` = no se pudo leer). */
+export interface AyudanteEnFila {
+  driver_id: string;
+  name: string | null;
+}
+
 export interface FilaGuia extends DeliveryGuide {
   driver_name: string | null;
   helper1_name: string | null;
   helper2_name: string | null;
+  /** `[EMB.MAS-AYUDANTES]` Todos los ayudantes, en orden: 1 y 2, y del 3 al 6 los de `extra_helpers`. */
+  ayudantes: AyudanteEnFila[];
   /** Le falta el chofer o el horario: su comisión y sus viáticos todavía no se calculan. */
   incompleta: boolean;
   /** `null` = sin calcular (guía incompleta). Nunca 0 por falta de dato. */
@@ -42,11 +50,16 @@ export interface ResumenGuias {
 /** Los montos llegan de un `numeric` de Postgres; se suman en centavos y como número, nunca como texto. */
 const centavos = (v: unknown): number => Math.round((Number(v) || 0) * 100);
 
-/** La comisión de la guía: chofer + ayudante 1 + ayudante 2. */
+/**
+ * La comisión de la guía: chofer + ayudante 1 + ayudante 2 + `[EMB.MAS-AYUDANTES]` los del 3 al 6
+ * (`extra_helpers`, cada uno con la comisión que le calculó la API al cerrar el viaje).
+ */
 export function comisionDeLaGuia(
-  g: Pick<DeliveryGuide, 'driver_commission' | 'helper1_commission' | 'helper2_commission'>,
+  g: Pick<DeliveryGuide, 'driver_commission' | 'helper1_commission' | 'helper2_commission' | 'extra_helpers'>,
 ): number {
-  return (centavos(g.driver_commission) + centavos(g.helper1_commission) + centavos(g.helper2_commission)) / 100;
+  // Sólo `extra_helpers`: el 1 y el 2 ya se suman de sus columnas.
+  const extras = ayudantesDeLaGuia({ extra_helpers: g.extra_helpers }).reduce((t, a) => t + centavos(a.commission), 0);
+  return (centavos(g.driver_commission) + centavos(g.helper1_commission) + centavos(g.helper2_commission) + extras) / 100;
 }
 
 /**
@@ -64,6 +77,7 @@ export function filasDeGuias(guias: DeliveryGuide[], choferes: Pick<Driver, 'id'
       driver_name: de(g.driver_id),
       helper1_name: de(g.helper1_id),
       helper2_name: de(g.helper2_id),
+      ayudantes: ayudantesDeLaGuia(g).map((a) => ({ driver_id: a.driver_id, name: de(a.driver_id) })),
       incompleta,
       comision: incompleta ? null : comisionDeLaGuia(g),
       viaticos: incompleta ? null : centavos(g.per_diem_total) / 100,
@@ -116,12 +130,16 @@ export interface FiltroGuias {
   persona: string | null;
 }
 
-/** Busca por guía y por nombre de la tripulación, en cualquier orden y sin acentos. */
+/**
+ * Busca por guía y por nombre de la tripulación, en cualquier orden y sin acentos. `[EMB.MAS-AYUDANTES]`
+ * Los ayudantes del 3 al 6 cuentan igual que el 1 y el 2.
+ */
 export function filtrarGuias(filas: FilaGuia[], f: FiltroGuias): FilaGuia[] {
   return filas.filter(
     (g) =>
       (!f.estado || g.status === f.estado) &&
-      (!f.persona || g.driver_id === f.persona || g.helper1_id === f.persona || g.helper2_id === f.persona) &&
-      coincideBusqueda(f.q, g.number, g.driver_name, g.helper1_name, g.helper2_name),
+      (!f.persona || g.driver_id === f.persona || g.helper1_id === f.persona || g.helper2_id === f.persona
+        || g.ayudantes.some((a) => a.driver_id === f.persona)) &&
+      coincideBusqueda(f.q, g.number, g.driver_name, g.helper1_name, g.helper2_name, ...g.ayudantes.map((a) => a.name)),
   );
 }

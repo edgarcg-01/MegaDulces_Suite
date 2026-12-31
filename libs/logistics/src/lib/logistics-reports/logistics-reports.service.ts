@@ -6,8 +6,54 @@ import {
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { TenantKnexService } from '@megadulces/platform-core';
+import { ayudantesDeLaGuia, ayudantesExtraDe } from '@megadulces/contracts';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * `[EMB.MAS-AYUDANTES]` La comisión de los ayudantes 3 a 6 de la guía `g`, en SQL: están en
+ * `extra_helpers` (jsonb, `[{driver_id, commission}]`) y cobran igual que Ayudante 1 y 2. Sin extras
+ * (`'[]'`, el default de la columna) la suma de cero filas es NULL y el coalesce la deja en 0, así que
+ * la cifra de una guía de siempre no se mueve. Sin signos de interrogación adentro: knex los toma por
+ * parámetros (GOTCHAS §5). La misma expresión suma a los auxiliares en `tlmk-trips.service.ts`.
+ */
+const COMISION_AYUDANTES_EXTRA =
+  `coalesce((select sum((x->>'commission')::numeric) from jsonb_array_elements(g.extra_helpers) x), 0)`;
+
+/** `[EMB.MAS-AYUDANTES]` Un ayudante del 3 al 6 como sale en el resumen del embarque. */
+export interface AyudanteExtraDelResumen {
+  /** Su lugar en la tripulación: 3 a 6. */
+  posicion: number;
+  driver_id: string;
+  /** Su nombre en el padrón; `null` si ya no aparece ahí (se pinta «—», no se inventa). */
+  name: string | null;
+  commission: number;
+}
+
+/**
+ * Los ayudantes 3 a 6 de una guía, en su orden, con el nombre que da `nombres` (id → nombre del
+ * padrón). Sale de `ayudantesDeLaGuia`, la lista de la tripulación que leen el pago y la descarga: el
+ * 1 y el 2 se quedan fuera porque el resumen ya los trae en sus columnas.
+ */
+export function ayudantesExtraDelResumen(
+  guia: { extra_helpers?: unknown },
+  nombres: ReadonlyMap<string, string | null>,
+): AyudanteExtraDelResumen[] {
+  return ayudantesDeLaGuia(guia)
+    .filter((a) => a.posicion > 2)
+    .map((a) => ({ posicion: a.posicion, driver_id: a.driver_id, name: nombres.get(a.driver_id) ?? null, commission: a.commission }));
+}
+
+/** Lo que el PDF lee de cada guía para la tabla «Más ayudantes». */
+interface GuiaDelResumen {
+  number: string;
+  extra_helpers?: AyudanteExtraDelResumen[];
+}
+
+/** Dónde terminó la última tabla: `jspdf-autotable` lo cuelga del documento sin declararlo en su tipo. */
+function finDeLaUltimaTabla(doc: jsPDF): number {
+  return (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 0;
+}
 
 function fmtMoney(n: number | string | null | undefined): string {
   const v = Number(n || 0);
@@ -69,6 +115,20 @@ export class LogisticsReportsService {
         )
         .orderBy('g.created_at', 'asc');
 
+      // [EMB.MAS-AYUDANTES] Los ayudantes 3 a 6 vienen en `g.extra_helpers` sólo con id y comisión: el
+      // nombre sale del padrón en UNA consulta para todas las guías (sin filtrar bajas, igual que los
+      // joins de arriba: el resumen dice quién viajó). Sólo ids con forma de uuid, para que un dato raro
+      // no tumbe el PDF con un 22P02; quien no aparezca sale como «—». Array.from y no spread: ver
+      // logistics-cartaporte.service.ts (el bundle del API baja el spread de un Set mal).
+      const idsExtra = Array.from(new Set(
+        guides.flatMap((g: { extra_helpers?: unknown }) => ayudantesExtraDe(g.extra_helpers).map((e) => e.driver_id)),
+      )).filter((id) => UUID_REGEX.test(id));
+      const padron: Array<{ id: string; full_name: string | null }> = idsExtra.length
+        ? await trx('logistics.drivers').whereIn('id', idsExtra).select('id', 'full_name')
+        : [];
+      const nombres = new Map(padron.map((d) => [d.id, d.full_name] as const));
+      const guias = guides.map((g: { extra_helpers?: unknown }) => ({ ...g, extra_helpers: ayudantesExtraDelResumen(g, nombres) }));
+
       const recipients = await trx('logistics.guide_recipients as r')
         .innerJoin('logistics.delivery_guides as g', 'g.id', 'r.guide_id')
         .where('g.shipment_id', shipmentId)
@@ -78,7 +138,7 @@ export class LogisticsReportsService {
 
       const expenses = await trx('logistics.shipment_expenses').where({ shipment_id: shipmentId }).first();
 
-      return { shipment, guides, recipients, expenses };
+      return { shipment, guides: guias, recipients, expenses };
     });
 
     return this.buildShipmentPdf(data);
@@ -140,6 +200,25 @@ export class LogisticsReportsService {
           fmtMoney(g.per_diem_total),
           g.status,
         ]),
+        styles: { fontSize: 8, cellPadding: 3 },
+        headStyles: { fillColor: [60, 60, 60], textColor: 255 },
+      });
+    }
+
+    // ── [EMB.MAS-AYUDANTES] Ayudantes 3 a 6 ──────────────────────────────────
+    // Sólo cuando alguna guía los lleva: el resumen de un viaje con uno o dos ayudantes sale igual que
+    // antes. Una fila por ayudante, con su comisión (cobra igual que Ayudante 1 y 2).
+    const masAyudantes = (guides as GuiaDelResumen[]).flatMap((g) =>
+      (g.extra_helpers ?? []).map((e) => [g.number, `Ayudante ${e.posicion}`, e.name || '—', fmtMoney(e.commission)]),
+    );
+    if (masAyudantes.length) {
+      const startY = finDeLaUltimaTabla(doc) + 20;
+      doc.setFontSize(12);
+      doc.text('Más ayudantes', 40, startY);
+      autoTable(doc, {
+        startY: startY + 8,
+        head: [['Guía', 'Ayudante', 'Nombre', 'Comisión']],
+        body: masAyudantes,
         styles: { fontSize: 8, cellPadding: 3 },
         headStyles: { fillColor: [60, 60, 60], textColor: 255 },
       });
@@ -268,7 +347,8 @@ export class LogisticsReportsService {
         .whereNull('s.deleted_at')
         .whereIn('s.status', ['entregado', 'cerrado'])
         .select(
-          trx.raw(`coalesce(sum(g.driver_commission + g.helper1_commission + g.helper2_commission),0)::numeric as comisiones`),
+          // [EMB.MAS-AYUDANTES] Con los ayudantes 3 a 6: cobran igual que 1 y 2.
+          trx.raw(`coalesce(sum(g.driver_commission + g.helper1_commission + g.helper2_commission + ${COMISION_AYUDANTES_EXTRA}),0)::numeric as comisiones`),
           trx.raw('coalesce(sum(g.per_diem_total),0)::numeric as viaticos'),
         )
         .first();

@@ -88,7 +88,7 @@ describe('[EMB.SIN-TRIPULACION] Cerrar viajes: guardar compara contra el chofer 
     const listo = c.guardarTripulacion(c.op()!);
     await tick();
     const p1 = post(http, 'tripulacion');
-    expect(p1.request.body).toEqual({ helper1_id: null, helper2_id: null });
+    expect(p1.request.body).toEqual({ helper1_id: null, helper2_id: null, extra_helper_ids: [] });
     expect(p1.request.params.get('seen_driver_id')).toBe('d2');
     p1.flush(...conflicto(CAMBIADO));
     await tick();
@@ -102,7 +102,7 @@ describe('[EMB.SIN-TRIPULACION] Cerrar viajes: guardar compara contra el chofer 
     const otra = c.guardarTripulacion(c.op()!);
     await tick();
     const p2 = post(http, 'tripulacion');
-    expect(p2.request.body).toEqual({ helper1_id: null, helper2_id: null });
+    expect(p2.request.body).toEqual({ helper1_id: null, helper2_id: null, extra_helper_ids: [] });
     expect(p2.request.params.get('seen_driver_id')).toBe('d3');
     p2.flush({ id: 'g-y', number: 'G', driver_id: 'd3', helper1_id: null, helper2_id: null, crew_saved_at: '2026-12-20T12:00:00.000Z' });
     await tick();
@@ -119,7 +119,7 @@ describe('[EMB.SIN-TRIPULACION] Cerrar viajes: guardar compara contra el chofer 
     const listo = c.guardarTripulacion(c.op()!);
     await tick();
     const p = post(http, 'complete');
-    expect(p.request.body).toEqual({ helper1_id: null, helper2_id: null, departure_time: '06:00', arrival_time: '15:00', overnight: false, driver_id: 'd1' });
+    expect(p.request.body).toEqual({ helper1_id: null, helper2_id: null, extra_helper_ids: [], departure_time: '06:00', arrival_time: '15:00', overnight: false, driver_id: 'd1' });
     expect(p.request.params.get('seen_driver_id')).toBe('d2');
     p.flush(...conflicto(CAMBIADO));
     await tick();
@@ -195,7 +195,7 @@ describe('[EMB.SIN-TRIPULACION] Cerrar viajes: guardar compara contra el chofer 
     const p = post(http, 'tripulacion');
     expect(p.request.params.has('seen_driver_id')).toBe(true);
     expect(p.request.params.get('seen_driver_id')).toBe('');
-    expect(p.request.body).toEqual({ helper1_id: null, helper2_id: null, driver_id: 'd1' });
+    expect(p.request.body).toEqual({ helper1_id: null, helper2_id: null, extra_helper_ids: [], driver_id: 'd1' });
     p.flush({ id: 'g-y', number: 'G', driver_id: 'd1', helper1_id: null, helper2_id: null, crew_saved_at: '2026-12-20T12:00:00.000Z' });
     await tick();
     reporte(http).flush(reporteCon(o({ driver_id: 'd1' })));

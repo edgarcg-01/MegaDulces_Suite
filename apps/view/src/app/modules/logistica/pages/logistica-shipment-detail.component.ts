@@ -27,16 +27,24 @@ import { GuiaCalculadaComponent, PersonaDeLaGuia } from '../components/guia-calc
 import { RevisionGpsComponent } from '../components/revision-gps.component';
 import { AltaPersonaComponent } from '../components/alta-persona.component';
 import { CierreViajeComponent } from '../components/cierre-viaje.component';
+import { MasAyudantesComponent } from '../components/mas-ayudantes.component';
+import { conAyudanteEn, conQuienOcupa, idsParaEnviar, type LugarDeAyudante } from '../components/mas-ayudantes.logic';
 import type { AltaRapidaResultado, RevisionGps } from '@megadulces/contracts';
 import type { TarifaDeRuta, TarifasViatico } from '@megadulces/contracts';
 import {
-  comisionesDeLaGuia, corteDe, erroresDeTarifa, erroresDeTarifaDeRuta, erroresDeTripulacion, erroresDeViaticos, esFecha,
-  pendientesDeLaGuia, tarifasDeViatico, viaticosDeLaGuia,
+  AYUDANTES_EXTRA_GUIA, ayudantesExtraDe, comisionDeAyudanteExtra, comisionesDeLaGuia, corteDe, erroresDeTarifa,
+  erroresDeTarifaDeRuta, erroresDeTripulacion, erroresDeViaticos, esFecha, pendientesDeLaGuia, tarifasDeViatico, viaticosDeLaGuia,
 } from '@megadulces/contracts';
 import { forkJoin, startWith } from 'rxjs';
 import { comisionDeLaGuia } from './logistica-guides.logic';
 
 type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
+
+/**
+ * `[EMB.32]` A dónde va la persona de la alta rápida: Ayudante 1, Ayudante 2 o `[EMB.MAS-AYUDANTES]` un lugar de
+ * «Más ayudantes» (`extra` cuenta desde 0: el 0 es el ayudante 3).
+ */
+export type DestinoAltaAyudante = 'helper1_id' | 'helper2_id' | { extra: number };
 
 @Component({
   selector: 'app-logistica-shipment-detail',
@@ -47,7 +55,7 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
     InputTextModule, InputNumberModule, CheckboxModule, SelectModule, AutoCompleteModule,
     TagModule, TooltipModule, ToastModule, ConfirmDialogModule,
     KeplerHojaComponent, KeplerCostoComponent, GuiaCalculadaComponent, RevisionGpsComponent, CierreViajeComponent,
-    AltaPersonaComponent,
+    AltaPersonaComponent, MasAyudantesComponent,
   ],
   providers: [MessageService, ConfirmationService],
   template: `
@@ -392,7 +400,7 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
           </label>
           <label>
             <span>Ayudante 1</span>
-            <p-select formControlName="helper1_id" [options]="ayudanteOptions()" optionLabel="label" optionValue="value"
+            <p-select formControlName="helper1_id" [options]="opcionesAyudante1()" optionLabel="label" optionValue="value"
             placeholder="Sin ayudante" [showClear]="true" [filter]="true" appendTo="body" (onFilter)="filtroAyudante.set($event.filter ?? '')">
               <ng-template #footer>
                 <div class="shd-alta-pie">
@@ -403,7 +411,7 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
           </label>
           <label>
             <span>Ayudante 2</span>
-            <p-select formControlName="helper2_id" [options]="ayudanteOptions()" optionLabel="label" optionValue="value"
+            <p-select formControlName="helper2_id" [options]="opcionesAyudante2()" optionLabel="label" optionValue="value"
             placeholder="Sin ayudante" [showClear]="true" [filter]="true" appendTo="body" (onFilter)="filtroAyudante.set($event.filter ?? '')">
               <ng-template #footer>
                 <div class="shd-alta-pie">
@@ -412,6 +420,10 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
               </ng-template>
             </p-select>
           </label>
+          <!-- [EMB.MAS-AYUDANTES] Del ayudante 3 al 6. Sin los ayudantes 1 y 2 (y sin extras) la pieza no se pinta. -->
+          <app-mas-ayudantes class="full shd-mas-ayudantes" prefijo="shd-ayudante-extra" [conAlta]="true"
+            [lugares]="ayudantesExtra()" [opciones]="ayudanteOptions()" [padron]="padronGuia()" [ocupados]="ocupadosGuia()" [conAyudantes1y2]="conAyudantes1y2()"
+            (lugaresChange)="ayudantesExtra.set($event)" (alta)="abrirAltaAyudanteExtra($event)"></app-mas-ayudantes>
           <label>
             <span>Hora de salida</span>
             <input pInputText type="time" formControlName="departure_time" />
@@ -429,7 +441,7 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
           <p class="comm-muted is-small">
             Comisión de {{ origenTarifa() }} y viáticos por horario. Se calculan; no se teclean.
           </p>
-          <app-guia-calculada [personas]="guiaPersonas()" [comisiones]="guiaComisiones()"
+          <app-guia-calculada [personas]="guiaPersonas()" [comisiones]="guiaComisiones()" [comisionesExtra]="guiaComisionesExtra()"
             [viaticos]="guiaViaticos()" [tarifas]="tarifasViatico()"></app-guia-calculada>
           @if (guiaCargando()) {
             <p class="comm-muted is-small" role="status">Leyendo la tarifa de la ruta y de viáticos…</p>
@@ -543,6 +555,8 @@ type Severity = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast
     `,
   styles: [`
     .shd-alta-pie { padding: .25rem .5rem .5rem; border-top: 1px solid var(--c-surface-2); }
+    /* [EMB.MAS-AYUDANTES] Sin pintar, la pieza no ocupa su renglón de la rejilla (ni su espacio). */
+    .shd-mas-ayudantes:empty { display: none; }
     :host { display:block; }
 
     /* ── BACK link + eyebrow + head ── */
@@ -724,7 +738,7 @@ export class LogisticaShipmentDetailComponent {
   readonly drivers = signal<Driver[]>([]);
   /** `[EMB.32]` Alta rápida de ayudante desde la guía: a qué lista va y lo que ya se escribió en el buscador. */
   readonly altaAyudanteVisible = signal(false);
-  readonly altaAyudantePara = signal<'helper1_id' | 'helper2_id'>('helper1_id');
+  readonly altaAyudantePara = signal<DestinoAltaAyudante>('helper1_id');
   readonly filtroAyudante = signal('');
   /**
    * Choferes del padrón. [EMB.SIN-TRIPULACION] Si la guía que se completa ya trae a alguien sin el
@@ -755,6 +769,14 @@ export class LogisticaShipmentDetailComponent {
       .filter((d) => d.active && d.id !== chofer && (d.roles?.includes('ayudante') || d.roles?.includes('cargador')))
       .map((d) => ({ label: d.full_name, value: d.id }));
   });
+  /** `[EMB.MAS-AYUDANTES]` Todo el padrón que se leyó, para nombrar a quien ocupa un lugar sin estar entre los ayudantes. */
+  readonly padronGuia = computed(() => this.drivers().map((d) => ({ label: d.full_name, value: d.id })));
+  /**
+   * `[EMB.MAS-AYUDANTES]` Las listas del Ayudante 1 y el 2: quien ya ocupa el lugar sale aunque no sea ayudante ni
+   * cargador (lo pudo elegir Pagos de viaje, que ofrece todo el padrón); si no, el lugar se vería vacío.
+   */
+  readonly opcionesAyudante1 = computed(() => conQuienOcupa(this.ayudanteOptions(), this.guiaValor().helper1_id, this.padronGuia()));
+  readonly opcionesAyudante2 = computed(() => conQuienOcupa(this.ayudanteOptions(), this.guiaValor().helper2_id, this.padronGuia()));
 
   readonly savingGuide = signal(false);
   readonly optimizing = signal(false);
@@ -799,6 +821,23 @@ export class LogisticaShipmentDetailComponent {
     this.guideForm.valueChanges.pipe(startWith(this.guideForm.value)),
     { initialValue: this.guideForm.value },
   );
+  /**
+   * `[EMB.MAS-AYUDANTES]` Los lugares del ayudante 3 en adelante, en orden (`null` = lugar abierto sin persona).
+   * Viven fuera del formulario: la pieza «Más ayudantes» avisa cada cambio y aquí se guarda la lista entera.
+   */
+  readonly ayudantesExtra = signal<LugarDeAyudante[]>([]);
+  /** Los que se mandan en `extra_helper_ids`: en orden y sin lugares vacíos. */
+  private readonly idsExtra = computed(() => idsParaEnviar(this.ayudantesExtra()));
+  /** Quien ya va en la guía (chofer, ayudantes 1 y 2): no se ofrece en «Más ayudantes». */
+  readonly ocupadosGuia = computed(() => {
+    const v = this.guiaValor();
+    return [v.driver_id, v.helper1_id, v.helper2_id];
+  });
+  /** Sólo con los ayudantes 1 y 2 capturados se abre otro lugar (la API exige lo mismo). */
+  readonly conAyudantes1y2 = computed(() => {
+    const v = this.guiaValor();
+    return !!v.helper1_id && !!v.helper2_id;
+  });
   /** La ruta del embarque con su tarifa. undefined = leyendo; null = el embarque no tiene ruta. */
   readonly rutaGuia = signal<TarifaDeRuta | null | undefined>(undefined);
   readonly tarifasViatico = signal<TarifasViatico | null>(null);
@@ -839,7 +878,9 @@ export class LogisticaShipmentDetailComponent {
     const v = this.guiaValor();
     const va = this.guiaVa();
     return [
-      ...erroresDeTripulacion({ driver_id: v.driver_id || null, helper1_id: v.helper1_id || null, helper2_id: v.helper2_id || null }),
+      ...erroresDeTripulacion({
+        driver_id: v.driver_id || null, helper1_id: v.helper1_id || null, helper2_id: v.helper2_id || null, extra_helper_ids: this.idsExtra(),
+      }),
       ...tar.errores(va),
       ...erroresDeViaticos({ salida: v.departure_time || null, llegada: v.arrival_time || null, duerme_fuera: !!v.overnight }, t),
     ];
@@ -850,12 +891,23 @@ export class LogisticaShipmentDetailComponent {
     if (!tar || tar.errores(va).length) return null;
     return comisionesDeLaGuia(tar.comision, va);
   });
+  /**
+   * `[EMB.MAS-AYUDANTES]` La comisión de cada ayudante del 3 en adelante: la tarifa de ayudante, igual que el 1 y
+   * el 2. null = no se puede calcular todavía (falta la tarifa, o faltan los ayudantes 1 y 2, que la API exige).
+   */
+  readonly guiaComisionesExtra = computed((): number[] | null => {
+    const tar = this.tarifaGuia();
+    const ids = this.idsExtra();
+    if (!tar || !this.guiaComisiones() || !this.conAyudantes1y2()) return null;
+    return ids.map(() => comisionDeAyudanteExtra(tar.comision));
+  });
   readonly guiaViaticos = computed(() => {
     const t = this.tarifasViatico();
     const v = this.guiaValor();
+    const extras = this.idsExtra().length;
     if (!t) return null;
     const h = { salida: v.departure_time || null, llegada: v.arrival_time || null, duerme_fuera: !!v.overnight };
-    return erroresDeViaticos(h, t).length ? null : viaticosDeLaGuia(h, t, this.guiaVa());
+    return erroresDeViaticos(h, t).length ? null : viaticosDeLaGuia(h, t, this.guiaVa(), extras);
   });
   readonly guiaPersonas = computed((): PersonaDeLaGuia[] => {
     const v = this.guiaValor();
@@ -863,13 +915,21 @@ export class LogisticaShipmentDetailComponent {
     const xs: PersonaDeLaGuia[] = [{ key: 'driver', rol: 'Chofer', nombre: nombre(v.driver_id) }];
     if (v.helper1_id) xs.push({ key: 'helper1', rol: 'Ayudante 1', nombre: nombre(v.helper1_id) });
     if (v.helper2_id) xs.push({ key: 'helper2', rol: 'Ayudante 2', nombre: nombre(v.helper2_id) });
+    // [EMB.MAS-AYUDANTES] Del ayudante 3 al 6, en orden; un lugar abierto sin persona no va.
+    this.idsExtra().forEach((id, i) => {
+      const key = AYUDANTES_EXTRA_GUIA[i];
+      if (key) xs.push({ key, rol: `Ayudante ${i + 3}`, nombre: nombre(id) });
+    });
     return xs;
   });
   /** EMB.22 — a la guía le falta lo que se completa en Guías: no tiene montos todavía. */
   incompleta(g: Pick<DeliveryGuide, 'driver_id' | 'departure_time' | 'arrival_time'>): boolean {
     return pendientesDeLaGuia(g).length > 0;
   }
-  /** FCO.R.2 — chofer + ayudantes SUMADOS: con montos en texto, `a + b + c` los pegaba. */
+  /**
+   * FCO.R.2 — chofer + ayudantes SUMADOS: con montos en texto, `a + b + c` los pegaba. `[EMB.MAS-AYUDANTES]`
+   * También los ayudantes del 3 al 6.
+   */
   readonly comisionDe = comisionDeLaGuia;
 
   recipientForm: FormGroup = this.fb.group({
@@ -1107,10 +1167,14 @@ export class LogisticaShipmentDetailComponent {
   private abrirDialogoGuia(g: DeliveryGuide | null) {
     this.guiaACompletar.set(g);
     // [EMB.SIN-TRIPULACION] El chofer que ya trae la guía viene elegido y se puede cambiar.
+    // [EMB.MAS-AYUDANTES] También los ayudantes 1 y 2 que la guía ya tiene (los guardó Pagos de viaje al salir): el
+    // guardado los manda siempre, así que si no se cargaran aquí se borrarían, y los extras no se podrían guardar.
     this.guideForm.reset({
-      driver_id: g?.driver_id ?? null, helper1_id: null, helper2_id: null,
+      driver_id: g?.driver_id ?? null, helper1_id: g?.helper1_id ?? null, helper2_id: g?.helper2_id ?? null,
       departure_time: '', arrival_time: '', overnight: false,
     });
+    // [EMB.MAS-AYUDANTES] Los ayudantes del 3 en adelante que la guía ya tiene vienen puestos, por la misma razón.
+    this.ayudantesExtra.set(g ? ayudantesExtraDe(g.extra_helpers).map((e) => e.driver_id) : []);
     this.rutaGuia.set(undefined);
     this.tarifasViatico.set(null);
     this.guideDialog = true;
@@ -1135,6 +1199,8 @@ export class LogisticaShipmentDetailComponent {
     const tripulacion = {
       helper1_id: v.helper1_id || null,
       helper2_id: v.helper2_id || null,
+      // [EMB.MAS-AYUDANTES] Siempre, aunque vaya vacío: así también se pueden quitar.
+      extra_helper_ids: this.idsExtra(),
       departure_time: v.departure_time || null,
       arrival_time: v.arrival_time || null,
       overnight: !!v.overnight,
@@ -1276,16 +1342,27 @@ export class LogisticaShipmentDetailComponent {
   }
 
   // ── [EMB.32] Alta rápida de ayudante desde la guía ──────────────────────
-  abrirAltaAyudante(para: 'helper1_id' | 'helper2_id'): void {
+  abrirAltaAyudante(para: DestinoAltaAyudante): void {
     this.altaAyudantePara.set(para);
     this.altaAyudanteVisible.set(true);
   }
 
-  /** La persona nueva (o la que ya existía) entra a la lista y queda elegida en el campo que la pidió. */
+  /**
+   * `[EMB.MAS-AYUDANTES]` La alta rápida desde el lugar `i` de «Más ayudantes». Esa lista no avisa lo que se
+   * escribió en su buscador, así que la alta abre con el nombre en blanco (no con lo tecleado en otra lista).
+   */
+  abrirAltaAyudanteExtra(i: number): void {
+    this.filtroAyudante.set('');
+    this.abrirAltaAyudante({ extra: i });
+  }
+
+  /** La persona nueva (o la que ya existía) entra a la lista y queda elegida en el campo (o el lugar) que la pidió. */
   ayudanteCreado(r: AltaRapidaResultado & { mensaje: string }): void {
     const d = r.driver as unknown as Driver;
     this.drivers.update((xs) => [...xs.filter((x) => x.id !== d.id), d].sort((a, b) => a.full_name.localeCompare(b.full_name)));
-    this.guideForm.get(this.altaAyudantePara())?.setValue(d.id);
+    const para = this.altaAyudantePara();
+    if (typeof para === 'string') this.guideForm.get(para)?.setValue(d.id);
+    else this.ayudantesExtra.update((lugares) => conAyudanteEn(lugares, para.extra, d.id));
     this.filtroAyudante.set('');
     this.toast.add({ severity: 'success', summary: 'Ayudante agregado', detail: r.mensaje });
   }

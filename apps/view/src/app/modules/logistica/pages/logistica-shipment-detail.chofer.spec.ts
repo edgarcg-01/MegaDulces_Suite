@@ -101,7 +101,7 @@ describe('[EMB.SIN-TRIPULACION] Guías › Completar: el chofer se elige y se pu
     expect(comp.guiaPersonas()[0].nombre).toBe('CHOFER INVENTADO TRES');
     comp.createGuide();
     const req = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/logistics/guides/g1/complete'));
-    expect(req.request.body).toEqual({ helper1_id: null, helper2_id: null, departure_time: '08:00', arrival_time: '14:00', overnight: false, driver_id: 'd3' });
+    expect(req.request.body).toEqual({ helper1_id: null, helper2_id: null, extra_helper_ids: [], departure_time: '08:00', arrival_time: '14:00', overnight: false, driver_id: 'd3' });
   });
 
   it('NEGATIVA: si se quita al chofer, falta elegirlo y no se guarda', () => {

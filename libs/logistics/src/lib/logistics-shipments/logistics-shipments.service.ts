@@ -59,6 +59,19 @@ export interface ListShipmentsQuery {
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
+ * `[EMB.MAS-AYUDANTES]` «Va en la guía como ayudante 3 a 6»: su `extra_helpers` (jsonb) contiene a la
+ * persona. Con `@>` y un parámetro, porque el operador `?` de jsonb choca con los parámetros de knex
+ * (GOTCHAS §5). Sin persona no se arma `[{}]`, que contendría a CUALQUIER guía con extras: va `null`,
+ * que no está en ninguna. El id va en minúsculas: `extra_helpers` los guarda así (`idsDeAyudantesExtra`) y `@>`
+ * compara el texto tal cual, mientras que el id que llega en la query puede venir en mayúsculas.
+ */
+const VA_DE_AYUDANTE_EXTRA = 'extra_helpers @> ?::jsonb';
+export function comoAyudanteExtra(driverId: string | null | undefined): string[] {
+  const id = typeof driverId === 'string' ? driverId.toLowerCase() : driverId;
+  return [JSON.stringify([{ driver_id: id || null }])];
+}
+
+/**
  * Transiciones válidas del state machine (Fase J.8 — extendida desde repo origen).
  *
  * Dos flujos soportados:
@@ -265,7 +278,8 @@ export class LogisticsShipmentsService {
             .where(function (this: any) {
               this.where('driver_id', query.driver_id)
                 .orWhere('helper1_id', query.driver_id)
-                .orWhere('helper2_id', query.driver_id);
+                .orWhere('helper2_id', query.driver_id)
+                .orWhereRaw(VA_DE_AYUDANTE_EXTRA, comoAyudanteExtra(query.driver_id));
             });
         });
       }
@@ -308,7 +322,8 @@ export class LogisticsShipmentsService {
             .where(function (this: any) {
               this.where('driver_id', query.driver_id)
                 .orWhere('helper1_id', query.driver_id)
-                .orWhere('helper2_id', query.driver_id);
+                .orWhere('helper2_id', query.driver_id)
+                .orWhereRaw(VA_DE_AYUDANTE_EXTRA, comoAyudanteExtra(query.driver_id));
             });
         });
       }
@@ -345,8 +360,8 @@ export class LogisticsShipmentsService {
    * J.9.7 — Shipments del chofer logueado.
    *
    * Resuelve `logistics.drivers.user_id = JWT user_id` para obtener el driver_id,
-   * luego lista shipments donde el driver aparece (como driver, helper1 o helper2)
-   * en alguna de las delivery_guides asociadas.
+   * luego lista shipments donde el driver aparece (como driver, helper1 o helper2, o como
+   * ayudante 3 a 6 en `extra_helpers` [EMB.MAS-AYUDANTES]) en alguna de las delivery_guides asociadas.
    *
    * Filtros opcionales: `status` (default: shipments activos, no cerrado/cancelado),
    * `from` / `to` para rango de fechas.
@@ -377,7 +392,8 @@ export class LogisticsShipmentsService {
             .where(function (this: any) {
               this.where('driver_id', driver.id)
                 .orWhere('helper1_id', driver.id)
-                .orWhere('helper2_id', driver.id);
+                .orWhere('helper2_id', driver.id)
+                .orWhereRaw(VA_DE_AYUDANTE_EXTRA, comoAyudanteExtra(driver.id));
             })
             .whereNull('deleted_at');
         });
