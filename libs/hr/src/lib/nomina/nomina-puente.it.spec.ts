@@ -96,7 +96,7 @@ suite('[NE.5.1] «Guardar ligas» del puente (Postgres real, como app_runtime, t
     const ctx = { requireTenantId: () => M, get: () => ({ tenantId: M, userId: ID.quien, username: 'prueba' }) };
     puente = new HrNominaPuenteService(tk as never, ctx as never);
     cola = new HrNominaColaService(tk as never, ctx as never, puente);
-    for (const s of [puente, cola]) (s as unknown as { logger: unknown }).logger = { log() {}, warn() {}, error() {} };
+    for (const s of [puente, cola]) (s as unknown as { logger: unknown }).logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() };
   }, 120_000);
 
   afterAll(async () => {
