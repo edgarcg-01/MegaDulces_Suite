@@ -11,7 +11,7 @@ MÉTRICA:  Duración del paso «Test (affected)» del CI —
 CAPA TOPE: C4 — pero **sólo R1 está abierta**, y su tope real es C2
 ÁREA:      Plataforma
 DUEÑO:     Claude (sesión `tope-salidas`)
-ESTADO:    🔨  (abierta el 2026-12-30, **únicamente hasta la rebanada R1**)
+ESTADO:    🔨  (abierta el 2026-12-30; el 2026-12-31 Edgar pidió seguir rebanada por rebanada, de lo pequeño a lo grande)
 ```
 
 > ⚠️ **Esta ficha es la fusión de dos.** El 2026-12-30 dos sesiones abrieron la fase BUN el mismo día
@@ -21,7 +21,7 @@ ESTADO:    🔨  (abierta el 2026-12-30, **únicamente hasta la rebanada R1**)
 > duplicado se borró en el mismo commit. *Cifra de la lección: los dos commits llevaban 1 y 2 días
 > atascados en el checkout compartido, 143 commits atrás de `main`.*
 
-⛔ **R2, R3 y R4 siguen en ⬜** y no se construyen hasta tener la cifra de R1 y una firma nueva de Edgar.
+⛔ **R4 (producción) sigue en ⬜** y no se construye sin una firma aparte de Edgar. R2 quedó dentro de R1 y R3 se cerró por medición (§4).
 
 ---
 
@@ -38,7 +38,7 @@ ESTADO:    🔨  (abierta el 2026-12-30, **únicamente hasta la rebanada R1**)
 | **Decisiones** | D1 a D3, en §5 |
 | **Rebanadas** | **R1 pruebas** (abierta) · R2 knex · R3 Angular · R4 proceso de producción. Cada una se decide con su propia medición; ninguna obliga a la siguiente. ⛔ **El instalador salió del plan por medición**, no por decisión: `npm ci` ya sale omitido por la caché en las 7 corridas, así que cambiarlo no mueve el CI (§1) |
 | **Pruebas** | Mismo resultado con Node y con Bun sobre el mismo commit, en un contenedor sin credenciales. La compuerta que lo verifica es `BUN.1.1` |
-| **Firma de Edgar** | **2026-12-30, sólo hasta R1**: *«si, abrila hasta la primera rebanada»*. Antes había elegido el alcance completo —*«Todo: runtime, pruebas y producción»*— y lo acotó al ver las cifras de §4 |
+| **Firma de Edgar** | **2026-12-30, sólo hasta R1**: *«si, abrila hasta la primera rebanada»*. Antes había elegido el alcance completo —*«Todo: runtime, pruebas y producción»*— y lo acotó al ver las cifras de §4. **2026-12-31**: *«vayamos rebanada por rebanada, empecemos con lo pequeño y luego con lo grande para ir viendo la optimización de tiempo»* |
 
 ---
 
@@ -81,15 +81,14 @@ y esfuerzo estimado de una semana o más. Subirla es decisión de Edgar.
 | Dependencias de la API | `sharp`, `@duckdb/node-api`, `puppeteer`, `mssql`, `pg-logical-replication`, OpenTelemetry y Sentry | Que carguen y funcionen en Bun: **NO MEDIDO** |
 | Ingesta y relojes ([`ops/ingest`](../../../ops/ingest/Dockerfile), [`ops/relojes`](../../../ops/relojes/Dockerfile)) | Imágenes propias con Node 20 | Quedan fuera hasta que R4 esté probada en la API |
 
-**⚠️ Riesgo de seguridad, SIGUE ABIERTO:** si Bun carga por su cuenta el archivo de credenciales de la carpeta donde
-corre, cualquier `bun <script>` en la raíz del checkout principal tomaría las de **producción viva**. `BUN.0.1` sigue
-**NO MEDIDO**: el 2026-12-31 el intento de medirlo con un archivo de mentira en una carpeta vacía lo **frenó el candado
-de la regla 7**, que mira el nombre del archivo y no distingue la prueba del original. Es el candado funcionando, y no
-se evade. Para cerrarlo hace falta la documentación de Bun, o que Edgar levante el candado para esa prueba.
+**⚠️ Riesgo de seguridad, MEDIDO el 2026-12-31 (`BUN.0.1`):** **sí, Bun carga solo el archivo de entorno de la carpeta donde
+corre.** Lo dice su documentación y se comprobó con valores inventados: en Windows con `.env.development.local` (Bun 1.3.14,
+23 casos) y en un servidor de GitHub con el nombre `.env` (Bun 1.5.0). Nunca se leyó uno real. Se apaga con `--no-env-file`;
+en 1.3.14 `bun install` no lo respetaba y en 1.5.0 sí.
 
-⭐ **Lo que sí se midió el 2026-12-31:** todo lo que esta fase corrió con Bun fue dentro de un **worktree**, y un
-worktree nace **sin credenciales** (medido: sólo los tres `.env.example` versionados, ninguno real). El riesgo no se
-materializó, pero vale entero para el checkout principal. **Hasta cerrar `BUN.0.1`, Bun se corre sólo desde un worktree.**
+⛔ **Bun no se corre a mano en la raíz del checkout principal.** Las pruebas entran por `scripts/prueba-bun.js`, que siempre
+pasa `--no-env-file` y corre dentro del proyecto. La compuerta `comparar-corredores.js` corre en la raíz y no lo apagaba:
+corregido el 2026-12-31.
 
 ---
 
@@ -99,10 +98,10 @@ materializó, pero vale entero para el checkout principal. **Hasta cerrar `BUN.0
 
 | # | Item | Estado | Lo medido, o contra qué se verifica |
 |---|---|---|---|
-| BUN.0.1 | Se sabe si Bun carga el archivo de credenciales solo y cómo se apaga | ⚠️ **NO MEDIDO** | Lo frenó el candado de la regla 7 (§3). Mitigación vigente: Bun sólo se corre desde un worktree, que nace sin credenciales |
-| BUN.0.2 | Se sabe cuánto tarda instalar con npm y con Bun, y cuánto pesa en la imagen `api` | ◐ **sin objeto** | `npm ci` sale omitido por la caché en las 7 corridas (11–19 s): el instalador no es el cuello, y por eso salió del plan |
-| BUN.0.3 | Se sabe si Bun instala **las mismas versiones** que el lock de hoy | ⬜ | Sólo hace falta si vuelve el instalador. Comparación paquete por paquete; toda diferencia se lista |
-| BUN.0.4 | Se sabe qué dependencias de la API no cargan en Bun | 🧪 **parcial** | Medido 2026-12-30: **Nest, rxjs, socket.io y dayjs cargan**; **knex es el único que rompe**. `sharp`, `@duckdb/node-api`, `puppeteer`, `mssql` y OpenTelemetry siguen **NO MEDIDOS** |
+| BUN.0.1 | Se sabe si Bun carga el archivo de credenciales solo y cómo se apaga | ✅ | Sí lo carga; se apaga con `--no-env-file` (§3) |
+| BUN.0.2 | Se sabe cuánto tarda instalar con npm y con Bun, y cuánto pesa en la imagen `api` | ✅ | Linux, 2026-12-30: `npm ci` 35 a 45 s, `bun install` 3 a 15 s. No se adopta: el CI sólo instala cuando cambia el lock (2 veces en 30 días) y Nx 23.2.1 no genera lock para Bun, así que la imagen de la API perdería sus versiones fijas |
+| BUN.0.3 | Se sabe si Bun instala **las mismas versiones** que el lock de hoy | ✅ | Las 2,238 versiones coinciden (Windows, Bun 1.3.14). En Linux quedan las mismas 1,399 carpetas y el parche se aplica |
+| BUN.0.4 | Se sabe qué dependencias de la API no cargan en Bun | 🧪 **parcial** | Linux, Bun 1.5.0: 104 de 120 cargan en los dos motores y **ninguna falla sólo en Bun**; 12 piezas ejercidas funcionan (Postgres, PDF y trazas incluidos). `knex` sí carga: lo que rompía era importar su **tipo** sin `import type` en un servicio que lo inyecta. **NO MEDIDO**: SQL Server, replicación lógica y la API completa |
 | BUN.0.5 | Se sabe si las pruebas corren en Bun con el mismo resultado, y cuánto tardan | 🧪 **medido, y el resultado cambió el plan** | Ver abajo |
 
 **BUN.0.5, lo que salió** (medido el 2026-12-30, Bun 1.3.14, Windows):
@@ -122,22 +121,48 @@ patrón del **instrumento ciego**. Medido sobre los mismos 30 specs de `libs/com
 (334 pasan) y Bun ve 134 (112 pasan), con sólo 8 de 30 archivos cargando enteros.** Por eso R1 **empieza por su
 compuerta**, no por la migración.
 
+**BUN.0.5 en Linux, sobre `main`** (2026-12-31, Node 22 con Vitest contra `bun test` 1.5.0 con `--parallel=3`, el mismo servidor
+por renglón). Los tipos sin `import type` se corrigieron al vuelo, sin tocar el repo:
+
+| Suite | Vitest en Node | `bun test` | Diferencias |
+|---|---|---|---|
+| `contracts` | 14.2 s | 0.7 s | ninguna, 3,148 pasan |
+| `platform-core` | 8.4 s | 1.6 s | ninguna, 460 pasan |
+| `hr` | 19.0 s | 2.5 s | ninguna, 1,193 pasan |
+| `service-desk` | 3.4 s | 0.3 s | ninguna, 357 pasan |
+| `fiscal`, `reconciliation`, `trade`, `whatsapp`, `ui-web` | 20.1 s | 4.1 s | ninguna |
+| `logistics` | 18.2 s | 2.4 s | 1 archivo no carga (un tipo) |
+| `finance` | 153.8 s | 20.1 s | 2 pruebas de 6,110 |
+| `commercial` | 461.1 s | 51.9 s | 4 pruebas usan `ctx.skip` y 1 archivo importa el tipo `Response` |
+| `view`, los 503 archivos sin `TestBed` | 176.1 s | 38.5 s | ninguna, 6,201 pasan |
+| `apps/api` | 68.6 s | no comparable | 62 de 71 archivos no cargan: decoradores |
+
+**`view` con Angular se queda en Node.** Media suite, el mismo servidor: Node con `vmThreads` 609 s, Bun con `threads` 777 s,
+Node con `threads` 884 s. Con `forks`, en otro servidor, Bun 465 s contra 344 s de Node con `vmThreads`.
+
 ### Rebanadas
 
 | Rebanada | Qué cambia | Estado y condición |
 |---|---|---|
-| **R1 · Pruebas que ya corren** | Los 1,864 specs limpios corren en Bun, con `BUN.1.1` verificando que los dos corredores cuenten lo mismo | 🔨 **abierta**, firmada el 2026-12-30 |
-| R2 · knex | Los 340 specs de knex. El arreglo medido son **445 archivos** que pasan `import { Knex }` a `import type` (ninguno lo usa como valor; 427 ya lo escriben así) | ⬜ espera la cifra de R1 |
-| R3 · Angular | Los 639 specs con `TestBed` | ⬜ espera la cifra de R1 |
+| **R1 · Pruebas con `bun test`** | Se adopta por partes, de lo pequeño a lo grande, y cada parte pasa por `BUN.1.1` | 🔨 firmada el 2026-12-30, y el 2026-12-31 por partes |
+| R1.a | `contracts`, `platform-core`, `hr`, `service-desk` | 🧪 `BUN.1.4` |
+| R1.b | `fiscal`, `logistics`, `reconciliation`, `trade`, `whatsapp`, `ui-web` | ⬜ |
+| R1.c | `finance` | ⬜ |
+| R1.d | `view`: los 503 archivos sin `TestBed` se separan del resto | ⬜ |
+| R1.e | `commercial` | ⬜ |
+| R1.f | `apps/api` | ⬜ falta la configuración de decoradores |
+| R2 · knex | — | ✅ **dentro de R1**: era el `import type`, y se corrige en cada parte |
+| R3 · Angular | — | ❌ **cerrada por medición**: Node con `vmThreads` es más rápido |
 | R4 · Producción | La API y el worker corren en Bun | ⬜ `BUN.0.4` sin faltantes, R1 en uso y **firma aparte** de Edgar |
 
 ### R1 · Items
 
 | # | Item | Estado | Qué lo cierra |
 |---|---|---|---|
-| BUN.1.1 | **La compuerta**: `scripts/comparar-corredores.js` compara vitest contra `bun test` archivo por archivo, y falla si no cuentan las mismas pruebas o no dan el mismo veredicto | 🧪 | Sus tres casos: control negativo con datos armados, un caso verde y un caso rojo. ⛔ Quedó **sin re-verificar** después de quitarle `shell: true` |
-| BUN.1.2 | La compuerta corrida sobre los 2,846 specs, con la tabla de diferencias publicada | ⬜ | BUN.1.1 re-verificado |
-| BUN.1.3 | Con la cifra de BUN.1.2, Edgar decide si R1 se adopta, se acota o se cierra en ❌ | ⬜ | BUN.1.2 |
+| BUN.1.1 | **La compuerta**: `scripts/comparar-corredores.js` compara vitest contra `bun test` archivo por archivo, y falla si no cuentan las mismas pruebas o no dan el mismo veredicto | ✅ | Re-verificada en Linux el 2026-12-31: control negativo, verde real y rojo real. El rojo no fue armado: atrapó 28 pruebas de `hr` que Bun no veía |
+| BUN.1.2 | La compuerta corrida sobre los 2,846 specs, con la tabla de diferencias publicada | 🔨 | Se corre por partes, con cada rebanada |
+| BUN.1.3 | Con la cifra de BUN.1.2, Edgar decide si R1 se adopta, se acota o se cierra en ❌ | ✅ | Edgar, 2026-12-31: seguir por partes |
+| BUN.1.4 | **R1.a**: `contracts`, `platform-core`, `hr` y `service-desk` corren con `bun test` en `nx test` | 🧪 | `nx run-many -t test` de los cuatro: **43 s → 6 s** (dos vueltas, orden invertido). Compuerta verde en los cuatro, dos fallas sembradas en rojo, tipos en verde |
 
 ---
 
@@ -147,7 +172,7 @@ compuerta**, no por la migración.
 |---|---|---|---|
 | **D1** | ¿Hasta dónde llega «migrar a Bun»? | Rebanada por rebanada, con su medición | ✅ **Edgar, 2026-12-30: hasta R1 y nada más.** Primero eligió el alcance completo y lo acotó al ver las cifras |
 | **D2** | ¿Producción (R4) entra en esta fase? | No: es el único paso que puede tumbar la suite, y su ganancia no está medida | ⬜ Edgar — se firma aparte, nunca en veda |
-| **D3** | ¿Bun reemplaza a vitest, o convive? | Convivir hasta que `BUN.1.2` publique su tabla. Reemplazarlo hoy apagaría el único testigo que ve lo que Bun no carga | ⬜ Edgar, con la cifra de R1 |
+| **D3** | ¿Bun reemplaza a vitest, o convive? | Convive: `bun test` corre la suite de cada parte adoptada, y las pruebas contra Postgres real, que frenan el sello, siguen en Node con vitest | ✅ Edgar, 2026-12-31, por partes |
 | **D4** | Fecha de cierre de R1 | Comprometerla cuando `BUN.1.1` esté re-verificado | ⬜ Edgar |
 
 Si C0 no muestra una ganancia clara, la fase se cierra en ❌ con sus números. Ese también es un resultado válido.
@@ -158,8 +183,8 @@ Si C0 no muestra una ganancia clara, la fase se cierra en ❌ con sus números. 
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |
 |---|---|---|---|
-| ⚠️ **No se sabe si Bun toma las credenciales de la carpeta donde corre** | Edgar | El candado de la regla 7 frenó la prueba (§3) | La documentación de Bun, o que Edgar levante el candado para esa prueba. Mientras: Bun sólo desde un worktree |
-| No se puede fijar la META | Claude | Falta la tabla de `BUN.1.2` | BUN.1.1 re-verificado, y después BUN.1.2 |
+| `apps/api` no carga en `bun test` | Claude | Bun no aplica los decoradores de NestJS en ese proyecto; la causa probable, sin confirmar, es que no tiene `tsconfig.json` | R1.f |
+| No se puede fijar la META | Claude | Faltan R1.b a R1.e | Medir «Test (affected)» con las partes adoptadas |
 | La fase no tiene fecha de cierre | Edgar | D4 | D4 |
 
 **Riesgo principal de R1, con su mitigación:**
@@ -191,3 +216,4 @@ Si C0 no muestra una ganancia clara, la fase se cierra en ❌ con sus números. 
 | 2026-12-30 | **Otra sesión abrió la misma fase el mismo día**, sin ver ésta, y corrió las mediciones de Bun: `BUN.0.4` y `BUN.0.5` (§4). Edgar eligió primero el alcance completo y, con las cifras a la vista, lo acotó a R1 | Claude (`tope-salidas`) |
 | 2026-12-31 | Las dos fichas se fusionan en ésta por decisión de Edgar, y el duplicado se borra. El commit que creó esta ficha llevaba **un día atascado** en el checkout compartido, 143 commits atrás de `main`: nunca se había empujado, y por eso la segunda sesión no podía verlo | Claude (`tope-salidas`) |
 | 2026-12-31 | `BUN.0.1` se intenta medir y **lo frena el candado de la regla 7**. Se deja NO MEDIDO con su mitigación (Bun sólo desde un worktree, §3) en vez de evadirlo | Claude (`tope-salidas`) |
+| 2026-12-31 | **C0 cerrada en Linux y R1.a construida.** Lo que rompía a `bun test` no era knex: eran los tipos sin `import type` en los servicios que los inyectan con un decorador; en los demás archivos no hace falta marcarlos. Una tercera sesión midió esto en paralelo desde el 2026-12-30 sin ver que la fase ya estaba en `main`; sus resultados entran en esta ficha | Claude, con Edgar |
