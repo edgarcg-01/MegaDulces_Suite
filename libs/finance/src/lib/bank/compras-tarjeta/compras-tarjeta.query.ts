@@ -3,10 +3,11 @@ import type { Knex } from 'knex';
 import { sqlDiaDelCfdi } from '../../shared/dia-del-cfdi.sql';
 import { cruzarConKepler, type PagoKeplerCapturado, type RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
 import {
-  compraDeTarjeta, CONCEPTOS_DEL_FRENTE, facturasDeLasCompras, proponerCompra, repartirImporte, TOLERANCIA_FACTURA, votos,
+  compraDeTarjeta, CONCEPTOS_DEL_FRENTE, facturasDeLasCompras, formaPagoDeLaCuenta, proponerCompra, repartirImporte, TOLERANCIA_FACTURA, votos,
   type CompraTarjeta, type ConfirmacionCompra, type FacturaDeLaCompra, type FacturaRecibida, type GastoAnterior, type ParteReparto,
   type PropuestaCompra,
 } from './compras-tarjeta.armador';
+import { facturasYaEscritas, leerFacturasDePeaje, leerUsosDeFacturas } from './compras-tarjeta.usos';
 
 /**
  * `[CB.112]` C2 (lectura) — **Las compras con tarjeta de la ventana, cada una con lo que la Suite propone y lo
@@ -19,7 +20,10 @@ import {
  *     sucursal dice cada tarjeta, qué acreedor cada RFC y cómo se reparte— y es también el primer candado;
  *  3. el segundo candado: un `X-D-26` de la cuenta de la tarjeta por ese importe en el ODS, aunque todavía no esté
  *     casado (el mismo `cruzarConKepler` de las comisiones, ADR-056);
- *  4. las facturas recibidas de esos comercios (`fiscal.cfdis`: recibidas, de ingreso, no canceladas).
+ *  4. las facturas recibidas de esos comercios (`fiscal.cfdis`: recibidas, de ingreso, no canceladas) y las de peaje, que
+ *     factura la concesionaria con otro RFC;
+ *  5. `[CB.114]` el tercer candado: los gastos vivos que YA usan esas facturas, aunque no estén pagados
+ *     (`leerUsosDeFacturas`). Los dos primeros sólo miran pagos, y así nacieron gastos dobles.
  *
  * ⭐ **La historia es la de la tarjeta en la descarga**, porque el número de tarjeta sólo lo trae el banco. La
  * descarga de esa cuenta empezó en noviembre: la sombra midió que con dos semanas de historia el 46 % de las
@@ -32,6 +36,10 @@ type Db = Knex | Knex.Transaction;
 export const DIAS_DE_HISTORIA = 120;
 /** El renglón del banco de una compra con la tarjeta. */
 export const CONCEPTO_DE_COMPRA = 'Compra - Disposicion por POS%';
+/** Cuántos días DESPUÉS de la ventana se miran, sólo para saber si una compra comparte importe con la siguiente. */
+const DIAS_DE_CONTEXTO = 7;
+/** Hasta cuántos días después del cruce llega la factura de la caseta. */
+const DIAS_FACTURA_DE_CASETA = 30;
 
 /**
  * - `ya_en_kepler`: Finanzas (u otro) ya la capturó; no se escribe.
@@ -47,6 +55,8 @@ export interface CompraPropuesta {
   id: string;
   cuenta: string;
   banco: string;
+  /** `bank_accounts.kind`: de ahí sale si la tarjeta es de débito (`formaPagoDeLaCuenta`). */
+  tipo_cuenta: string | null;
   fecha_banco: string;
   importe: number;
   estado: EstadoCompra;
@@ -105,6 +115,7 @@ const restarDias = (fecha: string, n: number): string => {
   d.setUTCDate(d.getUTCDate() - n);
   return d.toISOString().slice(0, 10);
 };
+const masDias = (fecha: string, n: number): string => restarDias(fecha, -n);
 /**
  * Las formas de reparto de los gastos de UNA compra de cada sucursal (sólo combustible o casetas), la más usada primero.
  * Con la misma forma (concepto, proyecto y departamento por parte), las proporciones son las del gasto más reciente.
@@ -152,12 +163,12 @@ function opcionesDeReparto(formas: readonly { partes: ParteReparto[]; veces: num
 const esDelFrente = (p: Pick<ParteReparto, 'concepto' | 'cuenta' | 'texto'>): boolean =>
   CONCEPTOS_DEL_FRENTE.some((c) => c.concepto === t(p.concepto) && c.cuenta === t(p.cuenta) && c.texto === t(p.texto));
 
-type Fila = RenglonDescarga & { line_key: string; banco: string };
+type Fila = RenglonDescarga & { line_key: string; banco: string; tipo_cuenta: string | null };
 
 /** Los renglones de compra con tarjeta de un rango. */
 async function renglonesDeCompra(db: Db, tenantId: string, desde: string, hasta: string): Promise<Fila[]> {
   return ((await db.raw(`
-    SELECT l.id::text AS id, l.line_key, ba.account_label AS cuenta, coalesce(ba.bank, '') AS banco, to_char(l.movement_date, 'YYYY-MM-DD') AS fecha,
+    SELECT l.id::text AS id, l.line_key, ba.account_label AS cuenta, coalesce(ba.bank, '') AS banco, ba.kind AS tipo_cuenta, to_char(l.movement_date, 'YYYY-MM-DD') AS fecha,
            coalesce(l.seq, 0) AS seq, l.concept AS concepto, coalesce(l.amount_in, 0)::float AS entra, coalesce(l.amount_out, 0)::float AS sale
       FROM finance.bank_statement_lines l JOIN finance.bank_accounts ba ON ba.id = l.bank_account_id
      WHERE l.tenant_id = ? AND l.movement_date BETWEEN ?::date AND ?::date AND l.concept ILIKE ? AND ba.account_label IS NOT NULL`,
@@ -190,9 +201,9 @@ async function historia(db: Db, compras: readonly CompraTarjeta[], casado: Reado
   const aplicados = (await db.raw(`
     SELECT k.sucursal AS suc, btrim(k.c6) AS pago, array_agg(DISTINCT btrim(k.c11)) AS gastos
       FROM analytics.kepler_kdm5_vigente k
-      JOIN unnest(?::text[], ?::text[]) AS p(suc, pago) ON p.suc = k.sucursal AND p.pago = btrim(k.c6)
      WHERE k.c2 = 'X' AND k.c3 = 'D' AND btrim(k.c4::text) = '26' AND btrim(k.c8) = 'A' AND btrim(k.c9::text) = '10'
-     GROUP BY 1, 2`, [pagos.map((p) => p.suc), pagos.map((p) => p.pago)])).rows as { suc: string; pago: string; gastos: string[] }[];
+       AND (k.sucursal || '|' || btrim(k.c6)) = ANY(?::text[])
+     GROUP BY 1, 2`, [pagos.map((p) => `${p.suc}|${p.pago}`)])).rows as { suc: string; pago: string; gastos: string[] }[];
   const gastoDe = new Map(aplicados.filter((a) => a.gastos?.length === 1).map((a) => [`${a.suc}|${a.pago}`, a.gastos[0]]));
   const conGasto = pagos.flatMap((p) => { const g = gastoDe.get(`${p.suc}|${p.pago}`); return g ? [{ ...p, gasto: g }] : []; });
   const comprasPorGasto = new Map<string, number>();
@@ -262,7 +273,8 @@ export async function leerComprasTarjeta(
   }
 
   // La historia y la ventana salen de la MISMA lectura (la ventana cae dentro de la historia).
-  const filas = await renglonesDeCompra(db, tenantId, desdeHistoria < desde ? desdeHistoria : desde, hasta);
+  const conContexto = await renglonesDeCompra(db, tenantId, desdeHistoria < desde ? desdeHistoria : desde, masDias(hasta, DIAS_DE_CONTEXTO));
+  const filas = conContexto.filter((f) => f.fecha <= hasta);
   const lecturas = filas.map((f) => ({ f, r: compraDeTarjeta(f) }));
   const comprasTodas = lecturas.flatMap((x) => (x.r?.ok ? [x.r.compra] : []));
   const casado = await casados(db, filas.map((f) => f.id));
@@ -284,8 +296,11 @@ export async function leerComprasTarjeta(
   const sinCasar = comprasVentana.filter((c) => !casado.has(c.id));
   const cruzado = cruzarConKepler(sinCasar.map((c) => ({ id: c.id, cuenta: c.cuenta, fecha: c.fechaBanco, seq: 0, importe: c.importe, tipo: 'comision' as const })), libres);
 
+  // [CB.114] ⛔ La factura de una compra se decide con TODAS las compras del comercio, no sólo las de la ventana: si no, la
+  // misma compra tendría «una» o «varias» según el rango que se mire. Las que ya escribió la Suite conservan la suya.
   const rfcs = [...new Set(comprasVentana.map((c) => c.rfc))];
-  const fechas = comprasVentana.map((c) => c.fechaCompra).sort();
+  const comprasContexto = !comprasVentana.length ? [] : conContexto.flatMap((f) => { const r = compraDeTarjeta(f); return r?.ok ? [r.compra] : []; });
+  const fechas = comprasContexto.map((c) => c.fechaCompra).sort();
   // ⚠️ `[PGP.230]` / anexo NF §3.3: esto es una lista de CANDIDATAS para casar compra ↔ factura, no la decisión de si la
   // factura sirve. «No cancelada» es un superconjunto de las que la norma acepta (una cancelada nunca registra un gasto:
   // `normaFiscalDelCfdi` la vuelve informativa, lo prueba `compras-tarjeta.motor.spec.ts`), y sacarla evita que una
@@ -293,19 +308,34 @@ export async function leerComprasTarjeta(
   // norma al confirmar y al escribir (`leerFacturaRecibida` → `freno`).
   const facturas: FacturaRecibida[] = !rfcs.length ? [] : ((await db.raw(`
     SELECT c.uuid::text AS uuid, upper(btrim(c.emisor_rfc)) AS rfc, c.total::float AS total, ${sqlDiaDelCfdi('c')} AS fecha,
-           btrim(coalesce(c.serie, '')) AS serie, btrim(coalesce(c.folio, '')) AS folio
+           btrim(coalesce(c.serie, '')) AS serie, btrim(coalesce(c.folio, '')) AS folio, btrim(coalesce(c.forma_pago, '')) AS forma_pago
       FROM fiscal.cfdis c
      WHERE c.tenant_id = ? AND c.rol = 'recibidas' AND c.tipo_comprobante = 'I' AND c.estatus_sat <> 'cancelado'
        AND upper(btrim(c.emisor_rfc)) = ANY(?) AND c.fecha >= ?::date - ?::int AND c.fecha < ?::date + ?::int + 1`,
   [tenantId, rfcs, fechas[0], TOLERANCIA_FACTURA.dias, fechas[fechas.length - 1], TOLERANCIA_FACTURA.dias])).rows as FacturaRecibida[]).map((f) => ({ ...f, total: Number(f.total) }));
-  const facturaDe = facturasDeLasCompras(comprasVentana, facturas);
+  const peaje = !fechas.length ? [] : await leerFacturasDePeaje(db, tenantId, fechas[0], masDias(fechas[fechas.length - 1], DIAS_FACTURA_DE_CASETA));
+  const enPeaje = new Set(peaje.map((f) => f.uuid));
+  const todasLasFacturas = [...facturas.filter((f) => !enPeaje.has(f.uuid)), ...peaje];
+  const facturaDe = facturasDeLasCompras(comprasContexto, todasLasFacturas, {
+    fijas: await facturasYaEscritas(db, tenantId, comprasContexto.map((c) => c.id)),
+    formaPago: formaPagoDeLaCuenta(enVentana.find((x) => x.f.tipo_cuenta)?.f.tipo_cuenta),
+  });
   const sucursalDeTarjeta = votos(votosSuc);
   const acreedorDeRfc = votos(votosAcr);
+
+  // [CB.114] ¿Esas facturas ya tienen su gasto? Sólo de lo que todavía no está en Kepler: lo demás no se va a escribir.
+  const porEscribir = comprasVentana.filter((c) => !casado.has(c.id) && !cruzado.get(c.id));
+  const enJuego = porEscribir.flatMap((c) => { const f = facturaDe.get(c.id); return f?.estado === 'una' ? [f.factura] : f?.estado === 'varias' ? f.candidatas : []; });
+  const acreedores = [...new Set(porEscribir.flatMap((c) => { const a = acreedorDeRfc.get(c.rfc)?.valor; return a ? [a] : []; }))];
+  const { usos, sinPagar } = await leerUsosDeFacturas(db, tenantId, enJuego, acreedores);
+  const conUsos = (f: FacturaRecibida): FacturaRecibida => { const u = usos.get(f.uuid.toLowerCase()); return u ? { ...f, usos: u } : f; };
+  const facturasPorRfc = new Map<string, FacturaRecibida[]>();
+  for (const f of todasLasFacturas) facturasPorRfc.set(f.rfc, [...(facturasPorRfc.get(f.rfc) ?? []), f]);
 
   const resumen = resumenVacio();
   const formas = formasPorSucursal(gastos);
   const compras: CompraPropuesta[] = enVentana.map(({ f, r }) => {
-    const base = { id: f.id, cuenta: t(f.cuenta), banco: t(f.banco), fecha_banco: f.fecha, importe: Math.round(Number(f.sale) * 100) / 100 };
+    const base = { id: f.id, cuenta: t(f.cuenta), banco: t(f.banco), tipo_cuenta: f.tipo_cuenta ?? null, fecha_banco: f.fecha, importe: Math.round(Number(f.sale) * 100) / 100 };
     let fila: CompraPropuesta;
     // ⛔ Un renglón que no se deja leer no tiene RFC ni fecha de compra: nada con qué casar una factura.
     if (!r || !r.ok) {
@@ -321,7 +351,15 @@ export async function leerComprasTarjeta(
         fila = { ...base, estado: 'ya_en_kepler', motivo: `Kepler ya tiene el pago X-D-26 ${x.folio} de esa cuenta por ese importe (sin casar todavía)`, kepler_pago: { sucursal: x.sucursal, doc: `X-D-26 ${x.folio}` }, compra: r.compra, factura, propuesta: null, confirmacion: null, opciones_reparto: [] };
       } else {
         // ⛔ La historia NO incluye el gasto de esta misma compra (no lo tiene: no está capturada).
-        const propuesta = proponerCompra(r.compra, { sucursalDeTarjeta, acreedorDeRfc, factura, anteriores });
+        const conSusUsos: FacturaDeLaCompra = factura.estado === 'una' ? { ...factura, factura: conUsos(factura.factura) }
+          : factura.estado === 'varias' ? { ...factura, candidatas: factura.candidatas.map(conUsos) } : factura;
+        // Las otras facturas de quien emite la suya: un gasto que nombra una de ésas es de otra compra.
+        const emisor = factura.estado === 'una' ? factura.factura.rfc : r.compra.rfc;
+        const propuesta = {
+          ...proponerCompra(r.compra, { sucursalDeTarjeta, acreedorDeRfc, factura: conSusUsos, anteriores, sinPagar, facturas: facturasPorRfc.get(emisor) ?? [] }),
+          // A la pantalla va la factura; los documentos que la usan ya están dichos en `gasto_previo`.
+          factura,
+        };
         const confirmacion = confirmaciones.get(f.id) ?? null;
         const fuera = !confirmacion && !!propuesta.reparto && propuesta.reparto.partes.some((p) => !esDelFrente(p));
         const estado = confirmacion ? 'confirmada' : fuera ? 'fuera_del_frente' : 'por_confirmar';

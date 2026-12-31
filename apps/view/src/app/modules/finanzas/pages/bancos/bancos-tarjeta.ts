@@ -82,7 +82,7 @@ export function seEscribiraSolaConLaFactura(c: CompraTarjetaConEscrituraDto, d: 
  * - `corregir`: se confirmó y Kepler no la aceptó; nada se escribió todavía, así que se corrige aquí;
  * - `en_duda`: la respuesta de Kepler no volvió: puede estar escrita. No se toca sin buscarla;
  * - `a_medias`: Kepler ya tiene su solicitud o su gasto; la Suite la sigue o lo revisa Sistemas. No se toca;
- * - `fuera`: no se resuelve aquí (el acreedor no se conoce, la factura no sirve, no pasa la revisión).
+ * - `fuera`: no se resuelve aquí (el acreedor no se conoce, la factura no sirve, no pasa la revisión o su gasto ya existe).
  */
 export type TipoPendiente = 'resolver' | 'corregir' | 'en_duda' | 'a_medias' | 'fuera';
 
@@ -114,7 +114,19 @@ export function motivoEnPalabras(pendiente: string): string {
   if (/no tiene un reparto anterior/i.test(m)) return 'La tarjeta no tiene un reparto anterior: elige uno';
   if (/no tiene acreedor en kepler/i.test(m)) return 'No se sabe el acreedor del comercio';
   if (/no tiene historia que diga su sucursal/i.test(m)) return 'No se sabe la sucursal de la tarjeta: elígela';
-  return conMayuscula(m);
+  return conMayuscula(conSucursalPorNombre(m));
+}
+
+/** El servidor nombra los documentos de Kepler con su base («06-0000691»); aquí la sucursal va por su nombre. */
+const conSucursalPorNombre = (s: string): string => s.replace(/\b(0\d)-(\d{7})\b/g, (_, suc: string, folio: string) => `${folio} de ${sucursal(suc)}`);
+
+/**
+ * `[CB.114]` La factura de la compra ya tiene su gasto en Kepler: cuál y qué falta, o `null`. ⛔ Confirmarla escribiría el
+ * gasto dos veces, así que la ventana no la ofrece; lo demás que le falte (reparto, sucursal) ya no importa.
+ */
+export function gastoQueYaExiste(c: CompraTarjetaConEscrituraDto): string | null {
+  const g = c.propuesta?.gasto_previo;
+  return g ? conMayuscula(conSucursalPorNombre(g)) : null;
 }
 
 /** Por qué una compra completa no se escribiría sola, en palabras. `finanzas`: la captura Finanzas, no es de la bandeja. */
@@ -189,13 +201,17 @@ export function pendientes(d: ComprasTarjetaDto): Pendiente[] {
     if (c.escritura) {
       const e = c.escritura;
       const tipo = esperaPorSuEscritura(c) ? escrituraEnPalabras(e) : null;
-      if (tipo) out.push({ compra: c, tipo, motivo: motivoDeEscritura(tipo, e), seResuelveAqui: tipo === 'corregir' });
+      const doble = tipo === 'corregir' ? gastoQueYaExiste(c) : null;
+      if (doble) out.push({ compra: c, tipo: 'fuera', motivo: doble, seResuelveAqui: false });
+      else if (tipo) out.push({ compra: c, tipo, motivo: motivoDeEscritura(tipo, e), seResuelveAqui: tipo === 'corregir' });
       continue;
     }
     if (c.estado !== 'por_confirmar' || !c.propuesta) continue;
     // Los diales van primero, también en la incompleta: lo que captura Finanzas no se le pide a una persona.
     const p = c.no_se_escribe_sola ? porQueNoSolaEnPalabras(c.no_se_escribe_sola) : null;
     if (p?.donde === 'finanzas') continue;
+    const doble = gastoQueYaExiste(c);
+    if (doble) { out.push({ compra: c, tipo: 'fuera', motivo: doble, seResuelveAqui: false }); continue; }
     const f = faltantes(c);
     if (c.propuesta.pendientes.length) {
       const motivo = c.propuesta.pendientes.map(motivoEnPalabras).join(' · ');
@@ -552,9 +568,13 @@ export function textoDelConcepto(t: string): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : '—';
 }
 
-/** La factura en una línea: serie y folio, día y total con impuestos. */
+/**
+ * La factura en una línea: serie y folio, día y total con impuestos. La de casetas junta varios cruces: se dice cuál es el
+ * de esta compra y se aclara que el total es de la factura entera (si no, parecería que no cuadra).
+ */
 export function facturaEnUnaLinea(f: FacturaRecibidaDto): string {
   const folio = `${f.serie ?? ''}${f.folio ?? ''}`.trim() || 'sin folio';
+  if (f.cruce) return `${folio} · cruce del ${dmy(f.cruce.dia)} por ${dinero(f.cruce.importe)}, de una factura de ${dinero(f.total)} con impuestos`;
   return `${folio} · ${dmy(f.fecha)} · ${dinero(f.total)} con impuestos`;
 }
 

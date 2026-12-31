@@ -89,6 +89,12 @@ export interface DatosSolicitudKepler {
   solicita: string;
   /** Id de `FORMAS_PAGO` → `c90` con su `codigo_kepler`. */
   formaPago?: string | null;
+  /**
+   * `[CB.114]` El código SAT de `c90` cuando quien llama lo sabe con más precisión que el catálogo de la pantalla: «28»
+   * (tarjeta de débito). El catálogo sólo dice «Tarjeta» (`04`) y se pinta como botones: meter ahí el débito haría elegir
+   * a la persona algo que la cuenta ya dice. Gana sobre `formaPago`; fuera de `C90_DECODIFICADOS`, no se escribe.
+   */
+  codigoFormaPago?: string | null;
   /** `c26`: la marca de la Suite que vuelve idempotente la escritura (`SUITE SG-…`). */
   marca: string;
   /**
@@ -117,8 +123,12 @@ export type ResultadoSolicitudKepler = { ok: true; plan: PlanSolicitudKepler } |
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const HORA = /^\d{2}:\d{2}$/;
 const CLAVE = /^[^\s'"]{1,10}$/;
-/** `c90` decodificados: efectivo 01, cheque 02, transferencia 03, tarjeta 04, otro 99. «Vales» (07) va vacío. */
-export const C90_DECODIFICADOS: ReadonlySet<string> = new Set(['01', '02', '03', '04', '99']);
+/**
+ * `c90` decodificados: efectivo 01, cheque 02, transferencia 03, tarjeta 04, débito 28, otro 99. «Vales» (07) va vacío.
+ * El «28» está en el catálogo de formas de pago de las 9 sucursales (`kdfe33satfopg`) y Kepler ya lo usa en la misma
+ * columna en otros documentos, como el U-D-5 (medido 2026-12-31).
+ */
+export const C90_DECODIFICADOS: ReadonlySet<string> = new Set(['01', '02', '03', '04', '28', '99']);
 
 /**
  * `[CB.62.8]` El ancho de `kdm6.c9` en Kepler. **Medido, no supuesto**: en 32,120 renglones de gasto del ODS
@@ -174,6 +184,8 @@ export function armarSolicitudKepler(d: DatosSolicitudKepler): ResultadoSolicitu
   if (!solicita) no.push('Falta quién solicita (c48)');
   const fp = d.formaPago ? formaPago(d.formaPago) : undefined;
   if (d.formaPago && !fp) no.push(`Forma de pago fuera del catálogo «${d.formaPago}»`);
+  const c90 = String(d.codigoFormaPago ?? '').trim() || (fp?.codigo_kepler ?? '');
+  if (d.codigoFormaPago && !C90_DECODIFICADOS.has(c90)) no.push(`Código de forma de pago sin decodificar «${d.codigoFormaPago}»`);
   if (no.length) return { ok: false, motivos: no };
 
   const t = totalesDeLaSolicitud(renglones, d.iva);
@@ -199,7 +211,7 @@ export function armarSolicitudKepler(d: DatosSolicitudKepler): ResultadoSolicitu
     c68: d.capturadaEn.fecha,
     c69: d.capturadaEn.hora,
     // Sólo los códigos decodificados (anexo §5.1: 07 y 98 siguen sin decodificar y no se escriben).
-    c90: fp && C90_DECODIFICADOS.has(fp.codigo_kepler) ? fp.codigo_kepler : '',
+    c90: C90_DECODIFICADOS.has(c90) ? c90 : '',
   };
   const kdm6 = renglones.map((r, i) => {
     const fila: Record<string, Valor> = {

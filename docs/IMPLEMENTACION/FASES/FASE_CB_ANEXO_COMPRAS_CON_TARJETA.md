@@ -284,6 +284,109 @@ inventa (DTJ5).
 
 ---
 
+## 6b. La segunda vuelta: cada tarjeta con su dueño, y la misma pantalla para Contabilidad (pedido 2026-12-30)
+
+**El pedido, con las palabras de Edgar:** *«necesito que desarrollemos más este módulo […] mejorar qué tarjeta es cada
+una, la sucursal y quién la tiene. Separar la información para mantener accesibilidad y hacer el proceso 100 %
+automático. Esta interfaz tiene que servir tanto a Finanzas como a Contabilidad. Menciona Contabilidad que para generar
+la póliza únicamente tiene que venir facturado a nombre del RFC de la sucursal y que cuadre débito con débito y crédito
+con crédito. […] investiga si todo lo que digo es verdad»*.
+
+### Lo medido (prod, sólo lectura, 2026-12-30; cargos del 1-nov al 30-dic)
+
+| Afirmación | Veredicto | Evidencia |
+|---|---|---|
+| Falta saber qué tarjeta es, su sucursal y quién la tiene | **Cierto** | 28 tarjetas y ningún catálogo. 17 las usa una sola sucursal y 11 dos o más. Quién la trae no está en ningún sistema; el texto que teclea Finanzas en Kepler nombra la ruta o el camión en varias (5 son de las rutas 501–505) |
+| La factura va al RFC de la sucursal | **Falso** | Las 9 sucursales facturan con un solo RFC: es el receptor de todas las recibidas desde octubre. ⚠️ Una factura hecha a otro RFC no nos llega: se ve igual que «sin factura» |
+| Débito con débito, crédito con crédito | **Cierto** | La forma de pago del CFDI es «28» (débito) en 562 de 563 compras con factura única. Contabilidad dejó fuera del pago una factura «04» y una «01» que venían en la misma póliza. Si se refiere a cargos = abonos, también: 109 de 109 |
+| Con eso basta para la póliza | **Incompleto** | También hace falta: mismo comercio y mismo importe que el banco, y separar IVA, base y la parte que no paga IVA. Con esa regla se reproducen **76 de 80** pólizas de combustible a menos de $1 (placebo: 0). La sucursal no va en la póliza. Lo que no tiene factura también se asienta, como no deducible |
+| 100 % automático | **Hoy no** | Desde el 8-dic: 178 de 306 las escribió sola la Suite, 70 las pidió una persona con vale, 1 se tecleó en Kepler y 57 esperan o están detenidas |
+
+⛔ **Corrige a §2:** las casetas **sí traen factura**. El banco imprime el RFC de la operadora de la terminal y factura la
+concesionaria, con otro RFC, varios cruces por factura y de 3 a 7 días después. Casando cada cruce con su **renglón** del
+XML: **134 de 150** (placebo +$7: 0). La pantalla dice de 40 de ellas «la factura no ha llegado», y ya está.
+
+⛔ **La Suite anota «04» (crédito) en los 285 gastos que ha escrito, y la tarjeta es de débito** (`FORMA_PAGO_TARJETA`).
+Kepler no tiene ni un gasto con «28» desde noviembre: **NO MEDIDO** si lo acepta.
+
+⛔⛔ **1 de enero:** el catálogo de proyectos de Kepler (`kdcp`) tiene **0 proyectos de 2027 en las 9 bases**, y la regla
+del año rechaza los de 2026. Sin ellos no se escribe ni una compra con tarjeta (ni ninguna otra solicitud de gasto).
+
+**De las 100 que esperan, 63 ya tienen su factura:** 40 casetas y 23 cargas repetidas del mismo importe (N compras y N
+facturas del mismo comercio, que se aparean una a una por fecha).
+
+### Ficha (tamaño: **grande**, escribe en Kepler y lo usan dos áreas)
+
+| | |
+|---|---|
+| **Acto** | Que cada compra con tarjeta quede con su tarjeta, su factura y su póliza sin que nadie la teclee |
+| **Quién** | Finanzas resuelve lo que falta; Contabilidad revisa y saca la póliza. Escritorio |
+| **Heredado** | `proponerCompra` exige que la factura sea del mismo RFC y del mismo total: la caseta rompe las dos. El puente de ContPAQi (`[CP.8.87]`) ya arma el gasto con factura; el IEPS de la gasolina va aparte, como lo hace Contabilidad |
+| **Rebanadas** | R1 facturas que ya están y no se ven (casetas, repetidas) y la forma de pago real · R2 catálogo de tarjetas con vigencia y la vista «Por tarjeta» · R3 la vista «Para póliza» de Contabilidad · R4 tarjetas de crédito, cuando se suba su estado de cuenta |
+| **Decisiones** | DTJ6–DTJ9, abajo |
+| **Firma de Edgar** | **2026-12-31**: *«sí, empieza con las 63 facturas y débito/crédito»*. Arranca R1 (`[CB.114]`) |
+
+| # | Decisión | Recomendación | Estado |
+|---|---|---|---|
+| **DTJ6** | ¿Quién dice quién trae cada tarjeta y avisa cuando cambia de manos? | Finanzas confirma una vez las 28, ya prellenadas con lo que dice Kepler; cada cambio lleva fecha | ✅ Edgar, 2026-12-31: como se recomendó |
+| **DTJ7** | ¿Qué pasa con la compra que nunca tuvo factura? (es DTJ1 con fecha) | Espera hasta el cierre de su mes y sale como no deducible, que es lo que Contabilidad hace hoy | ✅ Edgar, 2026-12-31: como se recomendó |
+| **DTJ8** | ¿La póliza sale sola hacia ContPAQi o Contabilidad la aprueba? | Contabilidad la aprueba el primer mes; después, sola si pasa los cuatro cuadres | ✅ Edgar, 2026-12-31: como se recomendó |
+| **DTJ9** | ¿Entran las tarjetas de crédito? De ellas sólo se ve el pago, no cada compra | Sí, pero al final: falta subir su estado de cuenta | ✅ Edgar, 2026-12-31: como se recomendó |
+
+### Ficha de pantalla y maqueta (2026-12-31)
+
+Maqueta navegable, privada de Edgar: <https://claude.ai/artifact/8n58noaQN2WgG6BBeSLf1w>. Son tres pestañas, una por
+tipo: **Por resolver** (`bandeja`), **Tarjetas** (`catalogo`) y **Pólizas** (`bandeja` de Contabilidad).
+
+1. **Ve, en orden:** Finanzas, las compras que esperan su respuesta, la más vieja primero, y al lado la pregunta que falta;
+   Contabilidad entra a las pólizas listas.
+2. **No ve:** lo que se escribe solo, lo que espera su factura y lo que el banco no identifica; cada uno a un clic, con su conteo.
+3. **Alcance:** toda compra dice tarjeta, unidad y sucursal en su renglón; todo total se abre a sus renglones.
+4. **Ligas:** cargo del banco → factura → Kepler → póliza, siempre a la vista en el detalle.
+5. **Le toca:** sí, reemplaza la vista de hoy. ContPAQi sigue siendo el registro.
+6. **Sigue:** lo que Finanzas confirma le aparece a Contabilidad en Pólizas; lo que Contabilidad detiene regresa a Finanzas.
+7. **Distinto:** factura que dice crédito o «por definir», compra sin factura, comercio sin acreedor, tarjeta de varias
+   unidades, Kepler sin presupuestos del año. Cada caso tiene respuesta en la misma pantalla.
+8. **Mejora:** compras que esperan a una persona, de **100 a 21** (64 se escriben solas y 15 esperan su factura).
+
+⚠️ La propuesta de hoy manda a «Combustibles ventas» compras de baterías y láminas, porque es lo más frecuente de esa
+tarjeta: con un comercio sin acreedor, qué se compró **se pregunta**, no se propone.
+
+### R1 (`[CB.114]`, 2026-12-31): qué quedó programado, y lo que se encontró al hacerlo
+
+**Estado: 🧪 en código y probado, sin commit ni prod.** Medido contra `pg-prod` en sólo lectura con el código real.
+
+| Pieza | Qué hace | Medición |
+|---|---|---|
+| Facturas de casetas | Lee cada cruce del XML y lo casa por caseta, día (±1) e importe | De las que esperan: 39 de 54 encuentran su factura; las otras 15 no tienen |
+| Cargas de importe repetido | Las aparea sólo si hay tantas facturas como compras, sin contar las que se pagaron de otra forma | 19 de 25 |
+| Total reconocido | Sobre las 96 que esperaban al 31-dic | de **4 a 63** (59 nuevas) |
+| Débito con débito | La cuenta de banco escribe «28» en `c90`; un tipo de cuenta desconocido no se escribe | Kepler tiene «28» en su catálogo en las 9 bases y lo usa en otros documentos; **en un gasto, NO MEDIDO**: la primera escritura es el canario |
+| Candado del gasto doble | No se escribe la compra si su factura ya tiene un gasto vivo; tampoco la confirma una persona | ver abajo |
+| Lectura | La consulta de pagos por gasto dejó de ser un ciclo anidado | de 4.2 s a 3.1 s, mismo resultado en 847 de 847 |
+
+⛔⛔ **Gastos dobles.** De las **285** compras que la Suite ya escribió en Kepler, **221 tienen otro gasto vivo por la misma
+factura** (84 por UUID, 137 por el folio en la referencia), y en **82 los dos están pagados**. Placebo con folios inventados:
+0 de 285, dos veces. Ningún gasto de Kepler frena a más de una compra.
+
+- **De dónde salen:** la misma compra entra por dos puertas. La tienda captura su **vale** y la tarjeta escribe la **suya** al
+  subir el estado de cuenta. Casi todos los otros gastos son vales de la Suite, no capturas en Kepler.
+- **62** ya existían cuando la Suite escribió: ésos los frena `[CB.114]`. **159 llegaron después**, con mediana de 4 días y
+  máximo de 14 desde la compra: ésos sólo los frena el candado del lado del vale (`[CB.115]`).
+- ⭐ **El dinero no salió dos veces del banco**: de los 80 pagos dobles que se pueden comparar, 76 tienen **un** solo cargo por
+  ese importe y 4 son importes redondos que no se dejan distinguir. Lo duplicado es el gasto y el pago en Kepler: infla el
+  gasto y baja el saldo de la cuenta de la tarjeta en libros.
+- ⚠️ De las 63 reconocidas, **32 ya tienen su gasto**: a 19 les falta sólo el pago (`[CB.116]`), 12 ya aparecen pagadas y 1 tiene sólo la solicitud. Sin nada pendiente
+  quedan **17**, que se escribirían solas el día que esto salga.
+
+⛔ **Corrige a lo anterior de esta sección:** no son 63 facturas nuevas sino 59; y el «64 se escriben solas» de la maqueta ya no
+vale: contaba como listas compras cuyo gasto ya existía.
+
+**Presupuestos de 2027 (medido otra vez el 2026-12-31):** Kepler ya tiene 42 proyectos de 2027 en cada una de las 9 bases. De los
+24 que usan las compras con tarjeta falta **uno**, el `2-69-27-02`, en la 00 y la 06.
+
+---
+
 ## 7. Definición de Terminado
 
 - [ ] Métrica de la cabecera remedida un mes después del encendido
@@ -311,3 +414,4 @@ inventa (DTJ5).
 | 2026-12-07 | Edgar cambia DTJ5: *«que se escriba sola y la gente solo revisa que esté bien»*, *«sin intervención»*. La pasada confirma sola la propuesta completa y la escribe en la misma vuelta; lo que tiene un pendiente espera. Simulado en prod: 86 compras (≈ $137 mil) se escribirían solas en 00, 06, 07 y 08, y 62 esperan. Medido antes, para Contabilidad: la póliza del gasto de la Suite abona la 201 o la 203 según el acreedor y el pago carga siempre la 201 (68 de 245 gastos de la Suite a acreedores de gasto abonan 203); una persona produce lo mismo (43 casos), así que no frena | Edgar · Claude |
 | 2026-12-07 | 🚀 Desplegado (`5f7722fbc`) y encendido el dial automático. El motor escribió solo **86 de 86 compras ($137,157.92 con IVA)** en 00, 06, 07 y 08, cero rechazadas; 62 esperan a una persona. Medido después: 36 de los 86 gastos abonan la 203 y su pago carga la 201 (para Contabilidad) | Edgar · Claude |
 | 2026-12-07 | Edgar fija la regla de PROCESO (*«sólo de aquí a que se suben los estados de cuenta en automático»*, *«basémonos en la ingeniería o en el proceso y no en los resultados»*): **el motor trabaja sobre lo que entra por la descarga automática del estado de cuenta** —para la 4166, desde que la cuenta usa el banco, el 1-nov— y nada más. Lo anterior no entra por diseño, no por lo que se haya medido de ello; el proceso de antes (la captura de Finanzas) es el que responde por su periodo | Edgar · Claude |
+| 2026-12-31 | Edgar firma la ficha del §6b: *«sí, empieza con las 63 facturas y débito/crédito»*. `[CB.114]` 🧪: la Suite reconoce 59 facturas más, escribe «28» y no duplica un gasto que ya existe. Al hacerlo se encuentra que 221 de las 285 compras escritas tienen otro gasto vivo por la misma factura: la compra entra por dos puertas, el vale y la tarjeta. Quedan para decidir `[CB.115]`–`[CB.117]` y la pausa de la escritura automática | Edgar · Claude |

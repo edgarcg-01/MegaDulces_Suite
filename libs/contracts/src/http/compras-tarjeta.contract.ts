@@ -27,6 +27,10 @@ export interface FacturaRecibidaDto {
   serie?: string;
   folio?: string;
   freno?: string | null;
+  /** La forma de pago SAT que trae la factura («28» débito, «04» crédito). */
+  forma_pago?: string | null;
+  /** `[CB.114]` Si es de casetas: cuál de sus cruces es esta compra. `total` es el de la factura entera, con todos sus cruces. */
+  cruce?: { caseta: string; dia: string; importe: number };
 }
 
 export type FacturaDeLaCompraDto =
@@ -64,6 +68,11 @@ export interface PropuestaCompraDto {
   reparto: RepartoPropuestoDto | null;
   /** En palabras: lo que la Suite no sabe. Vacío = se escribe sola. */
   pendientes: string[];
+  /**
+   * `[CB.114]` La factura ya tiene su gasto en Kepler: cuál es y qué falta (casi siempre, su pago). `null` = no. Confirmarla
+   * escribiría el gasto dos veces, así que no se ofrece: el servidor la rechazaría.
+   */
+  gasto_previo?: string | null;
 }
 
 export type EstadoEscrituraCompraDto =
@@ -124,6 +133,8 @@ export interface CompraTarjetaConEscrituraDto {
   id: string;
   cuenta: string;
   banco: string;
+  /** El tipo de la cuenta de la tarjeta («bank» = débito). */
+  tipo_cuenta?: string | null;
   fecha_banco: string;
   /** Con IVA: lo que cobró el banco. */
   importe: number;

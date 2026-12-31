@@ -3,6 +3,13 @@ import { createHash } from 'node:crypto';
 import type { DatosSolicitudKepler } from '../../expense-proofs/solicitud-kepler/solicitud-kepler.armador';
 import type { RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
 import type { PagoDeCargo } from '../comisiones-kepler/comisiones-kepler.escritor';
+import {
+  cruceDeLaCompra, gastoPrevioDe, gastosParecidos, textoDelGastoPrevio, TOLERANCIA_FACTURA,
+  type CruceDeCaseta, type DocumentoDeKepler, type FacturaDeLaCompra, type UsoDeFactura,
+} from './compras-tarjeta.facturas';
+
+// La regla de las facturas vive en su archivo (`[CB.114]`); quien ya la importaba de aquí la sigue encontrando.
+export { facturasDeLasCompras, TOLERANCIA_FACTURA, type FacturaDeLaCompra } from './compras-tarjeta.facturas';
 
 /**
  * `[CB.111]` `[CB.112]` — **Las compras con la tarjeta empresarial (gasolina y casetas), de la descarga del banco a
@@ -155,41 +162,14 @@ export interface FacturaRecibida {
    * puede. ⛔ Si una factura sirve no lo decide este archivo: lo decide `normaFiscalDelCfdi` (anexo NF §3).
    */
   freno?: string | null;
-}
-
-/**
- * Cuánto pueden diferir la compra y su factura. Medido sobre las 400 compras con RFC de noviembre: al centavo y ±3
- * días, **298 tienen una sola candidata**, 32 dos o más y 70 ninguna; abrir a ±$1 y ±10 días no gana unívocas
- * (268) y dobla las ambiguas (65), porque muchas cargas son de importe redondo.
- */
-export const TOLERANCIA_FACTURA = { centavos: 1, dias: 3 } as const;
-
-export type FacturaDeLaCompra =
-  | { estado: 'una'; factura: FacturaRecibida }
-  | { estado: 'ninguna' }
-  | { estado: 'varias'; candidatas: FacturaRecibida[] };
-
-/**
- * La factura de cada compra, **uno a uno**: mismo emisor (el RFC del concepto), importe al centavo, ±3 días de la
- * compra. Una factura que podría ser de dos compras no es de ninguna: las dos quedan «varias» y la persona elige.
- */
-export function facturasDeLasCompras(compras: readonly CompraTarjeta[], facturas: readonly FacturaRecibida[]): Map<string, FacturaDeLaCompra> {
-  const cand = new Map<string, FacturaRecibida[]>();
-  const reclamada = new Map<string, number>();
-  for (const c of compras) {
-    const xs = facturas.filter((f) => t(f.rfc).toUpperCase() === c.rfc && Math.abs(cent(f.total) - cent(c.importe)) <= TOLERANCIA_FACTURA.centavos
-      && Math.abs(diasEntre(t(f.fecha).slice(0, 10), c.fechaCompra)) <= TOLERANCIA_FACTURA.dias);
-    cand.set(c.id, xs);
-    for (const f of xs) reclamada.set(f.uuid, (reclamada.get(f.uuid) ?? 0) + 1);
-  }
-  const out = new Map<string, FacturaDeLaCompra>();
-  for (const c of compras) {
-    const xs = cand.get(c.id) ?? [];
-    if (!xs.length) out.set(c.id, { estado: 'ninguna' });
-    else if (xs.length === 1 && reclamada.get(xs[0].uuid) === 1) out.set(c.id, { estado: 'una', factura: xs[0] });
-    else out.set(c.id, { estado: 'varias', candidatas: xs });
-  }
-  return out;
+  /** La forma de pago SAT de la factura («28» débito, «04» crédito, «01» efectivo, «99» por definir). */
+  forma_pago?: string | null;
+  /** `[CB.114]` Los cruces de una factura de peaje (la concesionaria junta varios). Sólo de lectura: no viaja a la pantalla. */
+  cruces?: readonly CruceDeCaseta[];
+  /** `[CB.114]` El cruce de esa factura que es esta compra. */
+  cruce?: CruceDeCaseta;
+  /** `[CB.114]` Los gastos vivos que ya usan esta factura (`leerUsosDeFacturas`). Sólo de lectura: no viaja a la pantalla. */
+  usos?: readonly UsoDeFactura[];
 }
 
 /**
@@ -309,6 +289,11 @@ export interface PropuestaCompra {
   reparto: RepartoPropuesto | null;
   /** En palabras: lo que la persona tiene que elegir porque la Suite no lo sabe. Vacío = sólo confirmar. */
   pendientes: string[];
+  /**
+   * `[CB.114]` La factura de la compra YA tiene su gasto en Kepler: cuál, y qué falta. `null` = no. ⛔ No es algo que se
+   * elija: confirmarla escribiría el gasto dos veces, así que la pantalla no la ofrece y el servidor no la acepta.
+   */
+  gasto_previo: string | null;
 }
 
 /**
@@ -317,7 +302,11 @@ export interface PropuestaCompra {
  */
 export function proponerCompra(
   compra: CompraTarjeta,
-  ctx: { sucursalDeTarjeta: ReadonlyMap<string, Voto>; acreedorDeRfc: ReadonlyMap<string, Voto>; factura: FacturaDeLaCompra; anteriores: readonly GastoAnterior[] },
+  ctx: {
+    sucursalDeTarjeta: ReadonlyMap<string, Voto>; acreedorDeRfc: ReadonlyMap<string, Voto>; factura: FacturaDeLaCompra; anteriores: readonly GastoAnterior[];
+    /** `[CB.114]` Los gastos de Kepler sin pagar que podrían ser el de esta compra, y las facturas del periodo para descartarlos. */
+    sinPagar?: readonly DocumentoDeKepler[]; facturas?: readonly FacturaRecibida[];
+  },
 ): PropuestaCompra {
   const pendientes: string[] = [];
   const sucursal = ctx.sucursalDeTarjeta.get(compra.tarjeta) ?? null;
@@ -329,7 +318,20 @@ export function proponerCompra(
   const reparto = repartoPropuesto(compra, acreedor?.valor ?? null, ctx.anteriores);
   if (!reparto) pendientes.push('esta tarjeta no tiene un reparto anterior: repartir el gasto');
   else if (reparto.partes.some((p) => !esDelFrente(p))) pendientes.push('el reparto anterior no es de combustible ni casetas: esta compra la captura Finanzas');
-  return { compra, sucursal, acreedor, factura: ctx.factura, reparto, pendientes };
+  // [CB.114] ⛔ Lo primero de todo: ¿su gasto ya existe? Con varias posibles, sólo si TODAS lo tienen.
+  const posibles = ctx.factura.estado === 'una' ? [ctx.factura.factura] : ctx.factura.estado === 'varias' ? ctx.factura.candidatas : [];
+  const previos = posibles.map((f) => ({ f, usos: gastoPrevioDe(compra, acreedor?.valor ?? null, f, marcaDeLaCompra(compra.id)) }));
+  const usada = previos.length && previos.every((x) => x.usos) ? previos[0] : null;
+  const gasto_previo = usada ? textoDelGastoPrevio(usada.f, usada.usos as UsoDeFactura[]) : null;
+  if (gasto_previo) pendientes.unshift(gasto_previo);
+  else {
+    const parecidos = gastosParecidos(compra, acreedor?.valor ?? null, posibles.length === 1 ? posibles[0] : null, ctx.sinPagar ?? [], ctx.facturas ?? []);
+    if (parecidos.length) {
+      pendientes.push(`en Kepler hay ${parecidos.length === 1 ? 'un gasto' : `${parecidos.length} gastos`} sin pagar de este acreedor por el mismo importe (${
+        parecidos.slice(0, 3).map((d) => `${d.sucursal}-${d.folio} del ${ddmmaaaa(d.fecha)}`).join(', ')}${parecidos.length > 3 ? '…' : ''}): revisar que no sea el de esta compra`);
+    }
+  }
+  return { compra, sucursal, acreedor, factura: ctx.factura, reparto, pendientes, gasto_previo };
 }
 
 const esDelFrente = (p: Pick<ParteReparto, 'concepto' | 'cuenta' | 'texto'>): boolean =>
@@ -381,11 +383,24 @@ export const REFERENCIA_PAGO_TARJETA = 'TARJETA';
 /** `c11` del gasto cuando la persona confirmó que la compra no tiene factura. */
 export const REFERENCIA_SIN_FACTURA = 'SIN FACTURA';
 /**
- * La forma de pago de la solicitud (`c90`): **tarjeta** (`04`), porque se pagó con tarjeta. ⚠️ Finanzas pone hoy
+ * La forma de pago de la solicitud en el catálogo de la Suite: **tarjeta**. El código que va a `c90` lo precisa
+ * `formaPagoDeLaCuenta` (`[CB.114]`): sin tipo de cuenta queda el del catálogo, `04`. ⚠️ Finanzas pone hoy
  * «01» efectivo (130 de 202) o «07» vales (64), y ninguna de las dos es verdad para una compra con tarjeta; la
  * Suite no copia lo que afirma algo falso.
  */
 export const FORMA_PAGO_TARJETA = 'tarjeta';
+
+/**
+ * `[CB.114]` La forma de pago SAT de lo que se paga con la tarjeta de una cuenta, según el tipo de cuenta
+ * (`finance.bank_accounts.kind`): la de una cuenta de banco es de **débito, «28»**. `null` = no se sabe, y no se escribe.
+ *
+ * ⛔ Hasta el 2026-12-31 la Suite puso «04» (tarjeta de CRÉDITO en el catálogo del SAT) en todo lo que escribió, y 565 de
+ * las 566 facturas que casaban con una sola compra decían «28». Contabilidad pide que cuadre débito con débito.
+ * Las tarjetas de crédito (DTJ9) entrarán con su propio tipo de cuenta, no con una lista de cuentas aquí.
+ */
+export function formaPagoDeLaCuenta(kind: string | null | undefined): '28' | null {
+  return t(kind) === 'bank' ? '28' : null;
+}
 
 /**
  * La marca de la Suite (`c26`) de una compra, con la forma que exige el escritor de la solicitud
@@ -413,9 +428,17 @@ export function referenciaDeLaFactura(f: Pick<FacturaRecibida, 'uuid' | 'serie' 
 export function entregasDeLaCompra(
   compra: CompraTarjeta,
   conf: ConfirmacionCompra,
-  ctx: { factura: FacturaRecibida | null; banco: string; capturadaEn: { fecha: string; hora: string } },
+  ctx: {
+    factura: FacturaRecibida | null; banco: string; capturadaEn: { fecha: string; hora: string };
+    /** `[CB.114]` `bank_accounts.kind` de la cuenta de la tarjeta. Quien escribe lo manda siempre (`contextoDeEntrega`). */
+    tipoCuenta?: string | null;
+    /** `[CB.114]` La Suite ya escribió el gasto de ESTA compra y sólo le falta el pago: no hay gasto que duplicar. */
+    gastoYaEscrito?: boolean;
+  },
 ): ResultadoEntregasCompra {
   const motivos: string[] = [];
+  const codigoFormaPago = ctx.tipoCuenta === undefined ? null : formaPagoDeLaCuenta(ctx.tipoCuenta);
+  if (ctx.tipoCuenta !== undefined && !codigoFormaPago) motivos.push(`La cuenta ${compra.cuenta} es de tipo «${ctx.tipoCuenta ?? '(sin tipo)'}»: no se sabe si su tarjeta es de débito o de crédito`);
   if (conf.compra !== compra.id) motivos.push(`La confirmación es de la compra ${conf.compra} y no de ${compra.id}`);
   if (!t(conf.confirmadaPor)) motivos.push('La confirmación no dice quién la dio');
   if (!Number.isFinite(Date.parse(conf.confirmadaEn))) motivos.push(`La confirmación no tiene fecha válida «${conf.confirmadaEn}»`);
@@ -431,8 +454,17 @@ export function entregasDeLaCompra(
     if (!UUID.test(uuid)) motivos.push(`La factura «${uuid || '(vacía)'}» no es un UUID`);
     else if (!f || t(f.uuid).toLowerCase() !== uuid.toLowerCase()) motivos.push(`La factura ${uuid} no está en las facturas recibidas`);
     else {
-      if (t(f.rfc).toUpperCase() !== compra.rfc) motivos.push(`La factura ${uuid} es de otro emisor que el comercio de la compra`);
-      if (Math.abs(cent(f.total) - cent(compra.importe)) > TOLERANCIA_FACTURA.centavos) motivos.push(`La factura ${uuid} es por ${Number(f.total).toFixed(2)} y la compra por ${compra.importe.toFixed(2)}`);
+      // [CB.114] Una caseta la factura la concesionaria: otro RFC y varios cruces. Vale si UNO de ellos es esta compra.
+      if (f.cruces?.length) {
+        if (!cruceDeLaCompra(compra, f)) motivos.push(`La factura ${uuid} no trae un cruce de esa caseta, de ese día y por ${compra.importe.toFixed(2)}`);
+      } else {
+        if (t(f.rfc).toUpperCase() !== compra.rfc) motivos.push(`La factura ${uuid} es de otro emisor que el comercio de la compra`);
+        if (Math.abs(cent(f.total) - cent(compra.importe)) > TOLERANCIA_FACTURA.centavos) motivos.push(`La factura ${uuid} es por ${Number(f.total).toFixed(2)} y la compra por ${compra.importe.toFixed(2)}`);
+      }
+      // ⛔⛔ [CB.114] El candado contra el gasto doble. Va aquí porque por aquí pasan los tres caminos que escriben: la
+      // Suite sola, la persona que confirma y la relectura de la pasada.
+      const usos = ctx.gastoYaEscrito ? null : gastoPrevioDe(compra, t(conf.acreedor), f, marcaDeLaCompra(compra.id));
+      if (usos) motivos.push(`No se escribe otro gasto: ${textoDelGastoPrevio(f, usos)}`);
       if (!/^\d{4}-\d{2}-\d{2}/.test(t(f.fecha))) motivos.push(`La factura ${uuid} no trae fecha: sin ella no hay renglón AMPARA`);
       // La norma fiscal la decide `normaFiscalDelCfdi` (quien lee la factura la trae en `freno`), no este archivo.
       if (t(f.freno)) motivos.push(`La factura ${uuid} no se puede usar para registrar el gasto: ${t(f.freno)}`);
@@ -471,6 +503,7 @@ export function entregasDeLaCompra(
     comentario,
     solicita: t(conf.confirmadaPor).slice(0, LARGO_SOLICITA),
     formaPago: FORMA_PAGO_TARJETA,
+    ...(codigoFormaPago ? { codigoFormaPago } : {}),
     marca: marcaDeLaCompra(compra.id),
     // Nace autorizada; el escritor del gasto la deja en `F` con saldo 0, como en comisiones y en PGP.
     estado: 'A',

@@ -7,7 +7,9 @@ import type { EntregaSolicitudKepler, ResultadoEscrituraSolicitud } from '../../
 import type { EntregaPagoKepler, ResultadoPagoKepler } from '../../payment-calendar/kepler-pago/kepler-pago-sink.adapter';
 import { ESTADO_DECLARADO, TOPE_INTENTOS, escaleraSql, notaDeDiaDeclarado } from '../comisiones-kepler/comisiones-kepler.reintento';
 import { entregasDeLaCompra, type ConfirmacionCompra, type FacturaRecibida, type ParteReparto } from './compras-tarjeta.armador';
+import { crucesDelXml } from './compras-tarjeta.facturas';
 import type { CompraPropuesta, PropuestaComprasTarjeta } from './compras-tarjeta.query';
+import { leerUsosDeFacturas, TABLA_ESCRITURAS } from './compras-tarjeta.usos';
 
 /**
  * `[CB.112]` C2 — **La pasada: la Suite escribe en Kepler las compras con tarjeta que una persona confirmó.**
@@ -37,6 +39,9 @@ import type { CompraPropuesta, PropuestaComprasTarjeta } from './compras-tarjeta
  *   5. los `GRANT` en el Kepler de la sucursal (los mismos tres documentos que comisiones).
  *
  * ── Los candados contra duplicados ───────────────────────────────────────────────────────────────────────────────
+ * ⛔⛔ `[CB.114]` La factura de la compra se lee con **los gastos vivos que ya la usan** (vales de la Suite, esta bitácora y
+ * lo capturado en Kepler), y `entregasDeLaCompra` se niega si escribirla pasaría de su total. Antes sólo se miraban los
+ * PAGOS: *221 de 285 compras quedaron con dos gastos por la misma factura (2026-12-31)*.
  * La propuesta se vuelve a leer **dentro de la pasada** (nunca la de la pantalla): una compra que Finanzas capturó
  * mientras tanto sale `ya_en_kepler` y se **cede**. Encima, cada escritor relee el Kepler vivo. ⚠️ Lo que queda
  * abierto y se declara: la ventana del retraso del ODS contra una persona capturando ESA compra en ESE minuto. La
@@ -45,7 +50,7 @@ import type { CompraPropuesta, PropuestaComprasTarjeta } from './compras-tarjeta
 
 type Db = Knex | Knex.Transaction;
 
-export const TABLA = 'finance.bank_card_purchase_kepler_writes';
+export const TABLA = TABLA_ESCRITURAS;
 /** El tipo del renglón de `commercial.kepler_push_switch`. */
 export const TIPO_INTERRUPTOR = 'compras_tarjeta';
 /** El canal por el que una confirmación despierta a la pasada (además de cada carga del banco). */
@@ -269,7 +274,7 @@ export async function confirmar(
     }
 
     const factura = conf.factura === 'sin_factura' ? null : await dep.leerFactura(trx, conf.factura.uuid);
-    const ent = entregasDeLaCompra(c.compra, conf, { factura, banco: c.banco, capturadaEn: { fecha: hoy, hora } });
+    const ent = entregasDeLaCompra(c.compra, conf, contextoDeEntrega(c, factura, hoy, hora));
     if (!ent.ok) return { ok: false as const, motivos: ent.motivos };
 
     const campos = camposDeConfirmacion(c, conf, quien.id, ahora,
@@ -281,6 +286,11 @@ export async function confirmar(
     const [fila] = await leerBitacora(trx, dep.tenantId, { ids: [conf.compra] });
     return { ok: true as const, escritura: dtoDeFila(fila) };
   });
+}
+
+/** El contexto de `entregasDeLaCompra`, armado en UN lugar: ningún camino que escribe puede olvidar el tipo de cuenta. */
+function contextoDeEntrega(c: CompraPropuesta, factura: FacturaRecibida | null, fecha: string, hora: string, gastoYaEscrito = false): Parameters<typeof entregasDeLaCompra>[2] {
+  return { factura, banco: c.banco, tipoCuenta: c.tipo_cuenta, capturadaEn: { fecha, hora }, gastoYaEscrito };
 }
 
 /** Lo que se guarda de una confirmación, la dé una persona o la Suite. Una sola forma para los dos caminos. */
@@ -366,7 +376,7 @@ async function autoconfirmar(
     const a = confirmacionAutomatica(c, factura, ahora());
     if (!a.ok) { r.esperan_persona++; continue; }
     // La MISMA validación que una confirmación de persona y que el escritor: lo que no podría escribirse no entra.
-    const ent = entregasDeLaCompra(c.compra, a.conf, { factura, banco: c.banco, capturadaEn: { fecha: hoy, hora } });
+    const ent = entregasDeLaCompra(c.compra, a.conf, contextoDeEntrega(c, factura, hoy, hora));
     if (!ent.ok) { r.esperan_persona++; r.fallas.push(`${etiqueta}: no se escribe sola — ${ent.motivos.join(' · ')}`); continue; }
     const campos = camposDeConfirmacion(c, a.conf, null, ahora(),
       'Escrita sola: la propuesta de la Suite, completa y sin cambios (DTJ5, Edgar 2026-12-07: «sin intervención»). Revisar el reparto');
@@ -549,7 +559,7 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string, hora: s
     }
     const conf = confirmacionDeFila(f);
     const factura = conf.factura === 'sin_factura' ? null : await dep.run((trx) => dep.leerFactura(trx, (conf.factura as { uuid: string }).uuid));
-    const ent = entregasDeLaCompra((c as CompraPropuesta).compra!, conf, { factura, banco: (c as CompraPropuesta).banco, capturadaEn: { fecha: hoy, hora } });
+    const ent = entregasDeLaCompra((c as CompraPropuesta).compra!, conf, contextoDeEntrega(c as CompraPropuesta, factura, hoy, hora, !!f.kepler_gasto));
     if (!ent.ok) {
       const nota = ent.motivos.join(' · ');
       // El reclamo no ocurrió: se suma el intento acá, para que la escalera avance y el motivo no se repita cada minuto.
@@ -676,7 +686,7 @@ export function porQueNoSeEscribeSola(
   if (factura && t(factura.freno)) return 'factura_frenada';
   const a = confirmacionAutomatica(c, factura, `${ctx.hoy}T12:00:00.000Z`);
   if (!a.ok) return 'no_pasa';
-  const e = entregasDeLaCompra(c.compra, a.conf, { factura, banco: c.banco, capturadaEn: { fecha: ctx.hoy, hora: '12:00' } });
+  const e = entregasDeLaCompra(c.compra, a.conf, contextoDeEntrega(c, factura, ctx.hoy, '12:00'));
   return e.ok ? null : 'no_pasa';
 }
 
@@ -724,7 +734,8 @@ export async function leerEstado(
 }
 
 /**
- * La factura recibida de ingreso con ese UUID, **con lo que la norma fiscal dice de ella** (`freno`).
+ * La factura recibida de ingreso con ese UUID, **con lo que la norma fiscal dice de ella** (`freno`), sus cruces si es de
+ * peaje y `[CB.114]` **los gastos vivos que ya la usan** (`usos`), leídos en el momento.
  *
  * ⛔ Si sirve para registrar el gasto no se decide aquí con un `estatus_sat <> …` escrito a mano (`[PGP.230]`): lo
  * decide `normaFiscalDelCfdi` por `leerFrenosDelRegistro` (uso «gasto», con las decisiones de Contabilidad), y
@@ -739,11 +750,17 @@ export async function leerFacturaRecibida(db: Db, tenantId: string, uuid: string
   if (!UUID.test(u)) return null;
   const r = (await db.raw(`
     SELECT c.uuid::text AS uuid, upper(btrim(c.emisor_rfc)) AS rfc, c.total::float AS total, ${diaDelCfdi} AS fecha,
-           btrim(coalesce(c.serie, '')) AS serie, btrim(coalesce(c.folio, '')) AS folio
+           btrim(coalesce(c.serie, '')) AS serie, btrim(coalesce(c.folio, '')) AS folio, btrim(coalesce(c.forma_pago, '')) AS forma_pago, c.xml
       FROM fiscal.cfdis c
      WHERE c.tenant_id = ? AND c.uuid = ANY(?::text[]) AND c.rol = 'recibidas' AND c.tipo_comprobante = 'I'`,
-  [tenantId, [u, u.toUpperCase()]])).rows as FacturaRecibida[];
+  [tenantId, [u, u.toUpperCase()]])).rows as (FacturaRecibida & { xml: string | null })[];
   if (r.length !== 1) return null;
+  const { xml, ...f } = r[0];
+  const cruces = crucesDelXml(xml);
+  const { usos } = await leerUsosDeFacturas(db, tenantId, [f], null);
   const freno = (await leerFrenosDelRegistro(db, tenantId, [u], 'gasto', hoy)).get(u) ?? null;
-  return { ...r[0], total: Number(r[0].total), freno: freno ? textoDelFrenoDelRegistro(freno) : null };
+  return {
+    ...f, total: Number(f.total), freno: freno ? textoDelFrenoDelRegistro(freno) : null,
+    ...(cruces.length ? { cruces } : {}), usos: usos.get(u) ?? [],
+  };
 }
