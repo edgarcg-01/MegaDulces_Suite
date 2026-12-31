@@ -951,3 +951,39 @@ rechazó Kepler al escribirlo, no una persona: en automático también falla y v
 grande que los autorizados; cliente bloqueado; Kepler rechaza la escritura; el dato del ERP tiene más de 15 minutos
 (no pasa solo); la regla corre dos veces sobre el mismo pedido (no duplica); la sucursal está apagada. **Simulacro:**
 quien autoriza, con su cuenta, en una copia de la Suite, antes de encender R2.
+
+### 8.11 La maqueta v10 — un módulo, un submódulo por tarea (firmada por Edgar el 2026-12-31, D-V1 a D-V4 como se recomiendan)
+
+La maqueta está en el lienzo de Crédito y cobranza, página «Versión 10 · 31 dic», con su ficha de ocho preguntas
+y dos revisiones: un agente nuevo que vio sólo las capturas, y la sesión «Experto en diseño». Corrige la v9 con el
+recorrido completo: lo que se ve después de cada botón, los volúmenes medidos y los casos que salen distinto.
+
+**El menú de Crédito y cobranza:** Pedidos por autorizar (Finanzas operativo) · Cobros · Cobranza · Clientes y
+límites (Crédito). Devoluciones y notas siguen en Kepler.
+
+**Los volúmenes con los que se dibujó**, medidos en prod en sólo lectura:
+
+| Qué | Cuánto | De dónde |
+|---|---|---|
+| Pedidos que quedan para una persona | unos 43 al día | simulación de D-H1/D-H2 (232 de 752 pasan solos en 12 días hábiles) |
+| De ésos, con más de 120 días (piden motivo, uno por uno, no entran al lote) | unos 18 al día | D-H3: 3 de cada 10 decisiones |
+| Depósitos sin clave ni RFC que terminan en un cobro capturado a mano en Kepler | unos 34 por día hábil | diciembre, mismo importe de −1 a +5 días; control con el importe movido: 0 |
+| Cobros que Kepler no aceptó | 3 en diciembre | `finance.bank_customer_payment_kepler_writes` |
+| Pedidos viejos o de ruta vecinal, aparte | unos 810 | 809 medidos el 2026-12-03 |
+
+**Clics al día, antes y después:** autorizar, de unos 190 clics y 47 motivos a unos 65 y 18; cobrar por WhatsApp,
+de 4 clics por cliente a 1; Crédito abre una entrada (Mi trabajo) en lugar de seis pantallas en tres menús.
+
+| | Decisión |
+|---|---|
+| D-V1 | Autorizar un pedido espera **5 segundos con «Deshacer»** antes de escribir en Kepler; durante esos segundos el foco ya está en el siguiente. Con 43 seguidos y Enter, un Enter de más autorizaba sin querer. Un cobro se sigue cancelando en Kepler. |
+| D-V2 | **Sale «Hoy»** (reemplaza la R3 de §8.10): cada papel ve lo suyo en **Mi trabajo**. Hoy trae cartera vencida, cartera sobre límite y abonos sin ligar (`libs/trade/src/lib/users/me-work.ts`); le faltan los pedidos por autorizar y los cobros por decidir. |
+| D-V3 | **Autorizar varios** con casillas y una ventana que enseña todos antes de escribir, con sucursal, por qué no pasó solo y el total; se puede quitar uno. Si fallan algunos, «Se autorizaron N de M» y los que fallaron se quedan marcados con lo que dijo Kepler. Los de más de 120 días no entran al lote. |
+| D-V4 | Al **rechazar** un pedido, quien lo capturó recibe un aviso en su campana con el motivo. Hoy nadie le avisa: el rechazo no toca Kepler y el pedido sigue sin autorizar. |
+
+**Lo que no se midió:** cuántos de los depósitos sin cliente traerían una propuesta de cliente (una sola factura
+viva del mismo importe); cuántos esperan acumulados; los conteos de Depósitos (falta depositar, falta ligar,
+todavía no se sabe) son de la pantalla del 2026-12-30.
+
+**Lo que sigue:** el paso a código va por rebanadas con su ficha, y la primera es la que Edgar ponga en prioridad.
+Nada de esto está construido todavía.
