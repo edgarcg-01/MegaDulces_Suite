@@ -4415,6 +4415,21 @@ El embarque `U-D-41` llegaba por tres puertas (detalle de artículos DM, dinero 
 - [ ] **[EMB.24–EMB.31]** 🧪 **Pago por viaje cerrado** (ADR-091; EMB.24/26/27/29 en código y probados en local 2026-10-12, sin prod; EMB.30–31 pendientes; EMB.25 descartado).
 - [ ] **[EMB.28.1]** 🧪 **Tarifas fijas** (2026-10-12): una tarifa con la que se paga se captura una vez; cambiarla exige `LOGISTICS_TARIFAS_AUTORIZAR` (dirección) y queda en `logistics.tariff_changes`. Incluye el arreglo de editar montos en Logística › Configuración (lo tecleado no se guardaba). Mig `20261012154157` antes del deploy.
 - [ ] **[EMB.32]** 🧪 **Alta rápida de ayudante y cargador** (2026-10-13): desde la guía y desde «Cierre y pago», sólo nombre; no duplica (reutiliza, agrega papel o reactiva al dado de baja). Sin migración ni permisos nuevos.
+- [ ] **[EMB.MAS-AYUDANTES]** 🧪 **Más de dos ayudantes por viaje** (2026-12-30, pedido del desarrollador para
+  Logística; PR con dos migraciones aditivas y sin permiso nuevo, encima de [EMB.SIN-TRIPULACION]). Criterio: cuando
+  Logística manda más gente, captura del ayudante 3 al 6 donde ya captura a los ayudantes 1 y 2 (Embarques › Cerrar
+  viajes, al salir y al cerrar; Guías › Completar), y cada uno cobra igual que Ayudante 1 y 2: la comisión de ayudante
+  de la ruta, el viático por horario y su parte de la descarga, en su propia hoja de «Por persona». Hasta 6 ayudantes
+  por viaje; los extras se capturan sólo con los ayudantes 1 y 2 llenos y nadie se repite. C0: columna
+  `logistics.delivery_guides.extra_helpers` (jsonb, hasta 4, con CHECK; mig `20261230144108`, idempotente) y la vista
+  `logistics.v_trip_pay_items` con un renglón por ayudante extra (mig `20261231085154`; el down regresa la anterior),
+  para que «Cierre y pago» del embarque los muestre. C1/C2: la tripulación al salir, completar la guía, la guía manual,
+  reabrir, la revisión por GPS, el reporte del viaje (renglones, descarga, traslape y tripulación sugerida), los
+  reportes y el costo por ruta; si el cuerpo no trae el campo, los extras guardados se quedan, y si otra persona los
+  cambió a la vez, 409 sin escribir. C3: la pieza compartida «Más ayudantes». Las pruebas que ya existían sólo
+  recibieron el campo nuevo, con permiso del desarrollador, declarado en el commit. Queda fuera: Liquidaciones (suma
+  sólo al chofer y a los ayudantes 1 y 2) y escribir a los ayudantes en Kepler (sólo guarda al chofer). NO MEDIDO: las
+  dos migraciones y la prueba contra base real (corren en el CI), las pantallas en el navegador y prod.
 - [ ] **[EMB.33]** 🧪 **Rutas sin comisión** (2026-10-13): traslados locales (Santa Ana Pacueco, Santa Ana, La Piedad) completan la guía en $0. Mig `20261013120220` antes del deploy.
   Comisión, viáticos y maniobra de carga se liberan cuando el viaje cierra: traspaso por la recepción
   `U-A-50` en destino (94% medido; ⛔ `TI###` ≠ número de sucursal, usar `pv_suc_ip`), cliente por la
