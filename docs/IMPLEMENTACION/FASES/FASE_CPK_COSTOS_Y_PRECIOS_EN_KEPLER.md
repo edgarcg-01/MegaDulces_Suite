@@ -1213,8 +1213,8 @@ y de ahí lo copian la caja y la ingesta.
     | M8 | Cuántas veces al mes un costo nuevo borra el redondeo | Otra consulta de sólo lectura, sobre la bitácora de precios |
     | M9 | Si guardar la ficha en Kepler con la pantalla de volumen abierta pisa algo | Con quien captura, en la copia |
 
-19. **R1 · Que comprar suelto no salga más barato que por caja** (`[CPK.1.9]`, diseño del 2026-12-31; **espera el «sí» de Edgar a
-    D37–D40**; criticado en sólo lectura, §12.5). Francisco lo pidió al ensayar la ficha única: Kepler no tiene ese freno, y la
+19. **R1 · Que comprar suelto no salga más barato que por caja** (`[CPK.1.9]`, diseño del 2026-12-31, **con el «sí» de
+    Edgar del mismo día (D37–D40)**; criticado en sólo lectura, §12.5). Francisco lo pidió al ensayar la ficha única: Kepler no tiene ese freno, y la
     Suite hoy lo avisa y deja seguir (D20).
 
     **Ficha**
@@ -1385,10 +1385,10 @@ borrarlo.
 
 | # | Decisión | Propuesta de Francisco | Lo que implica | Edgar |
 |---|---|---|---|---|
-| **D37** | Si comprar suelto sale más barato que por caja, ¿frena o avisa? (§4.19) | Frena. Aceptada el 2026-12-31 | **Cambia D20 en este caso.** Lo demás de D20 sigue avisando. **Es el «sí» para construir `[CPK.1.9]`** | Pendiente |
-| **D38** | ¿Cuánto más barata debe salir la unidad mayor? | 0.5 % como mínimo. Aceptada el 2026-12-31 | Es política de precios: la firma Dirección y vive como dato con dueño | Pendiente |
-| **D39** | ¿Qué precio se corrige? | Sube la unidad menor; la mayor no baja. Aceptada el 2026-12-31 | Suben precios por volumen sueltos. El mínimo gana a la distancia entre niveles de D23 | Pendiente |
-| **D40** | ¿Se permiten excepciones por razón comercial? | No por ahora. Aceptada el 2026-12-31 | Una promoción de pieza suelta por debajo de la caja no se podría proponer desde la Suite. Si aparece un caso real, se decide con él | Pendiente |
+| **D37** | Si comprar suelto sale más barato que por caja, ¿frena o avisa? (§4.19) | Frena. Aceptada el 2026-12-31 | **Cambia D20 en este caso.** Lo demás de D20 sigue avisando. **Es el «sí» para construir `[CPK.1.9]`** | **Validada** el 2026-12-31, sin nota |
+| **D38** | ¿Cuánto más barata debe salir la unidad mayor? | 0.5 % como mínimo. Aceptada el 2026-12-31 | Es política de precios: la firma Dirección y vive como dato con dueño | **Validada** el 2026-12-31, sin nota |
+| **D39** | ¿Qué precio se corrige? | Sube la unidad menor; la mayor no baja. Aceptada el 2026-12-31 | Suben precios por volumen sueltos. El mínimo gana a la distancia entre niveles de D23 | **Validada** el 2026-12-31, sin nota |
+| **D40** | ¿Se permiten excepciones por razón comercial? | No por ahora. Aceptada el 2026-12-31 | Una promoción de pieza suelta por debajo de la caja no se podría proponer desde la Suite. Si aparece un caso real, se decide con él | **Validada** el 2026-12-31, sin nota |
 
 ## 6. Rebanadas
 
@@ -1624,7 +1624,8 @@ por escrito.
 | 2026-12-30 | Edgar contesta la ficha de R2: **«sí» para construirla apagada**, con el volumen incluido. Cambian tres reglas: no se escribe en el Concentrador, una sucursal sin conexión no detiene a las demás y hay un interruptor por sucursal. R3 y R4, sí, después de los precios; el alta de productos, después. Se rehacen §4.4, §4.9 y §4.16, y nacen D28–D36 (§5.2) y el ADR-140. El diseño nuevo mueve el corte del Concentrador al final del escalón 3 (D34), después de emparejar los productos distintos (D36); lo aceptó Francisco y Edgar lo firmó ese mismo día (fila de abajo). Sin código | Edgar, Francisco con Claude |
 | 2026-12-30 | **Edgar firma D33, D34, D36 y el ADR-140.** D33 con una condición: IVA, IEPS, proveedor, unidades y factores se bloquean en el Concentrador sólo si antes se mide cuántos cambian por semana y queda escrito cómo se atienden hasta la R4. Sigue abierto qué cuenta como «ya tiene precio» en un alta a medias. Encender en vivo se firma aparte | Edgar con Claude |
 | 2026-12-31 | Primer ensayo de la ficha única con personas: 1 de 13 casos como dice la tarjeta. Se propuso, aprobó, rechazó y canceló sin errores, pero nadie capturó en el Concentrador de ensayo y los valores no fueron los de la hoja: la captura y el testigo siguen sin probarse con personas. Seis propuestas se aprobaron en 12 segundos, una con el aviso de que por caja dejaba de convenir. Se repite con el freno puesto | Francisco con Claude |
-| 2026-12-31 | Francisco pide que la Suite frene cuando suelto sale más barato que por caja, y acepta D37–D40. Diseño en §4.19, criticado en sólo lectura (§12.5), sin código. Falta Edgar | Francisco con Claude |
+| 2026-12-31 | Francisco pide que la Suite frene cuando suelto sale más barato que por caja, y acepta D37–D40. Diseño en §4.19, criticado en sólo lectura (§12.5), sin código. | Francisco con Claude |
+| 2026-12-31 | Edgar valida en la tarjeta D37–D40, sin notas y tal como se propusieron. D37 es el «sí» para construir `[CPK.1.9]` | Edgar, Francisco con Claude |
 
 ---
 
