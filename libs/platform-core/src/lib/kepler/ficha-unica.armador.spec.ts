@@ -1,5 +1,5 @@
 import {
-  armarPlanDeFichaUnica, leerReglaDeRedondeo, type NivelDeFicha, normalizarFichaUnica, type PlanDeFichaUnica, redondearPrecio, type ReglaDeRedondeo,
+  armarPlanDeFichaUnica, leerMinimoEntreUnidades, leerReglaDeRedondeo, type NivelDeFicha, normalizarFichaUnica, type PlanDeFichaUnica, redondearPrecio, type ReglaDeRedondeo,
 } from './ficha-unica.armador';
 import type { EstadoDePrecioEnServidor, TramoKepler } from './precio-producto.armador';
 
@@ -261,5 +261,157 @@ describe('lo que se teclea [CPK.1.8.2]', () => {
     expect(leerReglaDeRedondeo('50_arriba', '2.000')).toEqual(REGLA);
     expect(() => leerReglaDeRedondeo('50_arriba', null)).toThrow(/tope/);
     expect(() => leerReglaDeRedondeo('99', '2')).toThrow(/no se usa/);
+  });
+});
+
+// `[CPK.1.9.2]` Escenarios 97 a 106 de la ficha (§4.19 y §7). La pieza a $48.00 y su caja de 10 a $440.00: por caja sale a
+// $44.00, y con 0.5 % la pieza no puede costar menos de $44.22. Los esperados están hechos a mano.
+describe('que comprar suelto no salga más barato que por caja [CPK.1.9.2]', () => {
+  const con = (estados: EstadoDePrecioEnServidor[], captura: unknown, regla: ReglaDeRedondeo = REGLA, minimo: string | null = '0.500') => {
+    const { unidades, errores } = normalizarFichaUnica(Array.isArray(captura) ? captura : [captura]);
+    expect(errores).toEqual([]);
+    return armarPlanDeFichaUnica(estados, unidades, regla, 'prueba', minimo);
+  };
+  const CJA = (sobre: Record<string, unknown>) => ({ unidad: 'CJA', ...sobre });
+  const de = (r: PlanDeFichaUnica, unidad: string) => precios(r, r.unidades.findIndex((x) => x.unidad === unidad));
+  const vacio = (r: PlanDeFichaUnica) => r.planes.every((p) => !p.casillas.length) && !r.captura.length;
+  const sinNiveles = (e: EstadoDePrecioEnServidor, unidad: string) => ({ ...e, tramos: e.tramos.filter((x) => x.unidad !== unidad) });
+  const conTramos = (e: EstadoDePrecioEnServidor, pza: TramoKepler[]) => ({ ...e, tramos: [...pza, ...e.tramos.filter((x) => x.unidad !== 'PZA')] });
+
+  it('97 · el nivel sugerido que queda abajo sube al mínimo y al siguiente .50, y lo dice', () => {
+    const r = con([conCaja()], PZA({ markup: '17' })); // sin el mínimo, el último quedaría en 44.00
+    expect(precios(r)).toEqual(['47.00 17.5000', '45.00 12.5000', '44.50 11.2500']);
+    expect(r.unidades[0].niveles.map((v) => v.corregido)).toEqual([undefined, { antes: '44.00', minimo: '44.22' }]);
+    expect([casilla(r, 'PZA|1', 'c6'), casilla(r, 'PZA|1', 'c7'), casilla(r, '', 'c92')]).toEqual(['11.2500', '44.50', undefined]);
+    expect(avisos(r)).not.toMatch(/conven|convien/);
+    // Sin redondeo queda el mínimo exacto.
+    expect(precios(con([conCaja()], PZA({ markup: '17' }), null))).toEqual(['46.80 17.0000', '44.80 12.0000', '44.22 10.5500']);
+  });
+
+  it('98 · el mismo precio tecleado a mano no se cambia: frena y dice con cuál se arregla', () => {
+    const a = (precio: string) => con([conCaja()], PZA({ markup: '17', niveles: [nivel('3', '5'), nivel('6', null, { precio })] }));
+    const r = a('44.00');
+    expect(motivos(r)).toBe('pieza, 6 en adelante: el precio de $44.00 debe ser de al menos $44.22, porque por caja sale a $44.00 por pieza');
+    expect(r.entreUnidades).toEqual([{ unidad: 'PZA', desde: '6', precio: '44.00', minimo: '44.22', sugerido: '44.50', mayor: 'CJA', porMayor: '44.00', servidor: null }]);
+    expect(precios(r)[2]).toBe('44.00 10.0000');
+    expect(vacio(r)).toBe(true);
+    expect(motivos(a('44.21'))).toMatch(/al menos \$44\.22/);
+    for (const bueno of ['44.22', '44.50']) expect([motivos(a(bueno)), vacio(a(bueno)), a(bueno).entreUnidades]).toEqual(['', false, undefined]);
+    // Lo que la Suite dice que sugería también respeta el mínimo.
+    expect(a('44.75').unidades[0].niveles[1].sugerido).toBe('44.50');
+  });
+
+  it('99 · tres unidades: corregir el paquete mueve el mínimo de la pieza, y ningún par queda cruzado', () => {
+    // Caja de 50 a 550.00 → 110.00 por paquete, mínimo 110.55. Paquete de 10 en 110.20 → 111.00 → 11.10 por pieza, mínimo 11.16.
+    const e = base('01', { unidades: ['PZA', 'PAQ', 'CJA'], factores: ['1', '10', '50'], costos: ['10.00', '100.00', '500.00'], markups: ['20.0000', '10.2000', '9.0000'], precios: ['12.00', '110.20', '545.00'] },
+      [t(0, '5', '999999', '11.0000', '11.10')], ['10.00', '100.00', '500.00']);
+    const r = con([e], CJA({ markup: '10' }));
+    expect(motivos(r)).toBe('');
+    expect([de(r, 'CJA'), de(r, 'PAQ'), de(r, 'PZA')]).toEqual([['550.00 10.0000'], ['111.00 11.0000'], ['12.00 20.0000', '11.16 11.6000']]);
+    expect(casilla(r, 'PZA|0', 'c7')).toBe('11.16');
+  });
+
+  it('100 · dos niveles abajo del mínimo: frena, y cada salida que nombra funciona', () => {
+    const e = conTramos(conCaja(), [t(0, '3', '5', '10.0000', '44.00'), t(1, '6', '999999', '8.7500', '43.50')]);
+    const r = con([e], PZA({ redondear: true }));
+    expect(r.entreUnidades?.map((f) => [f.desde, f.sugerido])).toEqual([['3', null], ['6', null]]);
+    expect(motivos(r)).toMatch(/deja uno solo, tecléalos o baja el precio de caja/);
+    expect(precios(con([e], PZA({ redondear: true, niveles: [nivel('3', null)] })))).toEqual(['48.00 20.0000', '44.50 11.2500']);
+    expect(motivos(con([e], PZA({ redondear: true, niveles: [nivel('3', '5', { precio: '45' }), nivel('6', null, { precio: '44.50' })] })))).toBe('');
+    expect(motivos(con([e], [PZA({ redondear: true }), CJA({ precio: '430' })]))).toBe(''); // 43.00 → mínimo 43.22
+  });
+
+  it('101 · si redondeado alcanza al normal, queda el mínimo exacto; si ni así cabe, frena sin ofrecer un precio', () => {
+    const uno = conTramos(conCaja(), [t(0, '3', '999999', '10.0000', '44.00')]);
+    const r = con([uno], PZA({ precio: '44.50', niveles: [nivel('3', null)] }));
+    expect(precios(r)).toEqual(['44.50 11.2500', '44.22 10.5500']);
+    expect(r.unidades[0].niveles[0].sinRedondear).toBe('empate');
+    const no = con([uno], PZA({ precio: '44.22' }));
+    expect(motivos(no)).toMatch(/No cabe debajo del precio normal, de \$44\.22/);
+    expect(motivos(no)).toMatch(/sube el precio normal o baja el precio de caja/);
+    expect(motivos(no)).not.toMatch(/quita ese nivel/); // es el único: quitarlo no se hace desde aquí
+    expect(no.entreUnidades?.[0].sugerido).toBeNull();
+  });
+
+  it('102 · el porcentaje va antes de redondear: $101 entre 3 más 0.5 % es $33.84, ni un centavo menos', () => {
+    const e = base('01', { unidades: ['PZA', 'CJA', null], factores: ['1', '3', '0'], costos: ['30.00', '90.00', '0'], markups: ['12.0000', '12.2222', '0'], precios: ['33.60', '101.00', '0'] }, [], ['30.00', '90.00', '0']);
+    expect(de(con([e], PZA({ redondear: true }), null), 'PZA')).toEqual(['33.84 12.8000']);
+    expect(motivos(con([e], PZA({ precio: '33.83' }), null))).toMatch(/precio normal de \$33\.83 debe ser de al menos \$33\.84/);
+    expect(motivos(con([e], PZA({ precio: '33.84' }), null))).toBe('');
+  });
+
+  it('103 · si ningún markup de 4 decimales da el mínimo, toma el primero hacia arriba que sí', () => {
+    // Caja de 2 a 66,990.00 → mínimo 33,662.48. Con costo 30,000 el markup brinca de 3 en 3 centavos: .46 y .49.
+    const e = base('01', { unidades: ['PZA', 'CJA', null], factores: ['1', '2', '0'], costos: ['30000.00', '60000.00', '0'], markups: ['12.0000', '11.6500', '0'], precios: ['33600.00', '66990.00', '0'] }, [], ['30000.00', '60000.00', '0']);
+    const r = con([e], PZA({ redondear: true }));
+    expect(de(r, 'PZA')).toEqual(['33662.49 12.2083']);
+    expect(r.unidades[0].normal.sinRedondear).toBe('sin_markup');
+  });
+
+  it('104 · una sucursal trae la caja más cara: manda su mínimo, y dice cuál es', () => {
+    const red = [conCaja(), conCaja('11.0000', '444.00', '400.00', '03')]; // 44.40 por pieza → 44.63
+    expect(precios(con(red, PZA({ markup: '17' })))).toEqual(['47.00 17.5000', '45.00 12.5000', '44.63 11.5750']);
+    expect(precios(con([...red, conCaja('10.0000', '440.00', '400.00', '05')], PZA({ markup: '17' })))[2]).toBe('44.63 11.5750'); // no la última: la más alta
+    const r = con(red, PZA({ markup: '17', niveles: [nivel('3', '5'), nivel('6', null, { precio: '44.50' })] }));
+    expect(r.entreUnidades?.[0]).toMatchObject({ minimo: '44.63', porMayor: '44.40', servidor: '03' });
+    expect(r.planes[0].motivos[0]).toMatch(/por caja sale a \$44\.40 por pieza en (?!03)\S+/);
+  });
+
+  it('una sucursal con otros precios por volumen queda abajo aunque la mayoría no: frena, y teclearlo la empareja', () => {
+    const baja = conTramos(conCaja('10.0000', '440.00', '400.00', '05'), [t(0, '3', '5', '15.0000', '46.00'), t(1, '6', '999999', '9.0000', '43.60')]);
+    const red = [conCaja(), conCaja('10.0000', '440.00', '400.00', '03'), baja];
+    const r = con(red, CJA({ niveles: [nivel('2', null, { precio: '431' })] }));
+    expect(motivos(r)).toMatch(/pieza desde 6 cuesta \$43\.60 en .+ y debe costar al menos \$44\.22: teclea su precio/);
+    expect(vacio(r)).toBe(true);
+    const listo = con(red, [CJA({ niveles: [nivel('2', null, { precio: '431' })] }), PZA({ niveles: [nivel('3', '5'), nivel('6', null, { precio: '45' })] })]);
+    expect([motivos(listo), casilla(listo, 'PZA|1', 'c7', 2)]).toEqual(['', '45.00']);
+  });
+
+  it('105 · un nivel en $0 no cuenta y se avisa; el que empieza en más piezas que la caja sí cuenta', () => {
+    const cero = conTramos(conCaja(), [t(0, '3', '999999', '15.0000', '0')]);
+    const r = con([cero], CJA({ niveles: [nivel('2', null, { precio: '431' })] }));
+    expect(motivos(r)).toBe('');
+    expect(r.unidades.map((x) => x.unidad)).toEqual(['CJA']);
+    expect(avisos(r)).toMatch(/pieza, 3 en adelante: está en \$0\.00 en Kepler/);
+    // Y no estorba para corregir el que sigue: al guardar la escala queda con el precio que da su markup.
+    const mixto = conTramos(conCaja(), [t(0, '3', '5', '15.0000', '0'), t(1, '6', '999999', '9.0000', '43.60')]);
+    expect(de(con([mixto], CJA({ niveles: [nivel('2', null, { precio: '431' })] })), 'PZA')).toEqual(['48.00 20.0000', '46.00 15.0000', '44.50 11.2500']);
+    expect(motivos(con([mixto], CJA({ markup: '10.5' })))).toMatch(/no sale de su costo y su markup/); // freno de antes, igual
+    // El precio normal en $0 ya frenaba solo.
+    const normal = { ...conCaja(), ficha: { ...conCaja().ficha, precios: ['0', '440.00', '0'] as [string, string, string] } };
+    expect(motivos(con([normal], PZA({ niveles: [nivel('3', null, { precio: '45' })] })))).toMatch(/no sale de su costo y su markup/);
+    const lejos = conTramos(conCaja(), [t(0, '24', '999999', '10.0000', '44.00')]);
+    expect(precios(con([lejos], PZA({ redondear: true })))).toEqual(['48.00 20.0000', '44.50 11.2500']);
+  });
+
+  it('106 · ya venía cruzado y sólo se toca la caja: la pieza se corrige, sale en la tabla y se firma con el resto', () => {
+    const e = conTramos(conCaja(), [t(0, '3', '5', '15.0000', '46.00'), t(1, '6', '999999', '9.0000', '43.60')]);
+    const r = con([e], CJA({ markup: '10.5' })); // 442.00 → 44.20 → mínimo 44.43
+    expect(de(r, 'PZA')).toEqual(['48.00 20.0000', '46.00 15.0000', '44.50 11.2500']);
+    expect(de(r, 'CJA')[0]).toBe('442.00 10.5000');
+    expect([casilla(r, 'PZA|1', 'c7'), casilla(r, '', 'c92'), casilla(r, '', 'c90')]).toEqual(['44.50', '442.00', undefined]);
+    // El mismo precio, con la caja igual que hoy: también se corrige.
+    expect(de(con([e], PZA({ redondear: true })), 'PZA')[2]).toBe('44.50 11.2500');
+  });
+
+  it('la caja sube por arriba de la pieza: sin precio por volumen la pieza sube; con él, decide la persona', () => {
+    const sube = CJA({ markup: '25' }); // 500.00 → 50.00 → mínimo 50.25
+    expect(de(con([sinNiveles(conCaja(), 'PZA')], sube), 'PZA')).toEqual(['50.50 26.2500']);
+    const r = con([conCaja()], sube);
+    expect(motivos(r)).toMatch(/pieza: el precio normal de \$48\.00 debe ser de al menos \$50\.25.*con lugar para su precio por volumen/);
+    expect(r.entreUnidades).toMatchObject([{ desde: null, sugerido: null }]);
+    expect(motivos(con([conCaja()], [sube, PZA({ markup: '32' })]))).toBe('');
+  });
+
+  it('apagado, o sin nada cruzado, el plan es el mismo de siempre', () => {
+    expect(con([conCaja()], PZA({ markup: '17' }), REGLA, null)).toEqual(plan([conCaja()], PZA({ markup: '17' })));
+    expect(avisos(con([conCaja()], PZA({ markup: '17' }), REGLA, null))).toMatch(/comprar por caja deja de convenir/);
+    expect(con([conCaja()], PZA({ markup: '19' }))).toEqual(plan([conCaja()], PZA({ markup: '19' })));
+    expect(con([base()], PZA({ markup: '17' }))).toEqual(plan([base()], PZA({ markup: '17' }))); // una sola unidad
+  });
+
+  it('lee el mínimo como está guardado', () => {
+    expect([null, undefined, '', '0.500', '100'].map(leerMinimoEntreUnidades)).toEqual([null, null, null, '0.500', '100']);
+    for (const malo of ['0', '-1', '100.001', 'x']) expect(() => leerMinimoEntreUnidades(malo)).toThrow(/no sirve/);
   });
 });

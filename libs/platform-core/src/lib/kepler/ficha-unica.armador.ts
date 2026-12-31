@@ -11,12 +11,17 @@
  *  5. El markup que se captura es el de 4 decimales que da ese precio. Si ninguno lo da, se queda el exacto.
  *  Lo tecleado a mano no se redondea ni se recalcula. Sin regla de redondeo se calculan los niveles y nada se redondea.
  *
+ * ── Que comprar suelto no salga más barato que por la unidad mayor (`[CPK.1.9.2]`, §4.19; D37–D40, 2026-12-31) ──
+ *  Con el mínimo encendido, el mejor precio de la unidad menor queda al menos ese porcentaje arriba del precio normal de la
+ *  mayor llevado a la menor. Lo sugerido se corrige hacia arriba; lo tecleado a mano, o lo que no cabe, frena y dice cómo
+ *  salir. La mayor no baja. Vacío = apagado: avisa sin frenar, como en D20.
+ *
  * ── El plan ──────────────────────────────────────────────────────────────────────────────────
  *  Los dos armadores que ya existen, sin repetir un campo: la escala completa de las unidades que se editan la arma el de
  *  volumen, y la ficha, su bitácora y los niveles de las demás unidades, el de precio. Si el precio normal no cambia, la
  *  ficha no se guarda en Kepler y su parte no entra. Lo que Kepler mueve de paso en otra unidad sale aparte (`dePaso`).
  */
-import { nombreDeUnidad } from '@megadulces/contracts';
+import { nombreDeUnidad, warehouseName } from '@megadulces/contracts';
 import { mismo, n } from './precio-kepler.interno';
 import { costoDe, lugaresDe, nivelesDe } from './precio-escala.interno';
 import { armarPlanDeVolumen, esEnAdelante, normalizarVolumen, rangoEnPalabras } from './precio-por-volumen.armador';
@@ -52,6 +57,13 @@ export function redondearPrecio(exacto: string, regla: ReglaDeRedondeo): { preci
   // (arriba − c) / c > tope / 100, sin dividir. El tope justo sí redondea.
   const pasa = (arriba - c) * 100_000 > Math.round(n(regla.topePct) * 1000) * c;
   return { precio: enPesos(pasa ? c : arriba), tope: pasa };
+}
+
+/** El mínimo entre unidades como está guardado (`min_unit_gap_pct`): «0.500» = 0.5 %. Vacío = apagado. */
+export function leerMinimoEntreUnidades(pct: string | null | undefined): string | null {
+  if (pct == null || String(pct).trim() === '') return null;
+  if (!(n(pct) > 0 && n(pct) <= 100)) throw new Error(`el mínimo entre unidades «${pct}» no sirve: va de más de 0 a 100`);
+  return String(pct);
 }
 
 // ── Lo que se teclea ─────────────────────────────────────────────────────────────────────────
@@ -136,6 +148,8 @@ export interface PrecioResuelto {
   sinRedondear: SinRedondear | null;
   /** En un nivel a mano, el precio que la Suite sugería. `null` = no había sugerencia. */
   sugerido: string | null;
+  /** Se subió para que la unidad mayor convenga. Sólo viene cuando pasó. */
+  corregido?: { antes: string; minimo: string };
 }
 export interface NivelResuelto extends PrecioResuelto { desde: string; hasta: string | null; hoy: { markup: string | null; precio: string | null } | null }
 export interface UnidadResuelta {
@@ -153,12 +167,30 @@ export interface UnidadResuelta {
 export interface CambioDePaso { unidad: string; rango: string | null; antes: string | null; despues: string }
 export type PasoDeCaptura = { que: 'ficha' } | { que: 'niveles'; unidad: string };
 
+/** Un precio que no puede quedar debajo del mínimo contra la unidad mayor, y con qué se arregla. */
+export interface FrenoEntreUnidades {
+  unidad: string;
+  /** El nivel que frena. `null` = el precio normal. */
+  desde: string | null;
+  precio: string;
+  minimo: string;
+  /** El precio que lo arregla, listo para ponerse. `null` = no cabe: hay que mover otra cosa. */
+  sugerido: string | null;
+  mayor: string;
+  /** Lo que sale la unidad menor comprando por la mayor. */
+  porMayor: string;
+  /** La sucursal que pone el mínimo. `null` = todas igual. */
+  servidor: string | null;
+}
+
 export interface PlanDeFichaUnica {
   unidades: UnidadResuelta[];
   planes: PlanDePrecioEnServidor[];
   dePaso: CambioDePaso[];
   /** En qué orden se captura, para que a la mitad un nivel no quede más caro que el normal. */
   captura: PasoDeCaptura[];
+  /** Sólo viene con el mínimo encendido y algo que frena. */
+  entreUnidades?: FrenoEntreUnidades[];
 }
 
 /** La escala de una unidad para compararla entre bases. */
@@ -180,7 +212,7 @@ const sumar = (a: string, b: string, c: string): string => {
 };
 
 /** ¿La persona movió los niveles? Con el markup normal igual, uno sin tocar no se vuelve a escribir. */
-const mueveNiveles = (x: UnidadResuelta): boolean => x.normal.origen !== 'igual' || x.niveles.some((v) => v.origen === 'a_mano') || x.rangosNuevos;
+const mueveNiveles = (x: UnidadResuelta): boolean => x.normal.origen !== 'igual' || x.niveles.some((v) => v.origen === 'a_mano' || v.corregido) || x.rangosNuevos;
 
 interface Cuenta { costo: string; iva: string | null; ieps: string | null; regla: ReglaDeRedondeo }
 const precioDe = (k: Cuenta, markup: string): string => precioKepler(k.costo, markup, k.iva, k.ieps).guardado;
@@ -201,8 +233,69 @@ const aMano = (k: Cuenta, markup: string): PrecioResuelto => {
   return { origen: 'a_mano', markupBase: markup, exacto: precio, markup, precio, sinRedondear: null, sugerido: null };
 };
 
+/** El mínimo de una unidad contra su mayor, en centavos. */
+interface Piso { centavos: number; mayor: string; porMayor: string; servidor: string | null }
+
+/**
+ * El precio que se pone cuando el sugerido quedó debajo del mínimo: el mínimo redondeado; si no cabe debajo del anterior, el
+ * mínimo exacto; y de ahí hacia arriba, el primero que un markup de 4 decimales sí puede dar. `null` = no cabe.
+ */
+function alMinimo(k: Cuenta, piso: Piso, anterior: string | null): { markup: string; precio: string; sinRedondear: SinRedondear | null } | null {
+  const tope = anterior == null ? Infinity : centavos(anterior);
+  const da = (c: number) => (c < tope ? despejarMarkup(enPesos(c), k.costo, k.iva, k.ieps) : null);
+  const r = redondearPrecio(enPesos(piso.centavos), k.regla), redondo = centavos(r.precio);
+  const m = da(redondo);
+  if (m != null) return { markup: m, precio: r.precio, sinRedondear: r.tope ? 'tope' : null };
+  const porque: SinRedondear | null = !k.regla ? null : r.tope ? 'tope' : redondo >= tope ? 'empate' : 'sin_markup';
+  // Un markup de 4 decimales mueve el precio un millonésimo del costo: dentro de estos pasos siempre hay uno, si cabe.
+  const pasos = Math.ceil(n(k.costo) / 5_000) + 2;
+  for (let c = piso.centavos; c <= piso.centavos + pasos && c < tope; c++) {
+    const q = da(c);
+    if (q != null) return { markup: q, precio: enPesos(c), sinRedondear: porque };
+  }
+  return null;
+}
+
+/** Aplica el mínimo a una unidad ya resuelta. Lo que no puede arreglar solo sale en `motivos` y en `frenos`. */
+function conMinimo(k: Cuenta, x: UnidadResuelta, piso: Piso): { motivos: string[]; frenos: FrenoEntreUnidades[] } {
+  const u = enPalabras(x.unidad), mayor = enPalabras(piso.mayor), motivos: string[] = [], frenos: FrenoEntreUnidades[] = [];
+  const minimo = enPesos(piso.centavos), bajo = (p: PrecioResuelto) => centavos(p.precio) < piso.centavos;
+  const porque = `por ${mayor} sale a $${piso.porMayor} por ${u}${piso.servidor ? ` en ${warehouseName(piso.servidor)}` : ''}`;
+  const frena = (desde: string | null, p: PrecioResuelto, sugerido: string | null, motivo: string) => {
+    motivos.push(motivo);
+    frenos.push({ unidad: x.unidad, desde, precio: p.precio, minimo, sugerido, mayor: piso.mayor, porMayor: piso.porMayor, servidor: piso.servidor });
+  };
+  const corregir = (p: PrecioResuelto, q: NonNullable<ReturnType<typeof alMinimo>>) =>
+    Object.assign(p, { origen: 'sugerido', markup: q.markup, precio: q.precio, sinRedondear: q.sinRedondear, corregido: { antes: p.precio, minimo } } satisfies Partial<PrecioResuelto>);
+
+  if (bajo(x.normal)) {
+    const q = alMinimo(k, piso, null);
+    // Con niveles, subir el normal al mínimo no les deja lugar: lo decide la persona.
+    if (x.normal.origen !== 'a_mano' && !x.niveles.length && q) { corregir(x.normal, q); return { motivos, frenos }; }
+    frena(null, x.normal, x.niveles.length ? null : q?.precio ?? null,
+      `${u}: el precio normal de $${x.normal.precio} debe ser de al menos $${minimo}, porque ${porque}: súbelo${x.niveles.length ? ', con lugar para su precio por volumen,' : ''} o baja el precio de ${mayor}`);
+    return { motivos, frenos };
+  }
+  const varios = x.niveles.filter((v) => v.origen !== 'a_mano' && bajo(v)).length > 1;
+  let previo = { precio: x.normal.precio, rango: 'del precio normal' };
+  for (const v of x.niveles) {
+    const r = rangoEnPalabras(v.desde, v.hasta), q = bajo(v) || (v.sugerido != null && centavos(v.sugerido) < piso.centavos) ? alMinimo(k, piso, previo.precio) : null;
+    if (v.sugerido != null && centavos(v.sugerido) < piso.centavos) v.sugerido = q?.precio ?? null;
+    if (bajo(v)) {
+      const salidas = `${x.niveles.length > 1 ? 'quita ese nivel, ' : ''}sube el precio normal o baja el precio de ${mayor}`;
+      const debe = `${u}, ${r}: el precio de $${v.precio} debe ser de al menos $${minimo}, porque ${porque}`;
+      if (!q) frena(v.desde, v, null, `${debe}. No cabe debajo ${previo.rango}, de $${previo.precio}: ${salidas}`);
+      else if (v.origen === 'a_mano') frena(v.desde, v, q.precio, debe);
+      else if (varios) frena(v.desde, v, null, `${debe}. Hay varios niveles debajo del mínimo: deja uno solo, tecléalos o baja el precio de ${mayor}`);
+      else corregir(v, q);
+    }
+    previo = { precio: v.precio, rango: `del nivel de ${r}` };
+  }
+  return { motivos, frenos };
+}
+
 /** Una unidad resuelta contra la base de referencia, o por qué no se puede. */
-function resolver(estados: EstadoDePrecioEnServidor[], x: UnidadDeFicha, regla: ReglaDeRedondeo): { unidad: UnidadResuelta | null; motivos: string[] } {
+function resolver(estados: EstadoDePrecioEnServidor[], x: UnidadDeFicha, regla: ReglaDeRedondeo, piso: Piso | null): { unidad: UnidadResuelta | null; motivos: string[]; frenos?: FrenoEntreUnidades[] } {
   const u = enPalabras(x.unidad), motivos: string[] = [];
   const e = baseDeReferencia(estados, x.unidad), f = e.ficha;
   const lugares = lugaresDe(e, x.unidad);
@@ -257,7 +350,10 @@ function resolver(estados: EstadoDePrecioEnServidor[], x: UnidadDeFicha, regla: 
   // La escala de hoy también se revisa: puede traer huecos o rangos encimados de Kepler, y se va a volver a escribir.
   if (!motivos.length && niveles.length) motivos.push(...normalizarVolumen([{ unidad: x.unidad, niveles: niveles.map((v) => ({ desde: v.desde, hasta: v.hasta, markup: v.markup, precio: null })) }]).errores);
   const rangos = (l: Array<{ desde?: string | null; hasta?: string | null }>) => l.map((v) => rangoEnPalabras(v.desde, v.hasta)).join('|');
-  return { unidad: { unidad: x.unidad, hoy, normal, niveles, rangosNuevos: rangos(niveles) !== rangos(deHoy), dosMarkups }, motivos };
+  const unidad: UnidadResuelta = { unidad: x.unidad, hoy, normal, niveles, rangosNuevos: rangos(niveles) !== rangos(deHoy), dosMarkups };
+  if (motivos.length || !piso) return { unidad, motivos };
+  const m = conMinimo(k, unidad, piso);
+  return { unidad, motivos: m.motivos, frenos: m.frenos };
 }
 
 // ── Los avisos (D20: avisan, no frenan) ──────────────────────────────────────────────────────
@@ -284,14 +380,21 @@ function avisosDeUnidad(x: UnidadResuelta): string[] {
   return avisos;
 }
 
+/** Las unidades de una base, de la menor a la mayor. La que se repite cuenta una vez, en su primer lugar. */
+function escalera(e: EstadoDePrecioEnServidor): { lugares: number[]; factor: (p: number) => number } {
+  const { activos } = peldanos(e.ficha);
+  return {
+    lugares: [0, 1, 2].filter((p) => activos[p] && e.ficha.unidades.indexOf(e.ficha.unidades[p]) === p),
+    factor: (p) => (p === 0 ? 1 : n(e.ficha.factores[p])),
+  };
+}
+
 /**
  * Una unidad mayor que, por pieza, no sale más barata que la menor con su mejor nivel. Mira cómo queda y cómo está hoy:
  * si ya era así, lo dice. Sólo avisa de los pares en que algo se mueve.
  */
 function avisosEntreUnidades(e: EstadoDePrecioEnServidor, final: EstadoDePrecioEnServidor, tocadas: Set<string>): string[] {
-  const { activos } = peldanos(e.ficha), avisos: string[] = [];
-  const factor = (p: number) => (p === 0 ? 1 : n(e.ficha.factores[p]));
-  const lugares = [0, 1, 2].filter((p) => activos[p] && e.ficha.unidades.indexOf(e.ficha.unidades[p]) === p);
+  const { lugares, factor } = escalera(e), avisos: string[] = [];
   const mejor = (s: EstadoDePrecioEnServidor, p: number) => {
     const opciones = [{ precio: n(s.ficha.precios[p]), desde: 1 }, ...nivelesDe(s, s.ficha.unidades[p] as string).map((t) => ({ precio: n(t.precio), desde: n(t.desde) }))];
     return opciones.filter((o) => o.precio > 0).reduce((a, b) => (b.precio < a.precio ? b : a), { precio: Infinity, desde: 1 });
@@ -325,10 +428,82 @@ function conElPlan(e: EstadoDePrecioEnServidor, p: PlanDePrecioEnServidor): Esta
 // ── El plan de la red ────────────────────────────────────────────────────────────────────────
 
 /**
+ * El mínimo de cada unidad contra la que le sigue, con los precios como quedarían: el más alto de las sucursales. En enteros,
+ * y el porcentaje antes de redondear: $101 entre 3 más 0.5 % es $33.84, no $33.83 más medio punto.
+ */
+function pisosDe(finales: EstadoDePrecioEnServidor[], minimoPct: string): Map<string, Piso> {
+  const pisos = new Map<string, Piso>(), distintos = new Set<string>();
+  const mil = (v: number) => BigInt(Math.round(v * 1000)), pct = BigInt(Math.round(n(minimoPct) * 1000));
+  for (const e of finales) {
+    const { lugares, factor } = escalera(e);
+    for (let i = 1; i < lugares.length; i++) {
+      const p = lugares[i - 1], q = lugares[i], precio = centavos(e.ficha.precios[q] ?? '0');
+      if (!(precio > 0)) continue;
+      const arriba = BigInt(precio) * mil(factor(p)) * (100_000n + pct), abajo = mil(factor(q)) * 100_000n;
+      const minimo = Number((arriba + abajo - 1n) / abajo), chica = e.ficha.unidades[p] as string, ya = pisos.get(chica);
+      if (ya && ya.centavos !== minimo) distintos.add(chica);
+      if (!ya || minimo > ya.centavos)
+        pisos.set(chica, { centavos: minimo, mayor: e.ficha.unidades[q] as string, porMayor: ((precio / 100 / factor(q)) * factor(p)).toFixed(2), servidor: e.servidor });
+    }
+  }
+  for (const [u, p] of pisos) if (!distintos.has(u)) p.servidor = null;
+  return pisos;
+}
+
+/** Los precios de una unidad que, en alguna base, quedarían debajo de su mínimo. Un precio en $0 es un dato que falta: no cuenta. */
+function debajoDelPiso(finales: EstadoDePrecioEnServidor[], pisos: Map<string, Piso>): Array<{ servidor: string; unidad: string; desde: string | null; precio: string }> {
+  return finales.flatMap((e) => escalera(e).lugares.flatMap((p) => {
+    const unidad = e.ficha.unidades[p] as string, piso = pisos.get(unidad);
+    if (!piso) return [];
+    return [{ desde: null as string | null, precio: e.ficha.precios[p] ?? '0' }, ...nivelesDe(e, unidad).map((t) => ({ desde: String(n(t.desde)) as string | null, precio: t.precio ?? '0' }))]
+      .filter((o) => centavos(o.precio) > 0 && centavos(o.precio) < piso.centavos).map((o) => ({ servidor: e.servidor, unidad, ...o }));
+  }));
+}
+
+/**
  * La sugerencia y el plan, juntos: la vista previa y la propuesta llaman a esta misma función. Recibe la captura ya
  * normalizada, sin errores. Si una base no puede, el plan de todas sale vacío, con el motivo en la suya.
+ *
+ * Con `minimoPct`, además, ninguna unidad menor queda más barata que la mayor. Corregir una puede mover el mínimo de la que
+ * sigue, o guardar la ficha y recalcular otra: se repite hasta que nada se mueva, y se revisa cómo quedarían las nueve.
  */
-export function armarPlanDeFichaUnica(estados: EstadoDePrecioEnServidor[], captura: UnidadDeFicha[], regla: ReglaDeRedondeo, motivo: string): PlanDeFichaUnica {
+export function armarPlanDeFichaUnica(estados: EstadoDePrecioEnServidor[], captura: UnidadDeFicha[], regla: ReglaDeRedondeo, motivo: string, minimoPct: string | null = null): PlanDeFichaUnica {
+  const minimo = leerMinimoEntreUnidades(minimoPct);
+  let plan = armarConPisos(estados, captura, regla, motivo, new Map());
+  if (minimo == null || plan.planes.some((p) => p.motivos.length)) return plan;
+  let unidades = captura, pisos = new Map<string, Piso>();
+  for (let vuelta = 0; vuelta < 8; vuelta++) {
+    const finales = estados.map((e, i) => conElPlan(e, plan.planes[i])), nuevos = pisosDe(finales, minimo), malos = debajoDelPiso(finales, nuevos);
+    const huella = (m: Map<string, Piso>) => [...m].map(([u, p]) => `${u}:${p.centavos}`).sort().join('|');
+    // Lo tecleado puede cumplir y lo que la Suite sugería en su lugar no: también se corrige, para no ofrecer un precio que frena.
+    const ofreceBajo = plan.unidades.some((u) => u.niveles.some((v) => v.sugerido != null && centavos(v.sugerido) < (nuevos.get(u.unidad)?.centavos ?? 0)));
+    if (!malos.length && !(ofreceBajo && huella(nuevos) !== huella(pisos))) return conAvisoDeCeros(plan, finales);
+    const faltan = [...new Set(malos.map((x) => x.unidad))].filter((u) => !unidades.some((y) => y.unidad === u));
+    if (!faltan.length && huella(nuevos) === huella(pisos)) {
+      // Ya se corrigió lo que se podía y una sucursal sigue abajo: trae otros precios por volumen que la mayoría.
+      const x = malos[0], piso = nuevos.get(x.unidad) as Piso;
+      const texto = `${enPalabras(x.unidad)}${x.desde ? ` desde ${x.desde}` : ''} cuesta $${x.precio} en ${warehouseName(x.servidor)} y debe costar al menos $${enPesos(piso.centavos)}: teclea su precio para dejarlo igual en todas`;
+      return { unidades: plan.unidades, dePaso: [], captura: [], planes: plan.planes.map((p) => ({ ...p, casillas: [], avisos: [], motivos: [texto] })),
+        entreUnidades: [{ unidad: x.unidad, desde: x.desde, precio: x.precio, minimo: enPesos(piso.centavos), sugerido: null, mayor: piso.mayor, porMayor: piso.porMayor, servidor: x.servidor }] };
+    }
+    unidades = [...unidades, ...faltan.map((unidad): UnidadDeFicha => ({ unidad, markup: null, precio: null, redondear: false, niveles: null }))].sort((a, b) => (a.unidad < b.unidad ? -1 : 1));
+    pisos = nuevos;
+    plan = armarConPisos(estados, unidades, regla, motivo, pisos);
+    if (plan.planes.some((p) => p.motivos.length)) return plan;
+  }
+  throw new Error('armarPlanDeFichaUnica: el mínimo entre unidades no se estabiliza');
+}
+
+/** Un nivel en $0 no se compara, y eso se dice. El precio normal en $0 ya lo frena `frenosDeLaFicha`. */
+function conAvisoDeCeros(plan: PlanDeFichaUnica, finales: EstadoDePrecioEnServidor[]): PlanDeFichaUnica {
+  plan.planes.forEach((p, i) => {
+    const e = finales[i], ceros = escalera(e).lugares.flatMap((q) => nivelesDe(e, e.ficha.unidades[q] as string)).filter((t) => !(centavos(t.precio ?? '0') > 0));
+    p.avisos = [...new Set([...p.avisos, ...ceros.map((t) => `${enPalabras(t.unidad)}, ${rangoEnPalabras(t.desde, t.hasta)}: está en $0.00 en Kepler y no se comparó con la otra unidad`)])];
+  });
+  return plan;
+}
+
+function armarConPisos(estados: EstadoDePrecioEnServidor[], captura: UnidadDeFicha[], regla: ReglaDeRedondeo, motivo: string, pisos: Map<string, Piso>): PlanDeFichaUnica {
   if (!estados.length) throw new Error('armarPlanDeFichaUnica: no hay ninguna base');
   const frenado = (motivos: (e: EstadoDePrecioEnServidor) => string[], unidades: UnidadResuelta[] = []): PlanDeFichaUnica => ({
     unidades, dePaso: [], captura: [],
@@ -342,10 +517,10 @@ export function armarPlanDeFichaUnica(estados: EstadoDePrecioEnServidor[], captu
   };
   if (estados.some((e) => deLaFicha(e).length)) return frenado(deLaFicha);
 
-  const resueltas = captura.map((x) => resolver(estados, x, regla));
+  const resueltas = captura.map((x) => resolver(estados, x, regla, pisos.get(x.unidad) ?? null));
   const unidades = resueltas.flatMap((r) => (r.unidad ? [r.unidad] : []));
-  const motivos = resueltas.flatMap((r) => r.motivos);
-  if (motivos.length) return frenado(() => motivos, unidades);
+  const motivos = resueltas.flatMap((r) => r.motivos), entreUnidades = resueltas.flatMap((r) => r.frenos ?? []);
+  if (motivos.length) return { ...frenado(() => motivos, unidades), ...(entreUnidades.length ? { entreUnidades } : {}) };
 
   // Con el mismo markup, otro costo u otro impuesto en una sucursal daría otro precio: ya no sería uno para la red (D3).
   for (const x of unidades) {
