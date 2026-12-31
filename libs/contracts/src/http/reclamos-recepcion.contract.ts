@@ -90,7 +90,11 @@ export interface CerrarReclamoRequest {
 }
 
 /** `GET commercial/receiving/claims/undecided`: lo que cuenta la campana de Compras. */
-export interface ReclamosSinDecidirResponse { undecided: number }
+export interface ReclamosSinDecidirResponse {
+  undecided: number;
+  /** `[PQ.112.23]` Órdenes que no avanzan y avisos de la recepción que esperan a Compras. Ausente: servidor anterior. */
+  waiting?: number;
+}
 
 const DECISIONES: Record<TipoDeReclamo, readonly DecisionDeReclamo[]> = {
   faltante: ['nota_credito', 'entrega_pendiente', 'vale_mal'],

@@ -4,3 +4,6 @@
  * Compras abre las nueve sucursales: quien compra para todas y recibe en una sola tiene su regla de almacén aparte.
  */
 export const AREA_RECEPCION = 'almacen';
+
+/** Con qué alcance lee una orden quien pregunta: quien recibe, su sucursal de almacén; Compras, todas las que compra. */
+export const areaDe = (pide?: { decide?: boolean }): string | undefined => (pide?.decide ? undefined : AREA_RECEPCION);

@@ -2,19 +2,29 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import type { Observable } from 'rxjs';
 import type {
+  AvisarCamionSinOrdenRequest,
   CerrarRecepcionRequest,
+  ClaseDeDocumento,
+  DocumentoDeLaCompra,
+  EstadoDeLaOrden,
   CierreDeLaOcResponse,
   CorregirFechaDeLoRecibidoRequest,
   LecturaEnLaOc,
+  LecturasDeLaOcResponse,
   LigarCodigoRequest,
   LoRecibidoEnLaOcResponse,
+  MismaMercanciaRequest,
+  MismaMercanciaResponse,
   OcParaRecibirDetalle,
   OcsParaRecibirResponse,
+  OrdenDeEntradaDetalle,
+  OrdenDetenidaDetalle,
   SucursalesParaRecibirResponse,
   EtiquetasDeLoRecibidoResponse,
   RecibidoRegistrado,
   RegistrarRecibidoRequest,
   RegistrarRecibidoResponse,
+  VieneDespuesRequest,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -29,8 +39,51 @@ export class RecepcionOcService {
     return this.http.get<SucursalesParaRecibirResponse>(`${this.base}/branches`);
   }
 
-  ocs(sucursal: string): Observable<OcsParaRecibirResponse> {
-    return this.http.get<OcsParaRecibirResponse>(this.base, { params: new HttpParams().set('sucursal', sucursal) });
+  /** Las órdenes de la sucursal: sin `que`, las que se pueden recibir; con él, las de un estado o lo que se busca. */
+  ocs(sucursal: string, que?: { estado?: EstadoDeLaOrden | null; q?: string; desde?: number; distintas?: boolean }): Observable<OcsParaRecibirResponse> {
+    let params = new HttpParams().set('sucursal', sucursal);
+    if (que?.estado) params = params.set('state', que.estado);
+    if (que?.q) params = params.set('q', que.q);
+    if (que?.desde) params = params.set('offset', que.desde);
+    if (que?.distintas) params = params.set('different', 1);
+    return this.http.get<OcsParaRecibirResponse>(this.base, { params });
+  }
+
+  /** Una compra completada o cancelada, para verla. */
+  entrada(folio: string, sucursal: string): Observable<OrdenDeEntradaDetalle> {
+    return this.http.get<OrdenDeEntradaDetalle>(`${this.base}/${encodeURIComponent(folio)}/entry`, { params: new HttpParams().set('sucursal', sucursal) });
+  }
+
+  /** [PQ.112.23] Una orden que no avanza: qué pasó, con qué entró y quién decide. */
+  detenida(folio: string, sucursal: string): Observable<OrdenDetenidaDetalle> {
+    return this.http.get<OrdenDetenidaDetalle>(`${this.base}/${encodeURIComponent(folio)}/stopped`, { params: new HttpParams().set('sucursal', sucursal) });
+  }
+
+  /** ¿Es la misma mercancía que ya entró con otra orden? */
+  mismaMercancia(folio: string, pedido: MismaMercanciaRequest): Observable<MismaMercanciaResponse> {
+    return this.http.post<MismaMercanciaResponse>(`${this.base}/${encodeURIComponent(folio)}/same-goods`, pedido);
+  }
+
+  /** Lo que falta viene después: la orden sigue abierta. */
+  vieneDespues(folio: string, pedido: VieneDespuesRequest): Observable<unknown> {
+    return this.http.post(`${this.base}/${encodeURIComponent(folio)}/later`, pedido);
+  }
+
+  /** Llegó un camión y su orden no está. */
+  avisarCamion(pedido: AvisarCamionSinOrdenRequest): Observable<unknown> {
+    return this.http.post(`${this.base}/notices`, pedido);
+  }
+
+  /** Un documento de Kepler de la compra: la orden, su vale o su entrada. */
+  documento(folio: string, sucursal: string, clase: ClaseDeDocumento, documento: string): Observable<DocumentoDeLaCompra> {
+    return this.http.get<DocumentoDeLaCompra>(`${this.base}/${encodeURIComponent(folio)}/document`, {
+      params: new HttpParams().set('sucursal', sucursal).set('kind', clase).set('document', documento),
+    });
+  }
+
+  /** Todo lo que se puede leer en esta orden, para seguir escaneando sin señal. */
+  lecturas(folio: string, sucursal: string): Observable<LecturasDeLaOcResponse> {
+    return this.http.get<LecturasDeLaOcResponse>(`${this.base}/${encodeURIComponent(folio)}/readings`, { params: new HttpParams().set('sucursal', sucursal) });
   }
 
   oc(folio: string, sucursal: string): Observable<OcParaRecibirDetalle> {

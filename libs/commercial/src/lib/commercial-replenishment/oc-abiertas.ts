@@ -67,8 +67,10 @@ export type { ClaseOc, EstadoCadena } from '@megadulces/contracts';
 /**
  * **La regla de «OC abierta»**, sobre `analytics.erp_purchase_orders` (sin alias): de los últimos 120 días, sin la
  * cadena cerrada (vale X-A-37 con su orden de entrada X-A-40) y no cancelada en Kepler (`[PQ.29]`: c43 = 'C', monto en
- * $0; F/R con vale vivo sí esperan su entrada). Una sola pieza (ley 9): la usan la bandeja de OC abiertas y la
- * recepción contra la OC del andén (`[PQ.112.13]`). La vista no tiene RLS: quien la use filtra el tenant aparte.
+ * $0; F/R con vale vivo sí esperan su entrada). La usa la bandeja de OC abiertas de Compras. La vista no tiene RLS: quien la use filtra el tenant aparte.
+ *
+ * La recepción tiene su propia regla desde `[PQ.112.23]` (`commercial-receiving/estado-de-la-orden.ts`): `cerrada` cuenta como
+ * hecha una compra cuya orden de entrada se canceló, y quien recibe necesita ver ésa como detenida.
  */
 export const SQL_OC_ABIERTA = `doc_date >= CURRENT_DATE - 120 AND NOT cerrada AND estatus <> 'C'`;
 

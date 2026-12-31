@@ -62,6 +62,8 @@ export interface ProductoEnCurso {
   revisar?: boolean;
   /** Se mandó a guardar y no contestó: se repite igual. */
   sinRespuesta?: boolean;
+  /** `[PQ.112.23]` Se guardó sin señal: espera en el equipo y se envía solo. Ya no se toca. */
+  apartado?: boolean;
 }
 
 const MES = /^(\d{4})-(\d{2})$/;

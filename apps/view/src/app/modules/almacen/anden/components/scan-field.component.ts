@@ -31,7 +31,8 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="sf">
-      <div class="sf-row">
+      <div class="sf-row" [class.sf-con]="compacto()">
+        @if (compacto()) { <i class="pi pi-barcode sf-ic" aria-hidden="true"></i> }
         <input
           #campo
           class="sf-in"
@@ -52,10 +53,11 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
           (blur)="activo.set(false)"
         />
         @if (valor()) {
-          <button type="button" class="sf-x icon-btn" aria-label="Limpiar" (click)="limpiar()">✕</button>
+          @if (rotulos().borrar; as b) { <button type="button" class="sf-esc" (click)="limpiar()">{{ b }}</button> }
+          @else { <button type="button" class="sf-x icon-btn" aria-label="Limpiar" (click)="limpiar()">✕</button> }
         }
         @if (compacto() && conTeclado()) {
-          <button type="button" class="sf-esc" [attr.aria-pressed]="teclado()" (click)="alternarTeclado()">{{ teclado() ? 'Ocultar' : 'Escribir' }}</button>
+          <button type="button" class="sf-esc" [attr.aria-pressed]="teclado()" (click)="alternarTeclado()">{{ teclado() ? rotulos().cerrar : rotulos().abrir }}</button>
         }
         @if (conCamara()) {
           <button type="button" class="sf-cam icon-btn" aria-label="Escanear con la cámara" (click)="abrirCamara()">
@@ -101,6 +103,9 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
       border: 1px solid var(--border-color); border-radius: var(--r-md);
       font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium);
     }
+    .sf-con { position: relative; }
+    .sf-con .sf-in { padding-left: var(--sp-10); }
+    .sf-ic { position: absolute; left: var(--sp-3); top: 18px; font-size: var(--fs-lg); line-height: 1; color: var(--text-muted); pointer-events: none; }
     .sf-in:focus {
       outline: none; border-color: var(--action);
       box-shadow: 0 0 0 3px var(--action-ring);
@@ -117,8 +122,8 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
     }
     .sf-x:hover, .sf-cam:hover { border-color: var(--action); color: var(--action); }
     .sf-esc {
-      flex: 0 0 auto; min-height: 52px; padding: 0 var(--sp-3); cursor: pointer; font: inherit; font-size: var(--fs-sm);
-      background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--r-md);
+      flex: 0 0 auto; min-height: 52px; max-width: 5.5rem; padding: 0 var(--sp-3); cursor: pointer; font: inherit; font-size: var(--fs-sm); line-height: 1.15; text-align: center;
+      background: var(--card-bg); color: var(--text-main); font-weight: var(--fw-bold); border: 1px solid rgba(var(--ink-rgb), 0.4); border-radius: var(--r-md);
     }
     .sf-esc:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .sf-pie {
@@ -169,6 +174,8 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
   readonly compacto = input(false);
   /** En compacto, el botón «Escribir». Se quita donde el renglón es para otra cosa y el código también se puede escoger de una lista. */
   readonly conTeclado = input(true);
+  /** `[PQ.112.23]` Cómo se llaman los botones del campo. Con `borrar`, la ✕ lo dice con palabras (DR46). */
+  readonly rotulos = input<{ abrir: string; cerrar: string; borrar?: string }>({ abrir: 'Escribir', cerrar: 'Ocultar' });
   /** Coincidencias visibles / total, para el contador `N de M`. */
   readonly visibles = input(0);
   readonly total = input(0);

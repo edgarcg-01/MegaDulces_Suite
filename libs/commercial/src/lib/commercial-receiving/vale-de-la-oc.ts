@@ -7,9 +7,11 @@ import { valeParaEscribir, type ValeDeLaOc } from './orden-entrada-kepler.pasada
  * `[PQ.112.13]` **El vale de la OC, leído del ODS** (DR39, Edgar 2026-12-29): con él se llena lo que se recibe y contra él se
  * cierra. Lo comparten la recepción y el cierre, para que la cantidad que se propone sea la misma contra la que se cuadra.
  *
- * ⛔ La cantidad del vale (`kdm2.c9`) va SIEMPRE en la unidad base de la ficha; su etiqueta (`c11`) no dice en qué va. Medido
+ * ⛔ La cantidad del vale (`kdm2.c9`) se lee en la unidad base de la ficha; su etiqueta (`c11`) no dice en qué va. Medido
  * en la 01 el 2026-12-29: 433 renglones dicen `CJA` y 258 dicen `KG` sobre productos que se cuentan por paquete, todos con
  * cantidades en paquetes; de los 58 productos que ya se habían contado en la Suite, los 58 coinciden en unidad base.
+ * ⛔ Vale para la 01. En la 08, 18 vales de 25 días se capturaron en cajas (50 en el vale, 500 en su orden de entrada; medido el
+ * 2026-12-30): antes de recibir en otra sucursal se mide en qué unidad captura sus vales.
  */
 export interface ValeLeido {
   /** Los de la OC, sin los cancelados. */

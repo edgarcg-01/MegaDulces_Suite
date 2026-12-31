@@ -7,6 +7,7 @@
  * En sombra nada de esto mueve existencia ni escribe en Kepler: Recepción sigue capturando la orden de entrada
  * X-A-40, y la comparación (E2c) cruza lo recibido aquí contra ella.
  */
+import type { AvanceDeLaOrden, CoincidenciaDeLaOrden, ContraLoPedido, CuentaPorEstado, DocumentoDeLaOrden, EntradaDeLaOrden, EstadoDeLaOrden, LeTocaA, MotivoDeLaOrden } from './control-de-ordenes.contract';
 import { abreviaturaDeUnidad } from './unit-ladder.contract';
 import { WAREHOUSE_DISPLAY_ORDER } from './warehouse-order.contract';
 import { MAX_CAJAS_POR_ENVIO, mesCorto, type CajaPedida, type CajaRegistrada, type EtiquetaCajaRecepcion } from './receiving-boxes.contract';
@@ -88,10 +89,41 @@ export interface OcParaRecibir {
   folio: string;
   doc_date: string;
   proveedor_nombre: string | null;
-  /** Cuántos productos trae. */
+  /** Cuántos productos trae; en una completada, cuántos entraron. */
   productos: number;
   /** Cuántos de esos ya tienen algo recibido en la Suite. */
   recibidos: number;
+  // [PQ.112.23] El control de las órdenes (DR45). Ausentes en respuestas viejas.
+  estado?: EstadoDeLaOrden;
+  motivo?: MotivoDeLaOrden | null;
+  /** Hace cuántos días se pidió. */
+  dias?: number;
+  /** El vale sin cancelar más reciente. */
+  vale?: DocumentoDeLaOrden | null;
+  /** Su orden de entrada, si ya está completada (la más reciente, si llegó en partes). */
+  entrada?: EntradaDeLaOrden | null;
+  /** El día del último escaneo en la Suite (`AAAA-MM-DD`). */
+  ultimo?: string | null;
+  /** Ya tiene su orden de entrada en Kepler y lo escaneado en la Suite nunca se cerró. */
+  sin_cerrar?: boolean;
+  /** Al buscar: qué encontró; `null` si fue el proveedor. */
+  coincide?: CoincidenciaDeLaOrden | null;
+  // [PQ.112.23] Qué pasó, a quién le toca y desde cuándo (DR46). Ausentes: servidor anterior.
+  proveedor_code?: string | null;
+  avance?: AvanceDeLaOrden | null;
+  le_toca?: LeTocaA | null;
+  /** Desde cuándo no se mueve (la detuvieron, o el último escaneo). ISO-8601 en UTC. */
+  desde?: string | null;
+  /** Las otras órdenes de las que habla el motivo. */
+  con?: string[];
+  /** Compras ya tiene el aviso. */
+  avisada?: boolean;
+  /** Cuántas órdenes de entrada tiene. */
+  entradas?: number;
+  /** De una completada: lo que llegó contra lo que se pidió. */
+  contra_lo_pedido?: ContraLoPedido | null;
+  /** De una por llegar: en qué se distingue de las otras de su proveedor, o qué ya entró con otra. */
+  pista?: string | null;
 }
 
 /** Una sucursal donde se recibe: su clave de dos dígitos (la de Kepler) y su nombre. */
@@ -122,12 +154,19 @@ export function sucursalesParaRecibir(puede: (codigo: string) => boolean): Sucur
   return r;
 }
 
-/** `GET commercial/receiving/oc?sucursal=` — las OC abiertas, la más reciente primero. */
+/**
+ * `GET commercial/receiving/oc?sucursal=&state=&q=&offset=` — las órdenes de la sucursal, la más reciente primero. Sin
+ * `state` ni `q`, las que se pueden recibir: primero las que ya se están recibiendo, luego las que faltan por llegar.
+ */
 export interface OcsParaRecibirResponse {
   sucursal: string;
   ocs: OcParaRecibir[];
   tope: number;
   has_more: boolean;
+  /** Cuántas hay en cada estado (completadas y canceladas, de los últimos `DIAS_DE_LAS_CERRADAS`). Ausente en respuestas viejas. */
+  cuenta?: CuentaPorEstado;
+  /** `[PQ.112.23]` La última recepción que cerró hoy quien pregunta: qué acaba de hacer (DR46). ISO-8601 en UTC. */
+  ultima_cerrada?: { folio: string; proveedor_nombre: string | null; at: string } | null;
 }
 
 /**
@@ -200,6 +239,14 @@ export type LecturaEnLaOc =
   | { tipo: 'ambiguo'; candidatos: Array<{ sku: string; nombre: string | null }> }
   | { tipo: 'desconocido'; codigo: string }
   | { tipo: 'caja_etiquetada'; numero: string; caja: CajaYaRecibida | null };
+
+/**
+ * `GET commercial/receiving/oc/:folio/readings?sucursal=` — `[PQ.112.23]` lo que contestaría `read` de cada producto de la orden
+ * y de su vale, con sus códigos: el equipo lo baja al abrirla y sigue escaneando sin señal. Un código que es de dos de ellos no va.
+ */
+export interface LecturasDeLaOcResponse {
+  lecturas: Array<{ codigos: string[]; producto: Extract<LecturaEnLaOc, { tipo: 'producto' }> }>;
+}
 
 /** La caja de una etiqueta que se volvió a escanear: lo que la pantalla necesita para decir «esta caja ya se recibió». */
 export interface CajaYaRecibida {
@@ -492,10 +539,33 @@ export interface CierreDeLaOcResponse {
   en_compras?: number;
   /** DR15: la caducidad más próxima de las cajas (`YYYY-MM-DD`). */
   caducidad_mas_proxima: string | null;
+  // [PQ.112.23] DR46. Ausentes: servidor anterior.
+  /** Lo que falta contra su vale; sin vale, contra lo que entró a Kepler o lo que se pidió. Vacío: no falta nada. */
+  faltan?: RenglonQueFalta[];
+  avance?: AvanceDeLaOrden | null;
+  /** La orden de entrada que Kepler ya tiene de esta compra. */
+  entrada?: string | null;
+}
+
+/** Un producto que se espera y no está completo. Las cantidades, en unidad base y como se cuentan. */
+export interface RenglonQueFalta {
+  sku: string;
+  nombre: string | null;
+  unidad_base: string | null;
+  van: number;
+  de: number;
+  van_en: CantidadPorContar | null;
+  de_en: CantidadPorContar | null;
+  por_caja: number | null;
 }
 
 /** `POST commercial/receiving/oc/:folio/close`. Con diferencias, `confirmo_diferencias` tiene que venir en true (DR29). */
 export interface CerrarRecepcionRequest {
   sucursal: string;
   confirmo_diferencias?: boolean;
+  /** `[PQ.112.23]` Qué pasa con lo que falta (DR46). Ausente: una pantalla anterior. */
+  faltantes?: QueConLosFaltantes;
 }
+
+/** `sin_etiqueta`: están aquí y no se escanearon; se reciben con la cantidad del vale. `no_llegaron`: Compras recibe el aviso. */
+export type QueConLosFaltantes = 'sin_etiqueta' | 'no_llegaron';

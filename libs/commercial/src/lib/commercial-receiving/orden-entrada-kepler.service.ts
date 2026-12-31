@@ -3,9 +3,12 @@ import type { Knex } from 'knex';
 import { CAPTURISTA_SUITE, TenantKnexService, todayMx } from '@megadulces/platform-core';
 
 import { AvisoAComprasService } from './aviso-a-compras.service';
+import { lasOc } from './avisos-de-la-orden';
+import { EsperanAComprasService } from './esperan-a-compras.service';
 import { KeplerOrdenEntradaAdapter } from './orden-entrada-kepler.adapter';
 import { pasarDiferenciasACompras, type PasadoACompras } from './reclamos-de-la-oc';
 import { leerValeDeLaOc } from './vale-de-la-oc';
+import { cerradasQueYaEntraron } from './ya-entro-con-otra';
 import {
   acumuladosQueNoCuadran,
   camposDelIntento,
@@ -44,7 +47,7 @@ export interface ResultadoPasadaOrden {
   reintentos: number;
   rechazadas: number;
   en_duda: number;
-  /** Sucursales que no escribieron: apagadas, en su tope del día o con Kepler sin contestar. */
+  /** Lo que no se escribió: sucursales apagadas, en su tope del día o con Kepler sin contestar, y órdenes que esperan a Compras. */
   detenidas: string[];
   fallas: string[];
 }
@@ -73,7 +76,10 @@ function recibidoDeLaFila(x: unknown): RecibidoDelProducto[] | null {
  *   2. el adaptador busca el vale de la OC en el Kepler vivo, lo cuadra y escribe, todo o nada;
  *   3. guarda lo que pasó (`camposDelIntento`): escrita, a mano, esperando el vale (sin gastar el intento), reintento,
  *      rechazada o en duda. Si lo recibido no cuadró con el vale vivo, la diferencia pasa a Compras (`[PQ.112.19]`).
- * Al final compara contra su vale lo que se cerró sin él y esta pasada no escribe (`compararCerradas`).
+ * ⛔ `[PQ.112.23]` No escribe una recepción cuya mercancía parece haber entrado ya con otra orden (DR46): quedaría dos veces en la
+ * existencia. Espera, sin gastar intentos, a que Compras conteste. Si esa revisión falla, la sucursal no escribe en esta pasada.
+ * Al final compara contra su vale lo que se cerró sin él y esta pasada no escribe (`compararCerradas`), y avisa a Compras de lo que
+ * no avanza (`EsperanAComprasService.revisar`).
  * Idempotente: dos pasadas a la vez no escriben la misma OC (el reclamo exige el estado y los intentos leídos), y el
  * escritor reconoce por el vale una orden que ya llegó. La disparan el cierre (en cuanto queda `pendiente`) y el oyente
  * del worker cuando llega un documento de Kepler (`OrdenEntradaKeplerAvisoService`).
@@ -86,6 +92,7 @@ export class OrdenEntradaKeplerService {
     private readonly tk: TenantKnexService,
     private readonly kepler: KeplerOrdenEntradaAdapter,
     @Optional() private readonly aviso?: AvisoAComprasService,
+    @Optional() private readonly esperan?: EsperanAComprasService,
   ) {}
 
   async pasada(tenantId: string, hoy = todayMx()): Promise<ResultadoPasadaOrden> {
@@ -109,8 +116,13 @@ export class OrdenEntradaKeplerService {
     for (const [sucursal, lista] of porSucursal) {
       const conf = await this.tk.run(tenantId, (trx) => this.configuracion(trx, tenantId, sucursal, hoy));
       if (!conf.encendida) { r.detenidas.push(`${sucursal}: la escritura de la orden de entrada está apagada`); continue; }
+      const yaEntraron = await this.tk.run(tenantId, (trx) => cerradasQueYaEntraron(trx, tenantId, sucursal, lista.map((f) => f.oc_folio)))
+        .catch((e: unknown) => { this.logger.error(`[PQ.112.23] ${sucursal}: no se pudo revisar si la mercancía ya había entrado: ${(e as Error)?.message}`); return null; });
+      if (!yaEntraron) { r.detenidas.push(`${sucursal}: no se pudo revisar si la mercancía ya había entrado con otra orden; no se escribe`); continue; }
       let disponibles = disponiblesHoy(conf.tope_dia, conf.escritas_hoy);
       for (const f of lista) {
+        const otras = yaEntraron.get(f.oc_folio);
+        if (otras) { r.detenidas.push(`${sucursal} OC ${f.oc_folio}: parece haber entrado ya con ${lasOc(otras)}; espera a Compras`); continue; }
         if (disponibles <= 0) { r.detenidas.push(`${sucursal}: llegó a su tope de hoy (${conf.tope_dia}); sigue mañana`); break; }
         if (enLaPasada >= TOPE_POR_PASADA) { r.detenidas.push(`${sucursal}: la pasada llegó a ${TOPE_POR_PASADA}; sigue en la siguiente`); break; }
 
@@ -161,6 +173,7 @@ export class OrdenEntradaKeplerService {
       }
     }
     await this.compararCerradas(tenantId, r);
+    await this.esperan?.revisar(tenantId).catch((e: unknown) => this.logger.error(`[PQ.112.23] no se pudo avisar a Compras de lo que no avanza: ${(e as Error)?.message}`));
     if (r.candidatos) {
       this.logger.log(`[PQ.112.6] orden de entrada: ${r.candidatos} candidatas · ${r.escritas} escritas · ${r.ya_estaban} ya estaban · ${r.esperando} esperando el vale`
         + ` · ${r.a_mano} a mano · ${r.reintentos} reintentos · ${r.rechazadas} rechazadas · ${r.en_duda} en duda`);
@@ -178,7 +191,7 @@ export class OrdenEntradaKeplerService {
       .leftJoin('commercial.kepler_push_switch as s', function () {
         this.on('s.tenant_id', '=', 'w.tenant_id').andOn('s.sucursal', '=', 'w.sucursal').andOnVal('s.tipo', '=', TIPO_INTERRUPTOR);
       })
-      .whereNull('w.compared_at').whereRaw(`w.closed_at > now() - make_interval(days => ?::int)`, [DIAS_PARA_COMPARAR])
+      .whereNull('w.compared_at').whereNot('w.status', 'anulado').whereRaw(`w.closed_at > now() - make_interval(days => ?::int)`, [DIAS_PARA_COMPARAR])
       .where((q) => { q.whereNotIn('w.status', RETOMABLES).orWhereRaw('s.encendida IS NOT TRUE'); })
       .orderBy('w.closed_at').select('w.id', 'w.sucursal', 'w.oc_folio', 'w.received', 'w.closed_at')).catch((e: unknown) => {
       this.logger.error(`[PQ.112.19] no se pudo leer lo que falta comparar con su vale: ${(e as Error)?.message}`);

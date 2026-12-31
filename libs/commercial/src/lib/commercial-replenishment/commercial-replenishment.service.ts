@@ -3487,7 +3487,7 @@ export class CommercialReplenishmentService {
             FROM analytics.erp_purchase_orders o
            WHERE tenant_id = :t   -- la vista no tiene RLS: el tenant se filtra explícito
              -- La regla de «OC abierta» (120 días, sin orden de entrada viva, no cancelada [PQ.29]) es UNA pieza:
-             -- SQL_OC_ABIERTA en oc-abiertas.ts, que comparte con la recepción del andén [PQ.112.13].
+             -- SQL_OC_ABIERTA en oc-abiertas.ts.
              -- [PQ.29] Una OC CANCELADA en Kepler (c43 = 'C', monto en $0) no está abierta: no
              -- espera mercancía. Medido el 2026-10-29: 298 de las 447 que mostraba la bandeja
              -- (67 %). Acá sólo C, porque F/R con vale vivo sí esperan su entrada; desde [PQ.112.10]

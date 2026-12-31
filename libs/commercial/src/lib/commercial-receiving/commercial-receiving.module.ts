@@ -15,11 +15,14 @@ import { ReceivingBoxesController } from './receiving-boxes.controller';
 import { ReceivingLoadService } from './receiving-load.service';
 import { ReceivingLoadController } from './receiving-load.controller';
 import { RecepcionPorOcCierreService } from './recepcion-por-oc.cierre.service';
+import { RecepcionPorOcControlService } from './recepcion-por-oc.control.service';
 import { RecepcionPorOcService } from './recepcion-por-oc.service';
 import { RecepcionPorOcController } from './recepcion-por-oc.controller';
 import { KeplerOrdenEntradaAdapter } from './orden-entrada-kepler.adapter';
 import { OrdenEntradaKeplerService } from './orden-entrada-kepler.service';
 import { AvisoAComprasService } from './aviso-a-compras.service';
+import { EsperanAComprasService } from './esperan-a-compras.service';
+import { OrdenDetenidaService } from './orden-detenida.service';
 import { OrdenEntradaKeplerAvisoService } from './orden-entrada-kepler.aviso.service';
 import { RecepcionEtiquetasGateway } from './recepcion-etiquetas.gateway';
 
@@ -45,11 +48,13 @@ import { RecepcionEtiquetasGateway } from './recepcion-etiquetas.gateway';
     }),
   ],
   controllers: [ReceivingAuditorController, ReceivingSessionController, ReceivingClaimsController, BoxLabelsController, ReceivingBoxesController, RecepcionPorOcController, ReceivingLoadController],
-  providers: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService, BoxLabelsService, ReceivingBoxesService, RecepcionPorOcService, RecepcionPorOcCierreService, ReceivingLoadService,
+  providers: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService, BoxLabelsService, ReceivingBoxesService, RecepcionPorOcService, RecepcionPorOcControlService, RecepcionPorOcCierreService, ReceivingLoadService,
     // [PQ.112.6] E4d: la orden de entrada a Kepler. PgListenService no es global: cada dominio que escucha lo provee.
     KeplerOrdenEntradaAdapter, OrdenEntradaKeplerService, PgListenService, OrdenEntradaKeplerAvisoService,
     // [PQ.112.19] Lo que no cuadró con el vale: la campana de Compras.
     AvisoAComprasService,
+    // [PQ.112.23] Lo que no avanza: su detalle, quién lo contesta y lo que espera a Compras.
+    EsperanAComprasService, OrdenDetenidaService,
     // [PQ.112.13] E2b: el teléfono escanea y la PC del andén imprime.
     RecepcionEtiquetasGateway],
   // [SDB.1] Salidas de bodega busca el producto con la misma pieza que la recepción (ley 9).

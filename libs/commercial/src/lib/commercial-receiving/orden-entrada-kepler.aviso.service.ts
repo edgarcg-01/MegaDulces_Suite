@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { DIAS_DEL_CONTROL } from '@megadulces/contracts';
 import { CANAL_FUENTE_KEPLER, MiradaAlAviso, PgListenService, TenantKnexService, todayMx } from '@megadulces/platform-core';
 
 import { TIPO_INTERRUPTOR } from './orden-entrada-kepler.pasada';
@@ -9,7 +10,8 @@ const ESPERA_MS = 60_000;
 
 /**
  * La firma de lo que le importa a la pasada, por tenant: cada recepción por escribir (estado e intentos) o por comparar con
- * su vale (`[PQ.112.19]`), los vales que el ODS ya tiene de su OC y el interruptor. Si nada de eso cambió, no hay a qué conectarse. Una fila `escribiendo`
+ * su vale (`[PQ.112.19]`), los vales que el ODS ya tiene de su OC y el interruptor; y cuántos documentos de compra se han cancelado donde se
+ * recibe en la Suite, que es lo que detiene o suelta una orden (`[PQ.112.23]`). Si nada de eso cambió, no hay a qué conectarse. Una fila `escribiendo`
  * cambia la firma cada 10 minutos (lo que tarda en volverse retomable si el proceso murió a media escritura).
  */
 const FIRMA_SQL = `
@@ -23,9 +25,12 @@ const FIRMA_SQL = `
          WHERE k.sucursal = w.sucursal AND k.c1 = w.sucursal AND k.c2 = 'X' AND k.c3 = 'A' AND k.c4 = 37
            AND k.c39 = w.oc_folio AND k.c37 = 35 AND k.c38 = 1) v ON true
      WHERE w.status IN ('pendiente', 'apagado', 'en_duda', 'escribiendo')
-        OR (w.compared_at IS NULL AND w.closed_at > now() - interval '${DIAS_PARA_COMPARAR} days')), '')
+        OR (w.compared_at IS NULL AND w.status <> 'anulado' AND w.closed_at > now() - interval '${DIAS_PARA_COMPARAR} days')), '')
   || '|' || coalesce((SELECT string_agg(sucursal || ':' || encendida::text || ':' || coalesce(tope_dia, 0) || ':' || reinicia_acumulados::text, ',' ORDER BY sucursal)
-                        FROM commercial.kepler_push_switch WHERE tipo = ?), '') AS firma`;
+                        FROM commercial.kepler_push_switch WHERE tipo = ?), '')
+  || '|' || (SELECT count(*) FROM kepler_ods.kdm1 k
+              WHERE k.sucursal IN (SELECT DISTINCT sucursal FROM commercial.receiving_scan_lines WHERE created_at > now() - interval '${DIAS_DEL_CONTROL} days')
+                AND k.c1 = k.sucursal AND k.c2 = 'X' AND k.c3 = 'A' AND k.c4 IN (35, 37, 40) AND btrim(k.c43) = 'C' AND k.c9 >= CURRENT_DATE - ${DIAS_DEL_CONTROL}) AS firma`;
 
 /**
  * `[PQ.112.6]` E4d — **La orden de entrada se escribe sola cuando Recepción captura el vale** (DR30, «ningún cron»).

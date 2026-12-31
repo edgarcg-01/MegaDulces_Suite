@@ -1,28 +1,38 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
+import { isPlatformAdminRole, Permission, RequireAnyPermission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
+  AvisarCamionSinOrdenRequest,
   CerrarRecepcionRequest,
   CierreDeLaOcResponse,
   CorregirFechaDeLoRecibidoRequest,
+  DocumentoDeLaCompra,
   LecturaEnLaOc,
+  LecturasDeLaOcResponse,
   LigarCodigoRequest,
   LoRecibidoEnLaOcResponse,
+  MismaMercanciaRequest,
+  MismaMercanciaResponse,
   OcParaRecibirDetalle,
   OcsParaRecibirResponse,
+  OrdenDeEntradaDetalle,
+  OrdenDetenidaDetalle,
   SucursalesParaRecibirResponse,
   EtiquetasDeLoRecibidoRequest,
   EtiquetasDeLoRecibidoResponse,
   RecibidoRegistrado,
   RegistrarRecibidoRequest,
   RegistrarRecibidoResponse,
+  VieneDespuesRequest,
 } from '@megadulces/contracts';
+import { OrdenDetenidaService, type QuienContesta } from './orden-detenida.service';
 import { RecepcionPorOcCierreService } from './recepcion-por-oc.cierre.service';
+import { RecepcionPorOcControlService } from './recepcion-por-oc.control.service';
 import { RecepcionPorOcService, type QuienPide } from './recepcion-por-oc.service';
 
 /** El request ya pasó por el RolesGuard, que deja los permisos FRESCOS de la base (no los del token). */
 interface ConPermisos {
-  user?: { permissions?: Record<string, boolean> };
+  user?: { permissions?: Record<string, boolean>; role_name?: string; roles_frescos?: string[] };
 }
 
 /**
@@ -32,6 +42,20 @@ interface ConPermisos {
 const quienPide = (req: ConPermisos): QuienPide => ({
   supervisa: req?.user?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true,
 });
+
+/**
+ * Quién contesta si la mercancía de una orden es la misma que ya entró (`[PQ.112.23]`). El admin de la plataforma entra a todo
+ * aunque su mapa no traiga las claves.
+ */
+const quienContesta = (req: ConPermisos): QuienContesta => {
+  const p = req?.user?.permissions;
+  const admin = [req?.user?.role_name, ...(req?.user?.roles_frescos ?? [])].some((r) => isPlatformAdminRole(r));
+  return {
+    recibe: admin || p?.[Permission.COMMERCIAL_INVENTORY_RECIBIR] === true,
+    supervisa: p?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true,
+    decide: admin || p?.[Permission.COMPRAS_COSTO_DECIDIR] === true,
+  };
+};
 
 /**
  * `[PQ.112.13]` Recibir el camión contra la OC de Kepler, escaneando (E2a, anexo R §9b), en sombra: nada mueve
@@ -49,13 +73,23 @@ export class RecepcionPorOcController {
   constructor(
     private readonly service: RecepcionPorOcService,
     private readonly cierre: RecepcionPorOcCierreService,
+    private readonly control: RecepcionPorOcControlService,
+    private readonly detenida: OrdenDetenidaService,
   ) {}
 
   @Get()
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
-  @ApiOperation({ summary: 'Las OC abiertas de la sucursal, la más reciente primero, con cuántos productos traen y cuántos ya se recibieron. Con tope.' })
-  ocs(@Query('sucursal') sucursal: string): Promise<OcsParaRecibirResponse> {
-    return this.service.ocs(sucursal);
+  @ApiOperation({
+    summary:
+      '[PQ.112.23] Las órdenes de la sucursal y cuántas hay en cada estado. Sin state ni q, las que se pueden recibir. ' +
+      'q busca en todos los estados: folio, vale, orden de entrada, proveedor, producto, código de barras o etiqueta de caja. Por páginas. ' +
+      'different=1 con state=completada: sólo las que llegaron distintas a lo pedido.',
+  })
+  ocs(
+    @Query('sucursal') sucursal: string, @Query('state') estado?: string, @Query('q') q?: string, @Query('offset') desde?: string,
+    @Query('different') distintas?: string,
+  ): Promise<OcsParaRecibirResponse> {
+    return this.control.ordenes(sucursal, { estado, q, desde, distintas: distintas === '1' });
   }
 
   @Get('branches')
@@ -65,6 +99,14 @@ export class RecepcionPorOcController {
     return this.service.sucursales();
   }
 
+  @Post('notices')
+  @HttpCode(200)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: '[PQ.112.23] Llegó un camión y su orden no está: Compras recibe el aviso para hacerla. Repetir el envío no avisa dos veces.' })
+  avisarCamion(@Body() body: AvisarCamionSinOrdenRequest): Promise<{ ok: true }> {
+    return this.detenida.avisarCamion(body);
+  }
+
   @Get(':folio')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
   @ApiOperation({ summary: 'Una OC para recibir: sus productos con lo recibido, lo que trae el vale y lo que falta, y lo que no venía en la OC.' })
@@ -72,11 +114,61 @@ export class RecepcionPorOcController {
     return this.service.oc(folio, sucursal);
   }
 
+  @Get(':folio/entry')
+  @RequireAnyPermission(Permission.COMMERCIAL_INVENTORY_RECIBIR, Permission.COMPRAS_COSTO_DECIDIR)
+  @ApiOperation({ summary: '[PQ.112.23] Una compra completada o cancelada, para verla: sus vales, sus órdenes de entrada, quién la recibió y qué entró con su caducidad. Sin precios.' })
+  entrada(@Param('folio') folio: string, @Query('sucursal') sucursal: string, @Req() req: ConPermisos): Promise<OrdenDeEntradaDetalle> {
+    return this.control.entrada(folio, sucursal, quienContesta(req));
+  }
+
+  @Get(':folio/stopped')
+  @RequireAnyPermission(Permission.COMMERCIAL_INVENTORY_RECIBIR, Permission.COMPRAS_COSTO_DECIDIR)
+  @ApiOperation({ summary: '[PQ.112.23] Una orden que no avanza: qué la detiene, con qué órdenes entró ya lo escaneado, producto por producto, y si quien pide puede contestar.' })
+  detenidaDe(@Param('folio') folio: string, @Query('sucursal') sucursal: string, @Req() req: ConPermisos): Promise<OrdenDetenidaDetalle> {
+    return this.detenida.detalle(folio, sucursal, quienContesta(req));
+  }
+
+  @Post(':folio/same-goods')
+  @HttpCode(200)
+  @RequireAnyPermission(Permission.COMMERCIAL_INVENTORY_RECIBIR, Permission.COMPRAS_COSTO_DECIDIR)
+  @ApiOperation({
+    summary:
+      '[PQ.112.23] ¿Es la misma mercancía que ya entró? «misma»: lo escaneado pasa a la orden con la que entró, lo repetido se anula y el cierre también. ' +
+      '«aparte»: sigue su camino. De una recepción cerrada sólo contesta COMPRAS_COSTO_DECIDIR (403). No escribe en Kepler. request_key: repetirlo devuelve lo mismo.',
+  })
+  mercancia(@Param('folio') folio: string, @Body() body: MismaMercanciaRequest, @Req() req: ConPermisos): Promise<MismaMercanciaResponse> {
+    return this.detenida.mercancia(folio, body, quienContesta(req));
+  }
+
+  @Post(':folio/later')
+  @HttpCode(200)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: '[PQ.112.23] Lo que falta de esta orden viene otro día: sigue abierta y queda escrito quién lo dijo.' })
+  vieneDespues(@Param('folio') folio: string, @Body() body: VieneDespuesRequest): Promise<{ ok: true }> {
+    return this.detenida.vieneDespues(folio, body);
+  }
+
+  @Get(':folio/document')
+  @RequireAnyPermission(Permission.COMMERCIAL_INVENTORY_RECIBIR, Permission.COMPRAS_COSTO_DECIDIR)
+  @ApiOperation({ summary: '[PQ.112.23] Un documento de la compra (kind: compra, vale o entrada) con sus renglones, sin precios.' })
+  documento(
+    @Param('folio') folio: string, @Query('sucursal') sucursal: string, @Query('kind') clase: string, @Query('document') documento: string, @Req() req: ConPermisos,
+  ): Promise<DocumentoDeLaCompra> {
+    return this.control.documento(folio, sucursal, clase, documento, quienContesta(req));
+  }
+
   @Get(':folio/read')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
   @ApiOperation({ summary: 'Qué es un código escaneado dentro de esta OC: producto, ambiguo, desconocido o número de caja ya etiquetada.' })
   leer(@Param('folio') folio: string, @Query('sucursal') sucursal: string, @Query('codigo') codigo: string): Promise<LecturaEnLaOc> {
     return this.service.leer(folio, sucursal, codigo);
+  }
+
+  @Get(':folio/readings')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: '[PQ.112.23] Los códigos de los productos de esta OC y de su vale, con lo que contestaría read: para seguir escaneando sin señal.' })
+  lecturas(@Param('folio') folio: string, @Query('sucursal') sucursal: string): Promise<LecturasDeLaOcResponse> {
+    return this.service.lecturas(folio, sucursal);
   }
 
   @Get(':folio/product')
@@ -110,7 +202,8 @@ export class RecepcionPorOcController {
   @ApiOperation({
     summary:
       '[PQ.112.6] Cierra la recepción de la OC: congela lo recibido y encola la orden de entrada X-A-40. Con diferencias contra el vale pide confirmo_diferencias (409). ' +
-      'Repetirlo devuelve el mismo cierre. Después ya no se registra ni se anula nada de esa OC.',
+      'Repetirlo devuelve el mismo cierre. Después ya no se registra ni se anula nada de esa OC. ' +
+      'faltantes dice qué pasa con lo que falta: sin_etiqueta (se recibe lo del vale) o no_llegaron (Compras recibe el aviso).',
   })
   cerrar(@Param('folio') folio: string, @Body() body: CerrarRecepcionRequest): Promise<CierreDeLaOcResponse> {
     return this.cierre.cerrar(folio, body);

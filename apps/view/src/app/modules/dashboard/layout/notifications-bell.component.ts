@@ -160,6 +160,21 @@ const FINANCE_NOTIF_ENABLED = false;
             </div>
           }
 
+          <!-- [PQ.112.23] Órdenes que no avanzan y avisos de la recepción (DR46): aparte de los reclamos, porque se resuelven distinto. -->
+          @if (rcActivo() && rwN() > 0) {
+            <div class="px-2 py-2 border-b border-divider">
+              <a routerLink="/compras/reclamos" [queryParams]="{ status: 'open' }" (click)="close()"
+                 class="flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-surface-hover text-left transition-colors">
+                <i class="pi pi-truck text-base" style="color: var(--warn-fg)" aria-hidden="true"></i>
+                <span class="flex-1 min-w-0">
+                  <span class="block text-sm text-content-main">{{ rwN() === 1 ? '1 aviso de recepción por atender' : rwN() + ' avisos de recepción por atender' }}</span>
+                  <span class="block text-xs text-content-muted">Compras · órdenes detenidas, camiones sin orden</span>
+                </span>
+                <i class="pi pi-angle-right text-content-muted" aria-hidden="true"></i>
+              </a>
+            </div>
+          }
+
           <!-- [RE.83] Lo que se le devolvió a mi sucursal y sigue sin papel nuevo. Siempre a la vista para
                quien sube facturas (también en cero), y lleva a la bandeja donde se vuelve a subir. -->
           @if (devActivo() && !devOficina()) {
@@ -284,7 +299,7 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
    * uno de menos no existe.
    */
   private readonly misSucursales = signal<Set<string> | null>(null);
-  readonly attentionCount = computed(() => this.criticos() + this.accionesPend() + (this.rqN() ?? 0) + (this.devN() ?? 0) + (this.stN() ?? 0) + (this.rcN() ?? 0));
+  readonly attentionCount = computed(() => this.criticos() + this.accionesPend() + (this.rqN() ?? 0) + (this.devN() ?? 0) + (this.stN() ?? 0) + (this.rcN() ?? 0) + this.rwN());
 
   /**
    * `[PQ.112.19]` Reclamos de recepción sin decidir, a quien tiene la llave de decidirlos (Compras). Sin `isAdmin()`: el
@@ -292,6 +307,8 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
    */
   readonly rcActivo = computed(() => !this.perms.isAdmin() && this.perms.has(Permission.COMPRAS_COSTO_DECIDIR));
   readonly rcN = signal<number | null>(null);
+  /** `[PQ.112.23]` Lo demás que la recepción le dejó a Compras. Si no se pudo leer, lo dice el renglón de los reclamos. */
+  readonly rwN = signal(0);
   readonly rcFallo = signal(false);
   private rcNegado = false;
   private pararReclamos: PararEncuesta | null = null;
@@ -535,9 +552,10 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
   private pollReclamos(): void {
     if (this.rcNegado) { this.pararReclamos?.(); this.pararReclamos = null; return; }
     this.injector.get(ReceivingClaimsService).undecided().subscribe({
-      next: (r) => { this.rcN.set(r.undecided); this.rcFallo.set(false); },
+      next: (r) => { this.rcN.set(r.undecided); this.rwN.set(r.waiting ?? 0); this.rcFallo.set(false); },
       error: (e: { status?: number } | null) => {
         this.rcN.set(null);
+        this.rwN.set(0);
         this.rcNegado = e?.status === 403;
         this.rcFallo.set(!this.rcNegado);
         if (this.rcNegado) { this.pararReclamos?.(); this.pararReclamos = null; }
@@ -631,7 +649,7 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
     this.feed.update((f) => [{ type: a.type, severity: a.severity, title: a.title, message: a.message, at, route: a.data?.route }, ...f].slice(0, 20));
     this.newSince.set(true);
     // [PQ.112.19] El aviso queda en la lista y el conteo se pone al día.
-    if (a.type === ('recepcion_no_cuadra' as any) && this.rcActivo()) this.pollReclamos();
+    if (['recepcion_no_cuadra', 'recepcion_detenida'].includes(a.type as string) && this.rcActivo()) this.pollReclamos();
     // Una alerta financiera implica hallazgos nuevos → refresca el conteo.
     if (a.type === ('finance_finding' as any) && this.canSeeFinance()) this.refresh();
   }

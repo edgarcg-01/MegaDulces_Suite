@@ -1,7 +1,8 @@
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { RolesGuard, RequirePermissions, Permission } from '@megadulces/platform-core';
-import type { CerrarReclamoRequest, DecidirReclamoRequest, ReclamoDeRecepcion, ReclamosSinDecidirResponse } from '@megadulces/contracts';
+import type { CerrarReclamoRequest, DecidirReclamoRequest, EsperanAComprasResponse, ReclamoDeRecepcion, ReclamosSinDecidirResponse } from '@megadulces/contracts';
+import { EsperanAComprasService } from './esperan-a-compras.service';
 import { ReceivingClaimsService } from './receiving-claims.service';
 
 /**
@@ -19,7 +20,7 @@ import { ReceivingClaimsService } from './receiving-claims.service';
 @UseGuards(RolesGuard)
 @Controller('commercial/receiving/claims')
 export class ReceivingClaimsController {
-  constructor(private readonly service: ReceivingClaimsService) {}
+  constructor(private readonly service: ReceivingClaimsService, private readonly esperan: EsperanAComprasService) {}
 
   @Get()
   @RequirePermissions(Permission.COMPRAS_HALLAZGOS_VER)
@@ -85,9 +86,24 @@ export class ReceivingClaimsController {
 
   @Get('undecided')
   @RequirePermissions(Permission.COMPRAS_COSTO_DECIDIR)
-  @ApiOperation({ summary: 'Cuántos reclamos esperan que Compras decida (la campana).' })
-  undecided(): Promise<ReclamosSinDecidirResponse> {
-    return this.service.undecided();
+  @ApiOperation({ summary: 'Cuántos reclamos esperan que Compras decida y cuántas órdenes o avisos la esperan (la campana).' })
+  async undecided(): Promise<ReclamosSinDecidirResponse> {
+    const [r, waiting] = await Promise.all([this.service.undecided(), this.esperan.cuantos()]);
+    return { ...r, waiting };
+  }
+
+  @Get('waiting')
+  @RequirePermissions(Permission.COMPRAS_COSTO_DECIDIR)
+  @ApiOperation({ summary: '[PQ.112.23] Lo que la recepción le dejó a Compras además de los reclamos: órdenes que no avanzan, lo que no llegó sin vale, lo que llegó distinto y camiones sin orden.' })
+  waiting(): Promise<EsperanAComprasResponse> {
+    return this.esperan.casos();
+  }
+
+  @Post('waiting/:id/attended')
+  @RequirePermissions(Permission.COMPRAS_COSTO_DECIDIR)
+  @ApiOperation({ summary: '[PQ.112.23] Marca atendido un aviso de la recepción. Una orden detenida no se marca: sale cuando se resuelve.' })
+  attended(@Param('id') id: string): Promise<{ ok: true }> {
+    return this.esperan.atender(id);
   }
 
   @Get(':id')

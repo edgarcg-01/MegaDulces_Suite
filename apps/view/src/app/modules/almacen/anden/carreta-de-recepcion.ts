@@ -33,10 +33,35 @@ export function llaveDeOrdenAbierta(usuario: string): string {
   return `${PREFIJO}.${usuario}.abierta`.toLowerCase();
 }
 
-/** El producto ya está en la carreta: se suma ahí. Por clave, que es lo que el servidor reconoce. */
+/** Lo que hay de una orden sólo en este equipo. `listos`: los que la persona ya mandó guardar y no salieron por falta de señal; se envían solos. */
+export interface SinGuardarEnElEquipo { productos: number; listos: number; at: number }
+
+/** Las órdenes de esta persona y sucursal con algo escaneado sin guardar en este equipo. */
+export function sinGuardarEnElEquipo(equipo: Pick<Storage, 'length' | 'key' | 'getItem'>, usuario: string, sucursal: string): Map<string, SinGuardarEnElEquipo> {
+  const inicio = llaveDeCarreta(usuario, sucursal, '');
+  const r = new Map<string, SinGuardarEnElEquipo>();
+  for (let i = 0; i < equipo.length; i++) {
+    const k = equipo.key(i);
+    if (!k?.startsWith(inicio)) continue;
+    const texto = equipo.getItem(k);
+    const con = deTexto(texto).productos.filter(tieneAlgo);
+    if (!con.length) continue;
+    r.set(k.slice(inicio.length), { productos: con.length, listos: porEnviar({ productos: con, activo: null }).length, at: (JSON.parse(texto!) as { at: number }).at });
+  }
+  return r;
+}
+export const foliosSinGuardar = (equipo: Pick<Storage, 'length' | 'key' | 'getItem'>, usuario: string, sucursal: string): Set<string> => new Set(sinGuardarEnElEquipo(equipo, usuario, sucursal).keys());
+
+/** Los que se envían solos al volver la señal, de cualquier orden: nadie los está tocando. */
+export const porEnviar = (c: Carreta): ProductoEnCurso[] => c.productos.filter((p) => (p.apartado || p.sinRespuesta) && tieneAlgo(p));
+
+/**
+ * El producto ya está en la carreta: se suma ahí. Por clave, que es lo que el servidor reconoce. Uno apartado para enviarse ya no se
+ * toca: otra caja suya es otro envío.
+ */
 export function enLaCarreta(c: Carreta, sku: string): ProductoEnCurso | null {
   const k = String(sku ?? '').trim().toUpperCase();
-  return c.productos.find((p) => p.sku.trim().toUpperCase() === k) ?? null;
+  return c.productos.find((p) => !p.apartado && p.sku.trim().toUpperCase() === k) ?? null;
 }
 
 /**
@@ -46,7 +71,7 @@ export function enLaCarreta(c: Carreta, sku: string): ProductoEnCurso | null {
 export function delCodigo(c: Carreta, codigo: string): ProductoEnCurso | null {
   const k = String(codigo ?? '').trim().toUpperCase();
   if (!k) return null;
-  return c.productos.find((p) => !p.codigo_ambiguo && (p.codigo ?? '').trim().toUpperCase() === k) ?? null;
+  return c.productos.find((p) => !p.apartado && !p.codigo_ambiguo && (p.codigo ?? '').trim().toUpperCase() === k) ?? null;
 }
 
 /**
@@ -67,11 +92,16 @@ export function poner(c: Carreta, p: ProductoEnCurso): Carreta {
 export function quitar(c: Carreta, llave: string): Carreta {
   const productos = c.productos.filter((p) => p.llave !== llave);
   if (c.activo !== llave) return { productos, activo: c.activo };
-  return con(productos, productos.filter(tieneAlgo).at(-1)?.llave ?? null);
+  return con(productos, productos.filter((p) => tieneAlgo(p) && !p.apartado).at(-1)?.llave ?? null);
 }
 
 export function alFrente(c: Carreta, llave: string): Carreta {
   return c.productos.some((p) => p.llave === llave) ? con(c.productos, llave) : c;
+}
+
+/** Se guardó sin señal: se queda en el equipo tal cual, para enviarse solo, y al frente ya no queda ninguno. */
+export function apartar(c: Carreta, llave: string): Carreta {
+  return con(c.productos.map((p) => (p.llave === llave ? { ...p, apartado: true, sinRespuesta: true } : p)), null);
 }
 
 /** Ninguno al frente: se ve la lista de la orden. Lo empezado sigue en la carreta. */
@@ -120,7 +150,7 @@ export function deTexto(texto: string | null, ahora = Date.now()): Carreta {
       // Lo del vale se guarda completo o no se guarda: a medias, la cantidad diría que falta algo que no se sabe.
       vale: typeof p.vale?.folio === 'string' && typeof p.vale.falta?.base === 'number' && typeof p.vale.trae?.base === 'number' ? p.vale : undefined,
     }));
-    const activo = typeof x.activo === 'string' && productos.some((p) => p.llave === x.activo) ? x.activo : (productos.at(-1)?.llave ?? null);
+    const activo = typeof x.activo === 'string' && productos.some((p) => p.llave === x.activo) ? x.activo : (productos.filter((p) => !p.apartado).at(-1)?.llave ?? null);
     return { productos, activo };
   } catch {
     return CARRETA_VACIA;

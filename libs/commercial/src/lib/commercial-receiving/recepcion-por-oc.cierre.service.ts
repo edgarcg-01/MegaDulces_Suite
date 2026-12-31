@@ -7,12 +7,15 @@ import {
   type CierreDeLaOcResponse,
   type CierreHecho,
   type EstadoDelCierre,
+  type QueConLosFaltantes,
   type RenglonDelCierre,
 } from '@megadulces/contracts';
 import { AREA_RECEPCION } from './recepcion-por-oc.area';
 import type { RenglonDelVale } from './kepler-orden-entrada';
 import { leerFichas } from './receiving-boxes.service';
 import { leerValeDeLaOc, mismoSku } from './vale-de-la-oc';
+import { anotarEvento } from './avisos-de-la-orden';
+import { cuantoFalta, leerLoQueFalta, recibidoConElVale, type LoQueFalta } from './lo-que-falta';
 import { llaveDelCierre } from './recepcion-por-oc.service';
 import { OrdenEntradaKeplerService } from './orden-entrada-kepler.service';
 import { AvisoAComprasService } from './aviso-a-compras.service';
@@ -27,6 +30,7 @@ import {
 } from './orden-entrada-kepler.pasada';
 
 const FOLIO = /^[0-9A-Za-z-]{1,20}$/;
+const FALTANTES: readonly QueConLosFaltantes[] = ['sin_etiqueta', 'no_llegaron'];
 
 interface Vistazo {
   recibido: RecibidoDelProducto[] | null;
@@ -40,6 +44,7 @@ interface Vistazo {
   delVale: RenglonDelVale[];
   diferencias: string[];
   escribe: boolean;
+  falta: LoQueFalta;
 }
 
 /**
@@ -56,6 +61,8 @@ interface Vistazo {
  *  · Lo que no cuadra con el vale pasa a Compras en la misma transacción, un renglón por producto (`[PQ.112.19]`, Edgar
  *    2026-12-29): si no se puede pasar, no se cierra. Sin vale todavía, se compara cuando Recepción lo capture
  *    (`OrdenEntradaKeplerService.compararCerradas`).
+ *  · `[PQ.112.23]` Con faltantes, la persona dice qué pasa con ellos (DR46): `sin_etiqueta` los recibe con la cantidad del vale;
+ *    `no_llegaron` cierra con lo escaneado y Compras recibe el aviso, aunque no haya vale contra el cual reclamar.
  *  · Alcance por sucursal con ScopeService; la RLS forzada aísla el tenant.
  */
 @Injectable()
@@ -87,8 +94,11 @@ export class RecepcionPorOcCierreService {
     const tenantId = this.tenantCtx.requireTenantId();
     const quien = this.tenantCtx.get()?.username ?? null;
     if (!quien) throw new BadRequestException('No se sabe quién cierra: vuelve a entrar.');
+    const faltantes = body?.faltantes ?? null;
+    if (faltantes && !FALTANTES.includes(faltantes)) throw new BadRequestException('Di qué pasa con lo que falta.');
 
     let paraCompras: PasadoACompras | null = null;
+    let noLlegaron: string | null = null;
     const res = await this.tenantKnex.run(async (trx) => {
       // Dos cierres a la vez de la misma OC (doble toque, dos personas): el segundo espera y ve el primero.
       // Exclusivo: espera a los registros y anulaciones en curso de esta OC (que lo toman compartido) y frena los nuevos.
@@ -96,7 +106,15 @@ export class RecepcionPorOcCierreService {
       if (await this.cierre(trx, sucursal, folio)) return this.respuesta(trx, sucursal, folio, await this.vistazo(trx, sucursal, folio));
       const v = await this.vistazo(trx, sucursal, folio);
       if (!v.recibido) throw new BadRequestException(v.motivoSinRecibido ?? 'No hay nada recibido en esta OC.');
-      if (v.diferencias.length && body?.confirmo_diferencias !== true) {
+      const faltaban = v.falta.faltan;
+      if (faltantes === 'sin_etiqueta' && faltaban.length) {
+        if (!v.vale) throw new BadRequestException('Sin su vale en Kepler no se sabe cuántas son. Escanéalas, o espera a que Compras lo capture.');
+        v.recibido = recibidoConElVale(v.recibido, v.delVale);
+        const c = cuadrarConElVale(v.delVale, v.recibido);
+        v.diferencias = c.ok ? [] : c.diferencias;
+        v.falta = { ...v.falta, faltan: [] };
+      }
+      if (v.diferencias.length && body?.confirmo_diferencias !== true && !faltantes) {
         throw new ConflictException('Lo recibido no cuadra con el vale de Kepler. Revisa las diferencias y confirma para cerrar.');
       }
       const lugar = warehouseName(sucursal) || `la sucursal ${sucursal}`;
@@ -117,10 +135,25 @@ export class RecepcionPorOcCierreService {
           tenantId, cierreId: fila.id, sucursal, ocFolio: folio, vale: v.vale, delVale: v.delVale, recibido: v.recibido, cerradaEn: ahora,
         }, { userId: this.tenantCtx.get()?.userId ?? null });
       }
+      if (faltantes && faltaban.length) {
+        const cuanto = cuantoFalta(faltaban);
+        const texto = faltantes === 'sin_etiqueta'
+          ? `Se recibieron sin etiqueta ni caducidad: ${cuanto}.`
+          : `Se cerró la recepción y no llegaron ${cuanto}.${v.falta.entrada ? ` Kepler los tiene como recibidos en la entrada ${v.falta.entrada}.` : ''}`;
+        const { rows: p } = await trx.raw(`SELECT NULLIF(btrim(proveedor_nombre), '') AS nombre FROM analytics.erp_purchase_orders WHERE tenant_id = ? AND sucursal = ? AND folio = ? LIMIT 1`, [tenantId, sucursal, folio]);
+        const proveedor = (p as Array<{ nombre: string | null }>)[0]?.nombre ?? null;
+        await anotarEvento(trx, {
+          tenantId, sucursal, ocFolio: folio, clase: faltantes === 'sin_etiqueta' ? 'closed_unlabeled' : 'closed_missing', llave: `closed:${fila.id}`, quien,
+          detalle: { proveedor, texto, faltan: faltaban.map((f) => ({ sku: f.sku, van: f.van, de: f.de })) },
+        });
+        // Contra un vale, cada producto ya es un reclamo en su bandeja; sin vale, este aviso es lo único que Compras recibe.
+        if (faltantes === 'no_llegaron' && !paraCompras) noLlegaron = `${proveedor ? `${proveedor}, ` : ''}OC ${folio}. ${texto}`;
+      }
       this.logger.log(`[PQ.112.6] OC ${folio} de ${sucursal} cerrada por ${quien}: ${v.recibido.length} producto(s), ${estado}`);
       return this.respuesta(trx, sucursal, folio, v);
     });
     if (paraCompras && this.aviso) void this.aviso.avisar(tenantId, paraCompras);
+    if (noLlegaron && this.aviso) void this.aviso.avisarCaso(tenantId, { sucursal, ocFolio: folio, titulo: 'no llegó todo', mensaje: noLlegaron });
     // E4d: ya confirmado el cierre, la pasada lleva la orden a Kepler. Quien cierra no espera a Kepler: si falla, la fila
     // queda en la bandeja y la toma la siguiente pasada (el oyente del worker).
     if (res.cierre?.estado === 'pendiente' && this.orden) {
@@ -144,7 +177,13 @@ export class RecepcionPorOcCierreService {
     const nombres = new Map<string, { nombre: string | null; unidad_base: string }>();
     for (const l of ls) if (!nombres.has(mismoSku(l.sku))) nombres.set(mismoSku(l.sku), { nombre: l.nombre, unidad_base: l.unidad_base });
     const entrada: RenglonRecibidoDeLaOc[] = ls.map((l) => ({ sku: l.sku, sueltas: l.sueltas, kilos: l.kilos, piezasEnCajas: l.piezas }));
-    const rec = entrada.length ? recibidoPorProducto(entrada) : { ok: false as const, motivo: 'No hay nada recibido en esta OC.' };
+    // Ya cerrada, lo recibido es lo que se congeló: puede incluir lo que se recibió sin etiqueta.
+    const { rows: congelado } = await trx.raw(
+      `SELECT received FROM commercial.purchase_entry_kepler_writes WHERE sucursal = ? AND oc_folio = ? AND status <> 'anulado'`, [sucursal, folio]);
+    const cerrado = (congelado as Array<{ received: RecibidoDelProducto[] | null }>)[0]?.received;
+    const rec = Array.isArray(cerrado) && cerrado.length
+      ? { ok: true as const, valor: cerrado.map((r) => ({ sku: String(r.sku), cantidad: Number(r.cantidad) })) }
+      : entrada.length ? recibidoPorProducto(entrada) : { ok: false as const, motivo: 'No hay nada recibido en esta OC.' };
 
     const { vales, vale, motivo, renglones: delVale } = await leerValeDeLaOc(trx, sucursal, folio);
     // Lo que el vale trae y no se recibió también dice su nombre y su unidad.
@@ -172,6 +211,7 @@ export class RecepcionPorOcCierreService {
       delVale,
       diferencias,
       escribe: (sw as Array<{ encendida: boolean }>)[0]?.encendida === true,
+      falta: await leerLoQueFalta(trx, this.tenantCtx.requireTenantId(), sucursal, folio, rec.ok ? rec.valor : []),
     };
   }
 
@@ -179,7 +219,7 @@ export class RecepcionPorOcCierreService {
     const { rows } = await trx.raw(
       `SELECT status AS estado, note AS nota, closed_by AS cerrada_por, voucher_folio AS vale_folio, entry_folio AS orden_folio,
               to_char(closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS cerrada_at
-         FROM commercial.purchase_entry_kepler_writes WHERE sucursal = ? AND oc_folio = ?`, [sucursal, folio]);
+         FROM commercial.purchase_entry_kepler_writes WHERE sucursal = ? AND oc_folio = ? AND status <> 'anulado'`, [sucursal, folio]);
     return (rows[0] as CierreHecho | undefined) ?? null;
   }
 
@@ -189,7 +229,7 @@ export class RecepcionPorOcCierreService {
       [this.tenantCtx.requireTenantId(), sucursal, folio]);
     const { rows: enCompras } = await trx.raw(
       `SELECT count(*)::int AS n FROM commercial.receiving_claims c JOIN commercial.purchase_entry_kepler_writes w ON w.id = c.entry_write_id
-        WHERE w.sucursal = ? AND w.oc_folio = ?`, [sucursal, folio]);
+        WHERE w.sucursal = ? AND w.oc_folio = ? AND w.status <> 'anulado'`, [sucursal, folio]);
     if (!rows.length) throw new NotFoundException(`No hay una OC ${folio} en ${warehouseName(sucursal) || sucursal}.`);
 
     // Un producto en dos renglones del vale se compara por su suma, y se ve una sola vez.
@@ -220,6 +260,9 @@ export class RecepcionPorOcCierreService {
       diferencias: v.diferencias,
       en_compras: Number((enCompras as Array<{ n: number }>)[0]?.n ?? 0),
       caducidad_mas_proxima: v.caducidad,
+      faltan: v.falta.faltan,
+      avance: v.falta.avance,
+      entrada: v.falta.entrada,
     };
   }
 

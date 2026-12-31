@@ -86,7 +86,7 @@ import { CargaEnCursoService } from './carga/carga-en-curso.service';
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="an" [class.an-lleno]="marco.sinMarco()">
+    <div class="an" [class.an-lleno]="marco.sinMarco()" [class.an-ancho]="modo() === 'oc' && !marco.sinMarco()">
       <p-toast />
 
       <!-- [PQ.190] La carga y «Recibir compra» traen su propio encabezado. Éste es el del vale: ahí diría «Esperando camión» con
@@ -409,6 +409,8 @@ import { CargaEnCursoService } from './carga/carga-en-curso.service';
        otro, y eso no se ve hasta que alguien cambia el tema en producción. */
     :host { display: block; min-height: 100dvh; background: var(--surface-layout, var(--surface-ground)); }
     .an { max-width: min(560px, 100vw); margin: 0 auto; padding: var(--sp-3) var(--sp-3) var(--sp-8); }
+    /* [PQ.112.23] La lista de órdenes de «Recibir compra» usa la pantalla de la PC; recibir una orden vuelve al ancho de siempre. */
+    .an-ancho { max-width: min(1120px, 100vw); }
     /* [PQ.112.13] Con la orden abierta en el equipo de mano no hay marco de la Suite: tampoco el aire que lo separa. */
     .an-lleno { padding: var(--sp-2) var(--sp-3); }
     .an-lleno .an-bd { margin-top: 0; }

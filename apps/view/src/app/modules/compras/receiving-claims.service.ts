@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import type {
-  CerrarReclamoRequest, DecidirReclamoRequest, DecisionDeReclamo, EstadoDeReclamo, ReclamoDeRecepcion, ReclamosSinDecidirResponse, TipoDeReclamo,
+  CerrarReclamoRequest, DecidirReclamoRequest, DecisionDeReclamo, EsperanAComprasResponse, EstadoDeReclamo, ReclamoDeRecepcion, ReclamosSinDecidirResponse, TipoDeReclamo,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -108,6 +108,16 @@ export class ReceivingClaimsService {
   /** Cuántos esperan que Compras decida: lo que dice la campana. */
   undecided(): Observable<ReclamosSinDecidirResponse> {
     return this.http.get<ReclamosSinDecidirResponse>(`${this.base}/undecided`);
+  }
+
+  /** `[PQ.112.23]` Lo que la recepción le dejó a Compras además de los reclamos: órdenes que no avanzan y avisos. */
+  waiting(): Observable<EsperanAComprasResponse> {
+    return this.http.get<EsperanAComprasResponse>(`${this.base}/waiting`);
+  }
+
+  /** Un aviso ya atendido sale de la lista. Una orden detenida no: sale cuando se resuelve. */
+  attended(id: string): Observable<{ ok: true }> {
+    return this.http.post<{ ok: true }>(`${this.base}/waiting/${encodeURIComponent(id)}/attended`, {});
   }
 
   transferOrigins(): Observable<{ mapped: TransferOriginMapped[]; pending: TransferOriginPending[] }> {

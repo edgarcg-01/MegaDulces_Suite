@@ -31,6 +31,7 @@ import { exportXlsx, type XlsxCol } from '../../../shared/export/xlsx-export';
 import { motivoHttp, type ErrorHttpLike } from '../../almacen/shared/http-motivo';
 import { ComercialService } from '../../comercial/comercial.service';
 import { ORDEN_ENTRADA_TABS } from '../cadena-compra-tabs';
+import { ComprasAvisosRecepcionComponent } from '../components/compras-avisos-recepcion.component';
 import { fechaDeIso } from '../citas-proveedores';
 import { ReceivingClaim, ReceivingClaimKpis, ReceivingClaimsService, type ClaimsQuery } from '../receiving-claims.service';
 import {
@@ -64,7 +65,7 @@ type Cierre = CerrarReclamoRequest['resolution'];
   standalone: true,
   imports: [
     DatePipe, FormsModule, ButtonModule, ConfirmDialogModule, DatePickerModule, IconFieldModule, InputIconModule, InputTextModule, RadioButtonModule,
-    SelectModule, TableModule, TextareaModule, ToastModule, LoadStateComponent, MetricStripComponent, PageTabsComponent, SegmentedComponent, SidePeekComponent,
+    SelectModule, TableModule, TextareaModule, ToastModule, ComprasAvisosRecepcionComponent, LoadStateComponent, MetricStripComponent, PageTabsComponent, SegmentedComponent, SidePeekComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [MessageService, ConfirmationService],
@@ -92,6 +93,8 @@ type Cierre = CerrarReclamoRequest['resolution'];
         <app-segmented [options]="estados" [value]="estado()" (valueChange)="ponerEstado($event)" ariaLabel="Qué reclamos ver" />
         <app-metric-strip [items]="cifras()" [instant]="true" density="compact" (drill)="ponerEstado($event)" ariaLabel="Lo que no cuadró al recibir" />
       </div>
+
+      @if (puedeDecidir && estado() === 'open') { <app-compras-avisos-recepcion [sucursal]="sucursal()" (cuantos)="avisos.set($event)" /> }
 
       @if (puedeAsignar && sinOrigen(); as s) {
         <p class="rc-aviso" role="status">
@@ -394,6 +397,8 @@ export class ComprasReclamosComponent implements OnInit {
   readonly exportando = signal(false);
   readonly error = signal<string | null>(null);
 
+  /** `[PQ.112.23]` Los avisos de la recepción que se ven arriba de la lista. */
+  readonly avisos = signal(0);
   readonly sel = signal<ReclamoEnLista | null>(null);
   readonly decision = signal<DecisionDeReclamo | null>(null);
   readonly nota = signal('');
@@ -418,7 +423,7 @@ export class ComprasReclamosComponent implements OnInit {
     const debajo = k ? [k.open_without_amount ? `falta sumar ${k.open_without_amount} sin costo` : '', k.open_amount_net ? `más ${this.pesos(k.open_amount_net)} sin impuestos` : ''].filter(Boolean).join(' · ') : '';
     return [
       {
-        label: 'Falta decidir', value: k?.undecided ?? '—', format: k ? 'number' : 'text', drill: 'open', drillLabel: 'Ver los que falta decidir',
+        label: this.avisos() ? 'Reclamos por decidir' : 'Falta decidir', value: k?.undecided ?? '—', format: k ? 'number' : 'text', drill: 'open', drillLabel: 'Ver los que falta decidir',
         sub: k?.undecided ? `${k.undecided === 1 ? 'es de' : 'el más viejo, de'} ${this.hace(k.oldest_undecided_days)}` : undefined,
       },
       { label: 'Por reclamar, con impuestos', value: k?.open_amount ?? '—', format: k ? 'currency2' : 'text', sub: debajo || undefined, drill: 'abiertos', drillLabel: 'Ver los abiertos' },
@@ -439,7 +444,7 @@ export class ComprasReclamosComponent implements OnInit {
     if (this.hayFiltro()) return { titulo: 'Ningún reclamo con estos filtros', boton: 'Quitar filtros' };
     const abiertos = this.respuesta()?.kpis.open_count ?? 0;
     switch (this.estado()) {
-      case 'open': return { titulo: 'Nada por decidir', boton: abiertos ? `Ver ${abiertos === 1 ? 'el abierto' : `los ${abiertos} abiertos`}` : null };
+      case 'open': return { titulo: this.avisos() ? 'Ningún reclamo por decidir' : 'Nada por decidir', boton: abiertos ? `Ver ${abiertos === 1 ? 'el abierto' : `los ${abiertos} abiertos`}` : null };
       case 'abiertos': return { titulo: 'Ningún reclamo abierto', boton: null };
       case 'cerrados': return { titulo: 'Ningún reclamo cerrado', boton: null };
       default: return { titulo: 'Ningún reclamo todavía', boton: null };

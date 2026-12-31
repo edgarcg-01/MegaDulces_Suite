@@ -3,10 +3,10 @@ import { NgTemplateOutlet } from '@angular/common';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { MessageService } from 'primeng/api';
-import { firstValueFrom } from 'rxjs';
-import { filtrarPorBusqueda } from '@megadulces/ui-web';
+import { firstValueFrom, timeout } from 'rxjs';
 import {
   abreviaturaDeUnidad,
+  leerKilos,
   cantidadEnPalabras,
   mesCorto,
   warehouseName,
@@ -17,16 +17,19 @@ import {
   type EtiquetaCajaRecepcion,
   type LecturaEnLaOc,
   type LoRecibidoEnLaOcResponse,
-  type OcParaRecibir,
   type OcParaRecibirDetalle,
-  type OcsParaRecibirResponse,
+  type LecturasDeLaOcResponse,
   type ProductoDeLaOc,
+  type RegistrarRecibidoResponse,
   type RenglonRecibido,
   type SucursalParaRecibir,
 } from '@megadulces/contracts';
 import { RecepcionOcService } from '../../recepcion-oc.service';
 import { RecepcionEtiquetasSocketService } from '../../recepcion-etiquetas-socket.service';
 import { motivoHttp, type ErrorHttpLike } from '../../shared/http-motivo';
+import { AndenCerrarRecepcionComponent, type QueConLoQueFalta } from './anden-cerrar-recepcion.component';
+import { AndenOrdenesComponent, type PorDondeIba } from './anden-ordenes.component';
+import { AndenTituloComponent } from './anden-titulo.component';
 import { CampoFechaComponent } from './campo-fecha.component';
 import { ScanFieldComponent } from './scan-field.component';
 import { ProductoTactilComponent, type CampoDeCantidad, type TeclasDe, type ToqueEnProducto, type TrasLaPregunta } from './producto-tactil.component';
@@ -43,15 +46,19 @@ import { imprimirEtiquetasRecepcion } from '../../etiquetas-caja-impresion';
 import { type RolloDeCaja, recordarRolloDeCaja, rolloDeCaja } from '../../shared/almacen-preferido';
 import { AuthService } from '../../../../core/services/auth.service';
 import {
-  CARRETA_VACIA, type Carreta, aTexto, alFrente, deTexto, delCodigo, enLaCarreta, llaveDeCarreta, llaveDeOrdenAbierta, poner,
-  quitar, resumenEnCarreta, sinFrente, tieneAlgo,
+  CARRETA_VACIA, type Carreta, type SinGuardarEnElEquipo, aTexto, alFrente, apartar, deTexto, delCodigo, enLaCarreta, llaveDeCarreta, llaveDeOrdenAbierta, poner,
+  porEnviar, quitar, resumenEnCarreta, sinFrente, sinGuardarEnElEquipo, tieneAlgo,
 } from '../carreta-de-recepcion';
+import { TOPE } from '../anden-offline';
+import { conLoQueFalta, guardarOrden, leerOrden, leerSinSenal, productoSinSenal } from '../copia-en-equipo';
+import { NOMBRE_DEL_ESTADO, TECLADO, horaCorta, proveedorCorto } from '../ordenes-del-control';
+import { SenalDelAndenService } from '../senal-del-anden.service';
 import { esEquipoDeMano } from '../equipo-tactil';
 import { uuidV4 } from '../../../../core/utils/uuid';
 import { CountFocusService } from '../../../../core/services/count-focus.service';
 import { SegmentedComponent, type SegOption } from '../../../../shared/components/segmented/segmented.component';
 import { imprimeEnEsteEquipo, sucursalDeEntrada } from '../sucursal-para-recibir';
-import { cantidadDelRenglon, loDecideCompras, nombreDelRenglon, planDelCierre, renglonesDelCierre, resumenDelCierre, textoDelCierre, textoDelVale } from '../cierre-de-recepcion';
+import { cantidadDelRenglon, loDecideCompras, nombreDelRenglon, planDelCierre, renglonesDelCierre, resumenDelCierre, skuComparable, textoDelCierre, textoDelVale } from '../cierre-de-recepcion';
 
 type Aviso =
   | { tipo: 'desconocido'; codigo: string }
@@ -81,15 +88,12 @@ const MS_ENTER_DE_LA_PERSONA = 800;
 @Component({
   selector: 'app-anden-recibir-oc',
   standalone: true,
-  imports: [ButtonModule, CampoFechaComponent, DialogModule, NgTemplateOutlet, ProductoTactilComponent, ScanFieldComponent, SegmentedComponent],
+  imports: [ButtonModule, CampoFechaComponent, DialogModule, NgTemplateOutlet, ProductoTactilComponent, ScanFieldComponent, AndenOrdenesComponent, SegmentedComponent, AndenTituloComponent, AndenCerrarRecepcionComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ro" [class.ro-mano]="mano" [class.ro-uno]="mano && !!enCurso()">
       @if (!sucursal()) {
-        <header class="ro-hd">
-          <button type="button" class="ro-back" aria-label="Volver al menú de Entradas" (click)="volver.emit()">←</button>
-          <div class="ro-id"><h2 class="ro-t">Recibir compra</h2><p class="ro-sub">¿A qué sucursal entra?</p></div>
-        </header>
+        <app-anden-titulo a="Entradas" titulo="Recibir compra" sub="¿A qué sucursal entra?" (volver)="volver.emit()" />
         @if (errorSucursales(); as e) {
           <div class="ro-mal" role="alert">
             <p class="ro-mal-t">No se pudieron cargar tus sucursales</p>
@@ -108,85 +112,51 @@ const MS_ENTER_DE_LA_PERSONA = 800;
           </ul>
         }
       } @else if (!folio()) {
-        <!-- Paso 1: qué orden trae el camión. -->
-        <header class="ro-hd">
-          <button type="button" class="ro-back" aria-label="Volver al menú de Entradas" (click)="volver.emit()">←</button>
-          <div class="ro-id">
-            <h2 class="ro-t">Recibir compra</h2>
-            <p class="ro-sub">{{ nombreSucursal() }} · órdenes de compra abiertas</p>
-          </div>
-        </header>
-        @if (avisoPc(); as a) { <p class="ro-pc" [class.ro-pc-no]="a.falta"><i class="pi pi-print" aria-hidden="true"></i> {{ a.texto }}</p> }
-        @if (imprimeAqui) {
-          <div class="ro-sec ro-rollo">
-            <span class="ro-pc">Rollo puesto en la TSC</span>
-            <app-segmented [options]="rollosDeCaja" [value]="rollo()" (valueChange)="elegirRollo($any($event))" ariaLabel="Rollo puesto en la TSC" />
-          </div>
-        }
+        <!-- Paso 1: en qué va cada orden, y cuál trae el camión. -->
+        <app-anden-ordenes [sucursal]="sucursal()!" [usuario]="usuario()" [mano]="mano" [sinGuardar]="sinGuardar()" [(porDondeIba)]="porDondeIba" (abrir)="abrirOc($event)" (volver)="volver.emit()">
+        <!-- ⛔ Un @if dentro de otro no se proyecta: el contenedor va siempre. -->
+        <ng-container ngProjectAs="[arriba]">
+        @if (avisoPc(); as a) { @if (a.falta) { <p class="ro-pc ro-pc-no"><i class="pi pi-print" aria-hidden="true"></i> {{ a.texto }}</p> } }
         @if (ultimaTanda(); as t) {
           <div class="ro-sec ro-tanda">
             <span class="ro-falta"><i class="pi pi-print" aria-hidden="true"></i> {{ t.etiquetas.length }} {{ t.etiquetas.length === 1 ? 'etiqueta' : 'etiquetas' }} de {{ t.nombre }}</span>
             <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="reimprimir()">Reimprimir</button>
           </div>
         }
-        <app-scan-field
-          [valor]="buscar()" (valorChange)="buscar.set($event)" (enter)="abrirBuscado()"
-          etiqueta="Folio de la orden o proveedor" placeholder="Folio de la orden o proveedor" [compacto]="mano"
-          [conCamara]="false" [refocoTick]="refoco()"
-          [visibles]="ocsVisibles().length" [total]="ocs()?.ocs?.length ?? 0" />
-        @if (cargandoOcs()) {
-          <p class="ro-nota">Buscando las órdenes abiertas…</p>
-        } @else if (errorOcs(); as e) {
-          <div class="ro-mal" role="alert">
-            <p class="ro-mal-t">No se pudieron cargar las órdenes</p>
-            <p>{{ e }}</p>
-            <button pButton type="button" size="small" [outlined]="true" (click)="cargarOcs()">Reintentar</button>
+        </ng-container>
+        <!-- Con la PC lista esto no pide nada: va abajo, y su lugar es de las órdenes. -->
+        <ng-container ngProjectAs="[abajo]">
+        @if (imprimeAqui) {
+          <div class="ro-sec ro-rollo">
+            <span class="ro-pc"><i class="pi pi-print" aria-hidden="true"></i> Las etiquetas salen en esta PC. Rollo puesto: <b>{{ nombreDelRollo() }}</b></span>
+            @if (cambiandoRollo()) { <app-segmented [options]="rollosDeCaja" [value]="rollo()" (valueChange)="elegirRollo($any($event))" ariaLabel="Rollo puesto en la TSC" /> }
+            @else { <button pButton type="button" size="small" severity="secondary" [outlined]="true" (click)="cambiandoRollo.set(true)">Cambiar rollo</button> }
           </div>
-        } @else if (ocs(); as r) {
-          @if (!ocsVisibles().length) {
-            <p class="ro-nota">
-              @if (buscar().trim()) { Ninguna orden abierta coincide. Si tienes el folio completo, oprime Enter para abrirla. }
-              @else { No hay órdenes de compra abiertas en {{ nombreSucursal() }}. }
-            </p>
-          } @else {
-            <ul class="ro-lista">
-              @for (o of ocsVisibles(); track o.folio) {
-                <li>
-                  <button type="button" class="ro-row ro-row-oc" (click)="abrirOc(o.folio)">
-                    <span class="ro-row-t">{{ o.proveedor_nombre || 'Sin proveedor' }}</span>
-                    <span class="ro-row-n">{{ o.recibidos ? o.recibidos + ' de ' + o.productos + ' productos' : 'Sin recibir' }}</span>
-                    <span class="ro-row-s">OC {{ o.folio }} · {{ fecha(o.doc_date) }}{{ o.recibidos ? '' : ' · ' + o.productos + (o.productos === 1 ? ' producto' : ' productos') }}</span>
-                  </button>
-                </li>
-              }
-            </ul>
-            @if (r.has_more) {
-              <p class="ro-nota">Se muestran las {{ r.tope }} más recientes. Escribe el folio para abrir otra.</p>
-            }
-          }
-        }
+        } @else if (avisoPc(); as a) { @if (!a.falta) { <p class="ro-pc"><i class="pi pi-print" aria-hidden="true"></i> {{ a.texto }}</p> } }
+        </ng-container>
+        </app-anden-ordenes>
+      } @else if (cierreConFaltantes(); as v) {
+        <!-- [PQ.112.23] Cerrar con algo sin escanear: qué pasó con ello (DR46). -->
+        <app-anden-cerrar-recepcion [v]="v" [proveedor]="detalle()?.proveedor_nombre ?? null" [recibido]="recibido()" [tambienReciben]="tambienReciben()"
+          [ocupado]="cerrando()" [error]="errorCierre()" (volver)="salirDelCierre()" (contesta)="contestarFaltantes($event)" />
       } @else {
         <!-- Paso 2: la orden abierta. Arriba, de qué camión es; el escaneo, con el foco. -->
-        <header class="ro-hd">
+        <div class="ro-hd">
           @if (mano && enCurso()) {
             <!-- El encabezado cede su lugar: «←» vuelve a la lista de la orden, donde está de quién es. -->
             <button type="button" class="ro-back" aria-label="Volver a la lista de la orden" [disabled]="guardando()" (click)="alTocar({ que: 'lista' })">←</button>
           } @else {
-          <button type="button" class="ro-back" aria-label="Volver a las órdenes" (click)="cerrarOc()">←</button>
           <div class="ro-id">
-            <h2 class="ro-t">{{ detalle() ? detalle()!.proveedor_nombre || 'Sin proveedor' : errorOc() ? 'Orden de compra' : 'Abriendo la orden…' }}</h2>
-            @if (mano) {
-              <p class="ro-sub">OC {{ folio() }}@if (textoVale(); as t) { · {{ t }} }</p>
-            } @else {
-              <p class="ro-sub"><span class="ro-mono">OC {{ folio() }}</span> · {{ nombreSucursal() }}</p>
-              @if (textoVale(); as t) { <p class="ro-sub">{{ t }}</p> }
-            }
+            <app-anden-titulo [a]="deDonde()" [titulo]="tituloDeLaOrden()" [sub]="subDeLaOrden()" (volver)="cerrarOc()" />
             @if (tambienReciben(); as otros) {
               <p class="ro-otros"><i class="pi pi-users" aria-hidden="true"></i> También recibe: {{ otros }}</p>
             }
           </div>
           }
-        </header>
+        </div>
+        @if (senal.sinDesde(); as t) {
+          <p class="ro-sin" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>&ngsp;<b>Sin conexión desde las {{ horaCorta(t) }}.</b> Sigue escaneando: se queda en este equipo.</p>
+        }
 
         @if (confirmandoSalida()) {
           <div class="ro-aviso" role="alertdialog" aria-label="Salir sin guardar">
@@ -214,6 +184,9 @@ const MS_ENTER_DE_LA_PERSONA = 800;
             <p>{{ c.cerrada_por }} · {{ hora(c.cerrada_at) }}</p>
             <p>{{ textoDelCierre(c) }}</p>
             @if (deCompras(); as d) { <p>{{ d }}</p> }
+            @if (cajasConEtiqueta(); as n) {
+              <button pButton type="button" class="ro-toque" severity="secondary" [outlined]="true" [loading]="!!etiquetando()" [disabled]="!!etiquetando()" (click)="etiquetasDeTodo()">{{ n === 1 ? 'Reimprimir la etiqueta' : 'Reimprimir las ' + n + ' etiquetas' }}</button>
+            }
           </section>
         } @else {
           @if (avisoPc(); as a) {
@@ -221,7 +194,7 @@ const MS_ENTER_DE_LA_PERSONA = 800;
             @if (!mano || (a.falta && !enCurso())) { <p class="ro-pc" [class.ro-pc-no]="a.falta"><i class="pi pi-print" aria-hidden="true"></i> {{ a.texto }}</p> }
           }
           <!-- Sólo lector (como en la carga de traspaso): el campo se vacía al leer, y en el equipo de mano la siguiente caja no se pega a la anterior. -->
-          <app-scan-field [soloLector]="true" [compacto]="mano" [conTeclado]="!enCurso()" [conCamara]="!mano || !enCurso()"
+          <app-scan-field [soloLector]="true" [compacto]="mano" [rotulos]="rotulos" [conTeclado]="!enCurso()" [conCamara]="!mano || !enCurso()"
             [valor]="escaneo()" (valorChange)="escaneo.set($event)" (enter)="leer()"
             [etiqueta]="invitacion()" [placeholder]="invitacion()"
             [refocoTick]="refoco()" (sinCamara)="avisarSinCamara($event)" />
@@ -296,6 +269,16 @@ const MS_ENTER_DE_LA_PERSONA = 800;
                   </button>
                 </li>
               }
+            </ul>
+          </section>
+        }
+
+        @if (enEspera().length && !(mano && enCurso())) {
+          <section class="ro-carreta" aria-labelledby="ro-equipo-t">
+            <h3 id="ro-equipo-t" class="ro-bloque-t">Guardado sólo en este equipo · {{ enEspera().length }}</h3>
+            <p class="ro-falta">{{ senal.sinDesde() ? 'Se envían solos al volver la señal. No sigas esta orden en otro equipo.' : 'Se están enviando.' }}</p>
+            <ul class="ro-prods">
+              @for (x of enEspera(); track x.llave) { <li class="ro-prod"><span class="ro-prod-t">{{ x.nombre || x.sku }}</span><span class="ro-prod-n">{{ resumenEnCarreta(x).cantidad }}</span></li> }
             </ul>
           </section>
         }
@@ -598,15 +581,16 @@ const MS_ENTER_DE_LA_PERSONA = 800;
           </section>
         }
 
-        @if (!cerrada() && !enCarreta().length && hayRecibido()) {
+        @if (!cerrada() && !enCarreta().length && !enEspera().length && hayRecibido()) {
           <!-- Con productos del vale por recibir no es lo que sigue: queda al final, sin color. -->
           <button pButton type="button" class="ro-principal ro-cerrar" [class.ro-fijo]="mano && !faltaDelVale()" [outlined]="mano && faltaDelVale()"
-            [severity]="mano && faltaDelVale() ? 'secondary' : undefined" (click)="abrirCierre()">Cerrar recepción</button>
+            [severity]="mano && faltaDelVale() ? 'secondary' : undefined" [disabled]="!!senal.sinDesde()" (click)="abrirCierre()">Cerrar recepción</button>
+          @if (senal.sinDesde()) { <p class="ro-falta">Sin señal no se puede cerrar.</p> }
         }
       }
 
       <!-- [PQ.112.6] Antes de cerrar: lo recibido contra el vale de Kepler, renglón por renglón (DR29). -->
-      <p-dialog [visible]="revisandoCierre()" (visibleChange)="!$event && salirDelCierre()" [modal]="true" [draggable]="false"
+      <p-dialog [visible]="revisandoCierre() && !cierreConFaltantes()" (visibleChange)="!$event && salirDelCierre()" [modal]="true" [draggable]="false"
         header="Cerrar recepción" [style]="{ width: '34rem' }">
         @if (cierreVista(); as v) {
           <p class="ro-dlg">
@@ -793,6 +777,8 @@ const MS_ENTER_DE_LA_PERSONA = 800;
     .ro-carro { width: 100%; text-align: left; }
     .ro-carreta .ro-bloque-t { margin: 0; }
     .ro-pc { margin: 0; padding: var(--sp-1) 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .ro-pc b { color: var(--text-main); }
+    .ro-sin { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); color: var(--card-bg); background: var(--text-main); border: 1px solid transparent; border-radius: var(--r-md); }
     .ro-pc-no { color: var(--warn-soft-fg); font-weight: var(--fw-medium); }
     .ro-pie {
       position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2);
@@ -847,6 +833,7 @@ export class AndenRecibirOcComponent {
 
   /** El equipo de mano: el producto ocupa la pantalla, con las teclas de la app y sin el marco de la Suite. */
   readonly mano = esEquipoDeMano();
+  readonly rotulos = TECLADO;
   private readonly marco = inject(CountFocusService);
 
   readonly textoCaja = textoCaja;
@@ -890,22 +877,16 @@ export class AndenRecibirOcComponent {
       ? { texto: 'Las etiquetas salen en tu PC del andén.', falta: false }
       : { texto: 'Abre Recibir compra en la PC del andén con tu usuario: ahí salen las etiquetas.', falta: true };
   });
+  readonly nombreDelRollo = computed(() => this.rollosDeCaja.find((r) => r.value === this.rollo())?.label ?? '');
+  readonly cambiandoRollo = signal(false);
   readonly nombreSucursal = computed(() => warehouseName(this.sucursal()) || 'la sucursal');
+  readonly senal = inject(SenalDelAndenService);
+  readonly horaCorta = horaCorta;
 
   /** Lo último que se guardó, dicho en su lugar: en el equipo de mano el aviso flotante taparía el escaneo. */
   readonly guardado = signal<string | null>(null);
   readonly refoco = signal(0);
   readonly anuncio = signal('');
-
-  // ── las órdenes ──
-  readonly ocs = signal<OcsParaRecibirResponse | null>(null);
-  readonly cargandoOcs = signal(false);
-  readonly errorOcs = signal<string | null>(null);
-  readonly buscar = signal('');
-  readonly ocsVisibles = computed(() => {
-    // Filtra lo que trajo el servidor (con su tope declarado): un folio fuera de la lista se abre con Enter.
-    return filtrarPorBusqueda(this.ocs()?.ocs ?? [], this.buscar(), (o: OcParaRecibir) => [o.folio, o.proveedor_nombre]);
-  });
 
   // ── la orden abierta ──
   readonly folio = signal<string | null>(null);
@@ -928,6 +909,12 @@ export class AndenRecibirOcComponent {
     if (d.vale) return `Vale ${d.vale.folio}`;
     return d.vales ? `Tiene ${d.vales} vales en Kepler: cuenta lo que llegue` : 'Sin vale en Kepler: cuenta lo que llegue';
   });
+  readonly tituloDeLaOrden = computed(() => { const d = this.detalle(); return d ? proveedorCorto(d.proveedor_nombre) : this.errorOc() ? 'Orden de compra' : 'Abriendo la orden…'; });
+  readonly subDeLaOrden = computed(() => [`OC ${this.folio()}`, this.mano ? '' : this.nombreSucursal(), this.textoVale()].filter(Boolean).join(' · '));
+  /** A dónde regresa «←»: a la lista de donde se abrió. */
+  readonly deDonde = computed(() => { const x = this.porDondeIba(); return x?.buscar ? 'Búsqueda' : x?.estado ? NOMBRE_DEL_ESTADO[x.estado] : 'Recibir compra'; });
+  /** Lo que se puede leer en la orden, por si se va la señal. */
+  private lecturas: LecturasDeLaOcResponse['lecturas'] | null = null;
   readonly tambienReciben = computed(() =>
     (this.recibido()?.recibiendo ?? []).filter((g) => !g.soy_yo).map((g) => g.usuario).join(', ') || null);
 
@@ -940,7 +927,9 @@ export class AndenRecibirOcComponent {
   readonly carreta = signal<Carreta>(CARRETA_VACIA);
   /** El producto al frente: el que se escaneó al último o el que se tocó en la carreta. */
   readonly enCurso = computed(() => this.carreta().productos.find((p) => p.llave === this.carreta().activo) ?? null);
-  readonly enCarreta = computed(() => this.carreta().productos.filter(tieneAlgo));
+  readonly enCarreta = computed(() => this.carreta().productos.filter((p) => tieneAlgo(p) && !p.apartado));
+  /** Lo que se guardó sin señal: se envía solo. */
+  readonly enEspera = computed(() => this.carreta().productos.filter((p) => p.apartado));
   readonly otrosEnCarreta = computed(() => this.enCarreta().filter((p) => p.llave !== this.carreta().activo));
   readonly resumenEnCarreta = resumenEnCarreta;
   private readonly auth = inject(AuthService);
@@ -1026,7 +1015,7 @@ export class AndenRecibirOcComponent {
   /** Lo que falló al leer un código: va junto al campo de escaneo, haya o no un producto al frente. */
   readonly errorLectura = signal<string | null>(null);
   /** Lo que disparó el lector mientras el servidor contestaba. */
-  private enEspera: string[] = [];
+  private porLeer: string[] = [];
   private readonly rafaga = new RafagaDelLector();
 
   // ── cerrar la recepción ([PQ.112.6]) ──
@@ -1037,6 +1026,8 @@ export class AndenRecibirOcComponent {
   readonly resumenDelCierre = resumenDelCierre;
   readonly cierreVista = signal<CierreDeLaOcResponse | null>(null);
   readonly revisandoCierre = signal(false);
+  /** Falta algo y se está cerrando: la pregunta ocupa la pantalla. Ausente en el servidor anterior: queda el diálogo. */
+  readonly cierreConFaltantes = computed(() => { const v = this.cierreVista(); return this.revisandoCierre() && v?.faltan?.length && !v.cierre ? v : null; });
   readonly cargandoCierre = signal(false);
   readonly errorCierre = signal<string | null>(null);
   readonly cerrando = signal(false);
@@ -1106,6 +1097,9 @@ export class AndenRecibirOcComponent {
       effect(() => { if (this.folio()) this.marco.entrar(); else this.marco.salir(); });
       inject(DestroyRef).onDestroy(() => this.marco.salir());
     }
+    // Sin señal, con una orden abierta se vuelve a preguntar solo; al volver, sale lo que se guardó en el equipo.
+    effect(() => { if (this.senal.intento()) untracked(() => { if (this.folio() && !this.guardando()) void this.cargarOc(true); }); });
+    effect(() => { if (this.senal.sinDesde() == null && this.sucursal()) untracked(() => void this.enviarPendientes()); });
   }
 
   /** En la PC: lo guardado en el teléfono de la misma persona sale aquí, una vez por envío. */
@@ -1122,7 +1116,6 @@ export class AndenRecibirOcComponent {
     this.errorSucursales.set(null);
     try {
       this.permitidas.set((await firstValueFrom(this.api.sucursales())).sucursales);
-      if (this.sucursal()) void this.cargarOcs();
       this.reabrirOrden();
     } catch (e) {
       this.errorSucursales.set(motivoHttp(e as ErrorHttpLike, 'cargar tus sucursales'));
@@ -1132,6 +1125,7 @@ export class AndenRecibirOcComponent {
   elegirRollo(r: RolloDeCaja): void {
     recordarRolloDeCaja(r);
     this.rollo.set(rolloDeCaja());
+    this.cambiandoRollo.set(false);
   }
 
   /** La orden que este equipo tenía abierta (el equipo de mano recargó la página): se vuelve a abrir sola. */
@@ -1154,32 +1148,7 @@ export class AndenRecibirOcComponent {
 
   elegirSucursal(codigo: string): void {
     this.elegida.set(codigo);
-    void this.cargarOcs();
     this.reabrirOrden();
-  }
-
-  async cargarOcs(): Promise<void> {
-    const s = this.sucursal();
-    if (!s) return;
-    this.cargandoOcs.set(true);
-    this.errorOcs.set(null);
-    try {
-      this.ocs.set(await firstValueFrom(this.api.ocs(s)));
-    } catch (e) {
-      this.errorOcs.set(motivoHttp(e as ErrorHttpLike, 'cargar las órdenes'));
-    } finally {
-      this.cargandoOcs.set(false);
-      this.refoco.update((n) => n + 1);
-    }
-  }
-
-  abrirBuscado(): void {
-    const q = this.buscar().trim();
-    if (!q) return;
-    const v = this.ocsVisibles();
-    if (v.length === 1) return this.abrirOc(v[0].folio);
-    const exacta = v.find((o) => o.folio.toLowerCase() === q.toLowerCase());
-    this.abrirOc(exacta ? exacta.folio : q);
   }
 
   abrirOc(folio: string): void {
@@ -1191,7 +1160,9 @@ export class AndenRecibirOcComponent {
     this.cierreVista.set(null);
     this.aviso.set(null);
     this.errorLectura.set(null);
-    this.enEspera = [];
+    this.revisandoCierre.set(false);
+    this.porLeer = [];
+    this.lecturas = null;
     // Lo escaneado de esta orden que quedó en el equipo (otra visita, o la página se recargó), y la orden queda recordada.
     const usuario = this.usuario();
     const sucursal = this.sucursal();
@@ -1204,6 +1175,26 @@ export class AndenRecibirOcComponent {
       this.carreta.set(CARRETA_VACIA);
     }
     void this.cargarOc();
+    void this.bajarLecturas(folio);
+  }
+
+  /** Todo lo que se puede leer en la orden, para seguir si se va la señal. Si no baja, sólo no se podrá leer sin señal. */
+  private async bajarLecturas(f: string): Promise<void> {
+    const s = this.sucursal();
+    if (!s) return;
+    try {
+      const { lecturas } = await firstValueFrom(this.api.lecturas(f, s));
+      if (this.folio() !== f) return;
+      this.lecturas = lecturas;
+      this.copiarAlEquipo();
+    } catch {
+      /* se intenta otra vez al volver a abrirla */
+    }
+  }
+
+  private copiarAlEquipo(): void {
+    const [u, s, f, detalle, recibido] = [this.usuario(), this.sucursal(), this.folio(), this.detalle(), this.recibido()];
+    if (u && s && f && detalle && recibido && this.lecturas) guardarOrden(localStorage, u, s, f, { detalle, recibido, lecturas: this.lecturas });
   }
 
   /** Salir con cajas sin guardar las pierde: se pregunta en la pantalla, con «Guardar» a la mano (ley 13). */
@@ -1217,14 +1208,26 @@ export class AndenRecibirOcComponent {
     this.folio.set(null);
     this.carreta.set(CARRETA_VACIA);
     this.aviso.set(null);
-    void this.cargarOcs();
   }
 
   private hayAlgoSinGuardar(): boolean {
     return this.enCarreta().length > 0;
   }
 
-  private usuario(): string | null {
+  /** Se lee del equipo cada vez que se vuelve a la lista. */
+  readonly sinGuardar = computed<ReadonlyMap<string, SinGuardarEnElEquipo>>(() => {
+    this.enviados();
+    const usuario = this.usuario();
+    const sucursal = this.sucursal();
+    if (this.folio() || !usuario || !sucursal) return new Map<string, SinGuardarEnElEquipo>();
+    try { return sinGuardarEnElEquipo(localStorage, usuario, sucursal); } catch { return new Map<string, SinGuardarEnElEquipo>(); }
+  });
+  /** Avanza cuando sale algo de lo guardado en el equipo. */
+  private readonly enviados = signal(0);
+  private enviando = false;
+  readonly porDondeIba = signal<PorDondeIba | null>(null);
+
+  usuario(): string | null {
     const u = this.auth.user?.() as { sub?: unknown; username?: unknown } | null | undefined;
     const x = u?.sub ?? u?.username;
     return typeof x === 'string' || typeof x === 'number' ? String(x) : null;
@@ -1283,21 +1286,37 @@ export class AndenRecibirOcComponent {
     if (!f || !s) return;
     if (!silencioso) this.errorOc.set(null);
     try {
-      const [d, r] = await Promise.all([firstValueFrom(this.api.oc(f, s)), firstValueFrom(this.api.recibido(f, s))]);
+      const [d, r] = await Promise.all([firstValueFrom(this.api.oc(f, s).pipe(timeout(TOPE.lectura))), firstValueFrom(this.api.recibido(f, s).pipe(timeout(TOPE.lectura)))]);
+      this.senal.contesto();
       if (this.folio() !== f) return;
       this.detalle.set(d);
       this.recibido.set(r);
       this.ponerAlDia(d, trasRechazo);
       this.errorOc.set(null);
       this.sinActualizar.set(false);
+      this.copiarAlEquipo();
+      if (!this.lecturas && silencioso) void this.bajarLecturas(f);
     } catch (e) {
+      const sinSenal = this.senal.fallo(e);
       if (this.folio() !== f) return;
+      if (sinSenal && !this.detalle() && this.deLaCopia(f, s)) return;
       if (silencioso) this.sinActualizar.set(true);
       else this.errorOc.set(motivoHttp(e as ErrorHttpLike, 'cargar la orden'));
     }
     // Si otra persona la cerró, se ve aquí en la siguiente vuelta. Sin esto, la orden se sigue viendo abierta (no se pierde nada:
     // el servidor rechaza registrar en una recepción cerrada).
     if (!this.revisandoCierre()) await this.cargarCierre(true);
+  }
+
+  /** Sin señal, la orden como se vio la última vez en este equipo. */
+  private deLaCopia(f: string, s: string): boolean {
+    const u = this.usuario();
+    const copia = u ? leerOrden(localStorage, u, s, f) : null;
+    if (!copia) return false;
+    this.detalle.set(copia.dato.detalle);
+    this.recibido.set(copia.dato.recibido);
+    this.lecturas = copia.dato.lecturas;
+    return true;
   }
 
   /** Lo que falta de los productos abiertos, con lo que otra persona ya registró (o con el vale que cambió). */
@@ -1357,8 +1376,31 @@ export class AndenRecibirOcComponent {
     this.refoco.update((n) => n + 1);
   }
 
+  /** Qué pasó con lo que falta: seguir escaneando, dejarla abierta, o cerrarla diciéndolo. */
+  async contestarFaltantes(r: QueConLoQueFalta): Promise<void> {
+    const f = this.folio();
+    const s = this.sucursal();
+    if (r === 'escanear') { this.salirDelCierre(); return; }
+    if (r !== 'despues') { await this.cerrarRecepcion(r); return; }
+    if (!f || !s || this.cerrando()) return;
+    this.cerrando.set(true);
+    this.errorCierre.set(null);
+    try {
+      await firstValueFrom(this.api.vieneDespues(f, { sucursal: s, request_key: this.llaveDespues }));
+      this.llaveDespues = uuidV4();
+      this.toast?.add({ severity: 'success', summary: 'Se queda en Recibiendo', detail: `OC ${f}`, life: 4000 });
+      this.cerrarOc(true);
+    } catch (e) {
+      this.errorCierre.set(motivoHttp(e as ErrorHttpLike, 'dejar la orden abierta'));
+    } finally {
+      this.cerrando.set(false);
+    }
+  }
+  /** La misma mientras no conteste. */
+  private llaveDespues = uuidV4();
+
   /** Cerrar manda la confirmación sólo si la pantalla mostró diferencias; si aparecieron otras, el servidor se niega y se releen. */
-  async cerrarRecepcion(): Promise<void> {
+  async cerrarRecepcion(faltantes?: 'sin_etiqueta' | 'no_llegaron'): Promise<void> {
     const f = this.folio();
     const s = this.sucursal();
     const plan = this.planCierre();
@@ -1366,12 +1408,14 @@ export class AndenRecibirOcComponent {
     this.cerrando.set(true);
     this.errorCierre.set(null);
     try {
-      const v = await firstValueFrom(this.api.cerrar(f, { sucursal: s, confirmo_diferencias: plan.conDiferencias }));
+      const v = await firstValueFrom(this.api.cerrar(f, { sucursal: s, confirmo_diferencias: plan.conDiferencias, ...(faltantes ? { faltantes } : {}) }));
       this.cierreVista.set(v);
       this.revisandoCierre.set(false);
       this.toast?.add({ severity: 'success', summary: 'Recepción cerrada', detail: `OC ${f}`, life: 4000 });
       this.anuncio.set('Recepción cerrada.');
-      void this.cargarOc(true);
+      // Con el servidor anterior (sin `faltan`) no hay pantalla de la orden hecha: se queda en la recepción cerrada.
+      if (v.faltan) { this.porDondeIba.set({ sucursal: s, estado: null, buscar: '', folio: f, ver: 'hecha' }); this.cerrarOc(true); }
+      else void this.cargarOc(true);
     } catch (e) {
       this.errorCierre.set(motivoHttp(e as ErrorHttpLike, 'cerrar la recepción'));
       if ((e as { status?: number })?.status === 409) await this.cargarCierre(true);
@@ -1392,7 +1436,7 @@ export class AndenRecibirOcComponent {
     this.escaneo.set('');
     this.guardado.set(null);
     // También lo que se dispara mientras se guarda: se lee en cuanto termine.
-    if (this.leyendo() || this.guardando()) { this.enEspera.push(codigo); return; }
+    if (this.leyendo() || this.guardando()) { this.porLeer.push(codigo); return; }
     this.aviso.set(null);
     this.errorLectura.set(null);
     // El código de un producto que ya está en la carreta suma una caja ahí sin preguntar al servidor: así aguanta la ráfaga,
@@ -1406,14 +1450,31 @@ export class AndenRecibirOcComponent {
     }
     this.leyendo.set(true);
     try {
-      const r = await firstValueFrom(this.api.leer(f, s, codigo));
+      // Sin señal no se espera al servidor si el código está entre los de la orden.
+      const local = this.senal.sinDesde() != null ? this.sinPreguntar(codigo) : null;
+      const r = local ?? await firstValueFrom(this.api.leer(f, s, codigo).pipe(timeout(TOPE.lectura)));
+      if (!local) this.senal.contesto();
       if (this.folio() === f) this.resolver(r, codigo);
     } catch (e) {
-      this.errorLectura.set(motivoHttp(e as ErrorHttpLike, 'leer el código'));
+      const local = this.senal.fallo(e) && this.folio() === f ? this.sinPreguntar(codigo) : null;
+      if (local) { this.resolver(local, codigo); return; }
+      this.errorLectura.set(this.senal.sinDesde() != null && this.lecturas ? 'Este código no está en la orden. Aparta la caja y pásala cuando vuelva la señal.' : motivoHttp(e as ErrorHttpLike, 'leer el código'));
       this.anuncio.set('No se pudo leer el código.');
     } finally {
       this.terminarLectura();
     }
+  }
+
+  /** De qué producto es, con lo que este equipo ya sabe de la orden y lo que tiene guardado sin enviar. */
+  private sinPreguntar(codigo: string | null, sku?: string): LecturaEnLaOc | null {
+    const d = this.detalle();
+    const r = !this.lecturas ? null : codigo != null ? leerSinSenal(this.lecturas, codigo) : productoSinSenal(this.lecturas, sku ?? '');
+    if (!r || !d) return null;
+    const aqui = this.enEspera().filter((p) => skuComparable(p.sku) === skuComparable(r.sku)).reduce((n, p) => {
+      if (vaPorKilo(p)) { const k = leerKilos(p.kilos); return n + (k.ok ? k.kilos : 0); }
+      return n + cajasARegistrar(p) * (p.caja?.uxc ?? 0) + (p.sueltas ?? 0);
+    }, 0);
+    return conLoQueFalta(r, d, aqui);
   }
 
   /** Enter con el campo vacío: la cantidad ya está y la fecha también, así que guarda sin buscar el botón. */
@@ -1436,13 +1497,13 @@ export class AndenRecibirOcComponent {
   private terminarLectura(): void {
     this.leyendo.set(false);
     this.volverAlEscaneo();
-    if (!this.enEspera.length) return;
+    if (!this.porLeer.length) return;
     if (this.aviso() || this.errorLectura()) {
       const falta = this.soltarEspera();
       this.errorLectura.update((e) => (e ? `${e} ${falta}` : falta));
       return;
     }
-    this.leerCodigo(this.enEspera.shift()!);
+    this.leerCodigo(this.porLeer.shift()!);
   }
 
   /**
@@ -1561,7 +1622,8 @@ export class AndenRecibirOcComponent {
     if (!f || !s || this.leyendo()) return;
     this.leyendo.set(true);
     try {
-      const r = await firstValueFrom(this.api.producto(f, s, sku));
+      const r = (this.senal.sinDesde() != null ? this.sinPreguntar(null, sku) : null)
+        ?? await firstValueFrom(this.api.producto(f, s, sku).pipe(timeout(TOPE.lectura))).catch((e: unknown) => { const local = this.senal.fallo(e) ? this.sinPreguntar(null, sku) : null; if (!local) throw e; return local; });
       if (this.folio() !== f) return;
       this.resolver(r, codigo, ambiguo);
       this.subirAlCampo();
@@ -1867,33 +1929,39 @@ export class AndenRecibirOcComponent {
     if (!r.ok) { this.errorGuardar.set(r.motivo); return false; }
     if (faltaDecirCuantas(p)) { this.preguntar('guardar'); return false; }
     let quedo = false;
+    const yaSinSenal = this.senal.sinDesde() != null;
     this.guardando.set(true);
     this.errorGuardar.set(null);
     const llave = p.llave.toLowerCase();
     this.llavesDeAqui.add(llave);
     try {
-      const res = await firstValueFrom(this.api.registrar(f, r.pedido));
+      const res = await firstValueFrom(this.api.registrar(f, r.pedido).pipe(timeout(TOPE.escritura)));
       const que = this.textoCantidad({ cajas: res.cajas.length, sueltas: res.recibido.sueltas ?? 0, kilos: res.recibido.kilos, unidad_base: p.unidad_base });
       const deQue = `${que} de ${res.recibido.nombre ?? res.recibido.sku}`;
       if (this.mano) this.guardado.set(`Guardado: ${deQue}`);
       else this.toast?.add({ severity: 'success', summary: 'Guardado', detail: deQue, life: 3000 });
       this.anuncio.set(`Guardado: ${que}.`);
-      // E2b: terminado el producto, sus etiquetas salen solas a la TSC de la PC (una por caja).
-      if (this.imprimeAqui && res.etiquetas.length && !this.impresas.has(llave)) {
-        this.impresas.add(llave);
-        this.ultimaTanda.set({ nombre: res.recibido.nombre ?? res.recibido.sku, etiquetas: res.etiquetas });
-        imprimirEtiquetasRecepcion(res.etiquetas);
-      } else if (!this.imprimeAqui && res.etiquetas.length && res.pcs_imprimiendo === 0) {
-        // En el teléfono sin PC abierta: lo guardado quedó, pero sus etiquetas no salieron en ningún lado.
-        this.toast?.add({ severity: 'warn', summary: 'Sin etiquetas', detail: `No hay PC abierta con tu usuario: las etiquetas de ${res.recibido.nombre ?? res.recibido.sku} no salieron.`, life: 8000 });
-      }
+      this.salenSusEtiquetas(res, llave);
       this.carreta.update((c) => quitar(c, p.llave));
       this.cajaEditada.set(null);
+      this.senal.contesto();
       void this.cargarOc(true);
       this.subirAlCampo();
       quedo = true;
       return true;
     } catch (e) {
+      // Ya se sabía que no hay señal: se queda en el equipo, se envía solo al volver y se sigue escaneando.
+      if (this.senal.fallo(e) && yaSinSenal) {
+        this.carreta.update((c) => apartar(c, p.llave));
+        this.cajaEditada.set(null);
+        const que = `${resumenEnCarreta(p).cantidad} de ${p.nombre ?? p.sku}`;
+        if (this.mano) this.guardado.set(`Guardado en este equipo: ${que}`);
+        else this.toast?.add({ severity: 'info', summary: 'Guardado en este equipo', detail: que, life: 3000 });
+        this.anuncio.set(`Guardado en este equipo: ${que}.`);
+        this.subirAlCampo();
+        quedo = true;
+        return true;
+      }
       const estado = (e as { status?: number })?.status ?? 0;
       const sinSaber = estado === 0 || estado >= 500;
       // Lo que se disparó mientras tanto no se lee encima del error: se pide otra vez.
@@ -1912,10 +1980,74 @@ export class AndenRecibirOcComponent {
     }
   }
 
+  /** E2b: terminado el producto, sus etiquetas salen solas a la TSC de la PC (una por caja). */
+  private salenSusEtiquetas(res: RegistrarRecibidoResponse, llave: string): void {
+    const nombre = res.recibido.nombre ?? res.recibido.sku;
+    if (this.imprimeAqui && res.etiquetas.length && !this.impresas.has(llave)) {
+      this.impresas.add(llave);
+      this.ultimaTanda.set({ nombre, etiquetas: res.etiquetas });
+      imprimirEtiquetasRecepcion(res.etiquetas);
+    } else if (!this.imprimeAqui && res.etiquetas.length && res.pcs_imprimiendo === 0) {
+      // En el teléfono sin PC abierta: lo guardado quedó, pero sus etiquetas no salieron en ningún lado.
+      this.toast?.add({ severity: 'warn', summary: 'Sin etiquetas', detail: `No hay PC abierta con tu usuario: las etiquetas de ${nombre} no salieron.`, life: 8000 });
+    }
+  }
+
+  /**
+   * Lo que se guardó sin señal sale solo al volver, de esta orden y de las otras de este equipo, con la misma llave: si ya había
+   * quedado, no se repite. ⛔ Lo que el servidor rechaza no se tira: se queda en su orden, con el motivo a la vista.
+   */
+  private async enviarPendientes(): Promise<void> {
+    const u = this.usuario();
+    const s = this.sucursal();
+    if (!u || !s || this.enviando) return;
+    this.enviando = true;
+    try {
+      for (const f of this.conPendientes(u, s)) {
+        const abierta = (): boolean => this.folio() === f;
+        const k = llaveDeCarreta(u, s, f);
+        const carreta = (): Carreta => (abierta() ? this.carreta() : deTexto(this.leerDelEquipo(k)));
+        const cambiar = (que: (c: Carreta) => Carreta): void => {
+          if (abierta()) { this.carreta.update(que); return; }
+          const c = que(carreta());
+          if (c.productos.length) this.escribirEnEquipo(k, aTexto(c)); else this.borrarDelEquipo(k);
+        };
+        for (const p of porEnviar(carreta())) {
+          if (this.guardando()) return;
+          const r = armarPedido(p, s);
+          const llave = p.llave.toLowerCase();
+          this.llavesDeAqui.add(llave);
+          try {
+            if (!r.ok) throw { status: 400, error: { message: r.motivo } };
+            const res = await firstValueFrom(this.api.registrar(f, r.pedido).pipe(timeout(TOPE.escritura)));
+            cambiar((c) => quitar(c, p.llave));
+            this.salenSusEtiquetas(res, llave);
+          } catch (e) {
+            if (this.senal.fallo(e)) return;
+            cambiar((c) => ({ ...c, productos: c.productos.map((x) => (x.llave === p.llave ? { ...x, apartado: undefined, sinRespuesta: undefined } : x)) }));
+            this.toast?.add({ severity: 'error', summary: `No se guardó ${p.nombre ?? p.sku}`, detail: `OC ${f}. ${motivoHttp(e as ErrorHttpLike, 'guardar lo recibido')}`, sticky: true });
+          }
+          this.enviados.update((n) => n + 1);
+        }
+        if (abierta()) void this.cargarOc(true);
+      }
+    } finally {
+      this.enviando = false;
+    }
+  }
+
+  private conPendientes(u: string, s: string): string[] {
+    try {
+      const f = this.folio();
+      const deOtras = [...sinGuardarEnElEquipo(localStorage, u, s)].filter(([x, g]) => x !== f && g.listos).map(([x]) => x);
+      return f && porEnviar(this.carreta()).length ? [f, ...deOtras] : deOtras;
+    } catch { return []; }
+  }
+
   /** Quita lo que se disparó y no se alcanzó a leer, y dice que se pase otra vez. */
   private soltarEspera(): string {
-    const n = this.enEspera.length;
-    this.enEspera = [];
+    const n = this.porLeer.length;
+    this.porLeer = [];
     return !n ? '' : `${n === 1 ? 'Otra lectura no se contó: pásala' : `Otras ${n} lecturas no se contaron: pásalas`} otra vez.`;
   }
 
@@ -1937,6 +2069,34 @@ export class AndenRecibirOcComponent {
       this.sacarEtiquetas(await firstValueFrom(this.api.etiquetas(x.id, llave)), llave);
     } catch (e) {
       this.toast?.add({ severity: 'error', summary: 'No salieron', detail: motivoHttp(e as ErrorHttpLike, 'mandar las etiquetas'), life: 8000 });
+    } finally {
+      this.etiquetando.set(null);
+    }
+  }
+
+  /** Cuántas etiquetas hay de la orden cerrada; 0 si no se ven todos sus renglones: no se promete un total que no se conoce. */
+  readonly cajasConEtiqueta = computed(() => { const r = this.recibido(); return !r || r.has_more ? 0 : r.renglones.reduce((n, x) => n + (x.estado === 'anulada' ? 0 : x.cajas), 0); });
+
+  /** Todas otra vez, producto por producto. Se detiene en el primero que falle, y lo dice. */
+  async etiquetasDeTodo(): Promise<void> {
+    if (this.etiquetando()) return;
+    const vez = Date.now();
+    const todas: EtiquetaCajaRecepcion[] = [];
+    try {
+      for (const x of (this.recibido()?.renglones ?? []).filter((y) => y.estado !== 'anulada' && y.cajas > 0)) {
+        this.etiquetando.set(x.id);
+        const llave = `reimp-${x.id}-${vez}`.toLowerCase();
+        this.llavesDeAqui.add(llave);
+        const r = await firstValueFrom(this.api.etiquetas(x.id, llave));
+        todas.push(...r.etiquetas);
+        if (!this.imprimeAqui && !r.pcs_imprimiendo) { this.sacarEtiquetas(r, llave); return; }
+      }
+      // En la PC salen en un solo envío a la impresora; en el teléfono ya se mandaron.
+      if (this.imprimeAqui) imprimirEtiquetasRecepcion(todas);
+      else this.toast?.add({ severity: 'success', summary: 'Mandadas a tu PC', detail: `${todas.length} etiquetas`, life: 3000 });
+      this.anuncio.set(`${todas.length} etiquetas.`);
+    } catch (e) {
+      this.toast?.add({ severity: 'error', summary: this.imprimeAqui || !todas.length ? 'No salieron las etiquetas' : 'No salieron todas', detail: motivoHttp(e as ErrorHttpLike, 'mandar las etiquetas'), life: 8000 });
     } finally {
       this.etiquetando.set(null);
     }

@@ -16,11 +16,10 @@ import {
   type CajaYaRecibida,
   type CorregirFechaDeLoRecibidoRequest,
   type LecturaEnLaOc,
+  type LecturasDeLaOcResponse,
   type LoRecibidoEnLaOcResponse,
   type LigarCodigoRequest,
-  type OcParaRecibir,
   type OcParaRecibirDetalle,
-  type OcsParaRecibirResponse,
   type ProductoDeLaOc,
   type ProductoEnElVale,
   type ProductoParaCaja,
@@ -34,8 +33,7 @@ import {
 } from '@megadulces/contracts';
 import { AREA_RECEPCION } from './recepcion-por-oc.area';
 import { RecepcionEtiquetasGateway } from './recepcion-etiquetas.gateway';
-import { kdiiPorCodigo } from '../shared/kdii-lectura';
-import { SQL_OC_ABIERTA } from '../commercial-replenishment/oc-abiertas';
+import { kdiiPorCodigo, kdiiPorSku } from '../shared/kdii-lectura';
 import { resolverLecturaEnLaOc, type LigaViva } from './recepcion-por-oc.lectura';
 import { mesPasado, ReceivingBoxesService } from './receiving-boxes.service';
 import { conteoDelEnvio, enConflictoConElVale, esKilo, leerValeDeLaOc, mismoSku, productosDelVale, type ValeLeido } from './vale-de-la-oc';
@@ -48,8 +46,6 @@ export interface QuienPide {
   supervisa: boolean;
 }
 
-/** Cuántas OC abiertas se listan en el andén; más que eso se busca por folio. */
-export const MAX_OCS_PARA_RECIBIR = 50;
 const MAX_MOTIVO = 300;
 /** El acto ya dice por qué: no se le pide a quien recibe que lo escriba (ley 13). */
 const MOTIVO_FECHA = 'La fecha se anotó mal al recibir';
@@ -118,31 +114,6 @@ export class RecepcionPorOcService {
     };
   }
 
-  /** `GET commercial/receiving/oc?sucursal=` — las OC abiertas de la sucursal, la más reciente primero. */
-  async ocs(sucursalRaw: string): Promise<OcsParaRecibirResponse> {
-    const sucursal = this.sucursal(sucursalRaw);
-    await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
-    const tenantId = this.tenantCtx.requireTenantId();
-    return this.tenantKnex.run(async (trx) => {
-      const { rows } = await trx.raw(
-        `SELECT o.folio, to_char(o.doc_date, 'YYYY-MM-DD') AS doc_date, NULLIF(btrim(o.proveedor_nombre), '') AS proveedor_nombre,
-                (SELECT count(DISTINCT btrim(l.sku))::int FROM analytics.erp_purchase_doc_lines l
-                  WHERE l.tenant_id = o.tenant_id AND l.doctype = ? AND l.sucursal = o.sucursal AND l.folio = o.folio) AS productos,
-                (SELECT count(DISTINCT s.sku)::int FROM commercial.receiving_scan_lines s
-                  WHERE s.sucursal = o.sucursal AND s.oc_folio = o.folio AND s.estado = 'vigente' AND NOT s.fuera_de_oc) AS recibidos
-           FROM analytics.erp_purchase_orders o
-          WHERE o.tenant_id = ? AND o.sucursal = ? AND ${SQL_OC_ABIERTA}
-          ORDER BY o.doc_date DESC, o.folio DESC
-          LIMIT ?`,
-        [OC_DOCTYPE, tenantId, sucursal, MAX_OCS_PARA_RECIBIR + 1],
-      );
-      const ocs = (rows as OcParaRecibir[]).slice(0, MAX_OCS_PARA_RECIBIR).map((r) => ({
-        ...r, productos: Number(r.productos), recibidos: Number(r.recibidos),
-      }));
-      return { sucursal, ocs, tope: MAX_OCS_PARA_RECIBIR, has_more: rows.length > MAX_OCS_PARA_RECIBIR };
-    });
-  }
-
   /**
    * `GET commercial/receiving/oc/:folio?sucursal=` — la OC para recibir. Se abre aunque ya esté cerrada en Kepler: en
    * sombra Recepción puede capturar la orden de entrada antes de terminar de escanear, y la OC deja de estar «abierta».
@@ -201,6 +172,49 @@ export class RecepcionPorOcService {
     const codigo = this.codigo(codigoRaw);
     await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
     return this.tenantKnex.run((trx) => this.leerEn(trx, sucursal, folio, codigo));
+  }
+
+  /** `GET commercial/receiving/oc/:folio/readings?sucursal=` — los códigos de la orden, para escanear sin señal (DR46). */
+  async lecturas(folioRaw: string, sucursalRaw: string): Promise<LecturasDeLaOcResponse> {
+    const sucursal = this.sucursal(sucursalRaw);
+    const folio = this.folio(folioRaw);
+    await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
+    return this.tenantKnex.run(async (trx) => {
+      await this.cabeza(trx, sucursal, folio);
+      const pedidos = new Map((await this.renglones(trx, sucursal, folio)).map((r) => [mismoSku(r.sku), r]));
+      const v = await leerValeDeLaOc(trx, sucursal, folio);
+      const skus = [...new Set([...[...pedidos.values()].map((r) => r.sku), ...v.renglones.map((r) => r.sku.trim())])].filter(Boolean);
+      const fichas = await this.cajas.fichas(trx, sucursal, skus);
+      const delVale = v.vale ? productosDelVale(v.renglones, basePorSku(await this.recibidoPorSku(trx, sucursal, folio)), fichas) : new Map<string, ProductoEnElVale>();
+      const deKdii = new Map((await kdiiPorSku(trx, sucursal, fichas.map((f) => f.sku), { tresCompleta: true })).map((f) => [mismoSku(f.sku), f]));
+      const { rows: ligas } = await trx.raw(
+        `SELECT barcode, sku, estado FROM commercial.receiving_barcode_links WHERE sucursal = ? AND sku = ANY(?::text[]) AND estado IN ('pendiente', 'confirmado')`,
+        [sucursal, fichas.map((f) => f.sku)]);
+      const veces = new Map<string, number>();
+      const lecturas = fichas.map((f) => {
+        const k = deKdii.get(mismoSku(f.sku));
+        const suyos = [...(k ? [...k.base, ...k.dos, ...k.tres] : []), `C${f.sku}`].map((c) => String(c ?? '').trim().toUpperCase()).filter(Boolean);
+        const codigos = [...new Set(suyos)];
+        for (const c of codigos) veces.set(c, (veces.get(c) ?? 0) + 1);
+        const r = pedidos.get(mismoSku(f.sku));
+        const vale = delVale.get(mismoSku(f.sku));
+        const producto: LecturasDeLaOcResponse['lecturas'][number]['producto'] = {
+          tipo: 'producto', sku: f.sku, nombre: f.nombre ?? r?.nombre ?? null, unidad_pedida: r?.unidad || null, caja: f.caja ?? null, unidad_base: f.unidad_base,
+          liga_pendiente: false, fuera_de_oc: !r, vale: vale && v.vale ? { ...vale, folio: v.vale.folio } : null,
+        };
+        return { codigos, producto };
+      });
+      for (const l of ligas as LigaViva[]) {
+        const x = lecturas.find((y) => y.producto.sku === l.sku && !y.producto.liga_pendiente);
+        const c = l.barcode.trim().toUpperCase();
+        // La ficha de Kepler manda sobre la liga, como al leer con señal.
+        if (!x || veces.has(c)) continue;
+        veces.set(c, 1);
+        if (l.estado === 'confirmado') x.codigos.push(c);
+        else lecturas.push({ codigos: [c], producto: { ...x.producto, liga_pendiente: true } });
+      }
+      return { lecturas: lecturas.map((x) => ({ ...x, codigos: x.codigos.filter((c) => veces.get(c) === 1) })) };
+    });
   }
 
   /**
@@ -672,7 +686,7 @@ export class RecepcionPorOcService {
   private async asegurarAbierta(trx: Knex, tenantId: string, sucursal: string, folio: string): Promise<void> {
     await trx.raw('SELECT pg_advisory_xact_lock_shared(hashtext(?))', [llaveDelCierre(tenantId, sucursal, folio)]);
     const { rows } = await trx.raw(
-      `SELECT closed_by FROM commercial.purchase_entry_kepler_writes WHERE sucursal = ? AND oc_folio = ?`, [sucursal, folio]);
+      `SELECT closed_by FROM commercial.purchase_entry_kepler_writes WHERE sucursal = ? AND oc_folio = ? AND status <> 'anulado'`, [sucursal, folio]);
     if (rows.length) throw new ConflictException(`La recepción de esta OC ya la cerró ${rows[0].closed_by}: ya no se registra, ni se anula, ni se corrige nada.`);
   }
 

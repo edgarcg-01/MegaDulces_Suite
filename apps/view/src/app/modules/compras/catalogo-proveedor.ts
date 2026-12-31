@@ -23,14 +23,17 @@ export function nombrePropio(s: string | null | undefined): string {
 }
 
 /** Sufijos de razón social que no ayudan a reconocer al proveedor en una lista. */
-const RAZON_SOCIAL = /[\s,]+(S\.?\s?A\.?\s?P\.?\s?I\.?|S\.?\s?A\.?|S\.?\s?DE\s?R\.?\s?L\.?|S\.?\s?C\.?|S\.?\s?P\.?\s?R\.?)(\s+DE\s+C\.?\s?V\.?)?\.?\s*$/i;
+const RAZON_SOCIAL = /[\s,]+(S\.?\s?A\.?\s?P\.?\s?I\.?|S\.?\s?A\.?|S\.?\s?DE\s?R\.?\s?L\.?|S\.?\s?C\.?|S\.?\s?P\.?\s?R\.?(?:\s+DE\s+R\.?\s?L\.?)?)(\s+DE\s+C\.?\s?V\.?)?\.?\s*$/i;
 
-/** "DULCES LA ROSA, S.A. DE C.V." → "Dulces la Rosa". */
-export function nombreProveedor(s: string | null | undefined): string {
+/** "DULCES LA ROSA, S.A. DE C.V." → "DULCES LA ROSA", como lo dice Kepler. */
+export function sinRazonSocial(s: string | null | undefined): string {
   let t = (s ?? '').trim();
   for (let i = 0; i < 2 && RAZON_SOCIAL.test(t); i++) t = t.replace(RAZON_SOCIAL, '').trim();
-  return nombrePropio(t.replace(/[,.]+$/, ''));
+  return t.replace(/[,.]+$/, '');
 }
+
+/** "DULCES LA ROSA, S.A. DE C.V." → "Dulces la Rosa". */
+export const nombreProveedor = (s: string | null | undefined): string => nombrePropio(sinRazonSocial(s));
 
 const compacto = new Intl.NumberFormat('es-MX', { notation: 'compact', maximumFractionDigits: 1 });
 /** "$1.2 M" / "$85.4 mil" — para la barra de proveedores, donde el centavo no ayuda. */

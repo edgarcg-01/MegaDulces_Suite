@@ -10,6 +10,16 @@
 
 ## [Unreleased]
 
+### Added — Almacén › Entradas › Recibir compra: en qué va cada orden, qué sigue y a quién le toca (PQ.112.23 · 2026-12-31)
+- Al entrar se ve cuántas órdenes hay detenidas, recibiendo y por llegar. Primero salen las detenidas y las que te tocan a ti, con qué pasó, desde cuándo y su botón. Completadas y canceladas quedan a un clic.
+- Un solo buscador para todas: folio, proveedor, producto, código de barras o la etiqueta de una caja. Cada resultado dice por qué salió.
+- Una orden detenida dice con qué otra orden entró ya su mercancía. Compras contesta si es la misma; mientras tanto la Suite no la escribe en Kepler.
+- Al cerrar con faltantes se pregunta si están aquí, si vienen después o si no llegaron.
+- Una orden terminada dice si llegó completa contra lo pedido y abre su compra, su vale y su entrada.
+- Si llega un camión sin orden, Recepción avisa a Compras desde ahí mismo.
+- Compras › Reclamos de recepción: los avisos de recepción salen arriba y en la campana.
+- Sin conexión se sigue escaneando: se guarda en el equipo y se envía solo al volver la señal.
+- Internal: migración `pq112_23_en_que_va_cada_orden` (`commercial.receiving_order_events`; estado `anulado` en `commercial.purchase_entry_kepler_writes`). No muestra precios ni traspasos.
 ### Added — Almacén › Buscar y recontar: agregar otra ubicación, y los negativos entran solos (ICR.SEG.30 y ICR.SEG.31 · 2026-12-31)
 - Si la lista te manda a tienda y el producto también está en bodega o en otro anaquel, toca «Agregar otra ubicación», escanea o escribe el código y anota cuánto hay ahí. Se guarda todo junto y el sistema suma. Reemplaza a «Lo vi en otro lugar».
 - Si la pantalla se cierra antes de guardar, lo escrito se queda en el teléfono.
