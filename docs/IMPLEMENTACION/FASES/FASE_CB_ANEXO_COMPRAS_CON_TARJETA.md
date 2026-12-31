@@ -406,6 +406,37 @@ existen los cancela su equipo en Kepler: la Suite no los toca.
 **Presupuestos de 2027 (medido otra vez el 2026-12-31):** Kepler ya tiene 42 proyectos de 2027 en cada una de las 9 bases. De los
 24 que usan las compras con tarjeta falta **uno**, el `2-69-27-02`, en la 00 y la 06.
 
+### R2 (`[CB.118]`, 2026-12-31): qué tarjeta es cada una, de qué sucursal y quién la trae
+
+El pedido: *«sigue con qué tarjeta es cada una, sucursal y quién la tiene»*. Medido en `pg-prod`, sólo lectura, con el código real:
+
+| Pregunta | Quién la contesta hoy | Medición |
+|---|---|---|
+| Qué unidad o ruta es | El texto que Finanzas teclea en el gasto de Kepler | De 28 tarjetas, 8 nombran una sola y se propone; las demás nombran varias o ninguna: se dice cuáles y no se elige |
+| De qué sucursal | La sucursal de sus gastos en Kepler | 23 con 9 de cada 10 gastos o más en una; las otras 5 no se eligen solas |
+| **Quién la trae** | **Ningún sistema.** `logistics.vehicle_assignments` está vacía | Se pregunta siempre; nunca se propone |
+
+- **De dónde salen las tarjetas:** de la descarga del banco. Una nueva aparece sola con su primera compra; nadie las da de alta.
+- **Qué se guarda:** `finance.bank_card_assignments`, un tramo por vigencia: qué es, sucursal, quién (su clave de nómina; el nombre sólo
+  si no está en ella, o «se queda en la sucursal») y desde qué día. La base no deja dos dueños el mismo día, ni un número de
+  tarjeta completo, ni editar o borrar lo confirmado: un cambio cierra el tramo y una corrección lo anula.
+- **Qué cambia en las compras:** la sucursal confirmada manda sobre la deducida, y el reparto que se propone sólo se copia de gastos de esa
+  sucursal y de cuando la tarjeta ya era de esa unidad. Una compra vieja conserva lo que valía ese día. Sin nada confirmado, todo queda igual.
+- **Qué avisa:** la tarjeta que se usó después de su baja, y la de quien ya es baja en la nómina, salen primero.
+
+**Ficha de pantalla** (`/finanzas/bancos?view=tarjeta&lista=tarjetas`, tipo `catalogo`):
+
+1. **Ve, en orden:** cuántas faltan por confirmar; luego las que tienen un aviso, las que faltan (la más usada primero) y las confirmadas.
+2. **No ve:** los tramos anteriores ni la baja; están en la ventana de cada tarjeta.
+3. **Alcance:** un solo buscador (4 dígitos, unidad, sucursal o persona), orden por columna, total de lo que se ve y la búsqueda en la dirección.
+4. **Ligas:** desde una compra, «Decir quién la trae» abre su tarjeta y regresa a la misma compra con lo que ya se había elegido.
+5. **Le toca:** sí; la tarjeta es de Finanzas. Los vehículos siguen en Logística.
+6. **Sigue:** lo confirmado aparece en cada compra; al guardar se ofrece la siguiente por confirmar.
+7. **Distinto:** paga varias unidades, la trae alguien fuera de la nómina, cambió de manos, se escribió mal, se perdió o se volvió a usar.
+8. **Mejora:** tarjetas con dueño confirmado, de **0 a 28**.
+
+**NO MEDIDO:** cuánto tarda Finanzas en confirmar las 28, y si el reparto automático sube al confirmarlas.
+
 ---
 
 ## 7. Definición de Terminado
@@ -437,3 +468,4 @@ existen los cancela su equipo en Kepler: la Suite no los toca.
 | 2026-12-07 | Edgar fija la regla de PROCESO (*«sólo de aquí a que se suben los estados de cuenta en automático»*, *«basémonos en la ingeniería o en el proceso y no en los resultados»*): **el motor trabaja sobre lo que entra por la descarga automática del estado de cuenta** —para la 4166, desde que la cuenta usa el banco, el 1-nov— y nada más. Lo anterior no entra por diseño, no por lo que se haya medido de ello; el proceso de antes (la captura de Finanzas) es el que responde por su periodo | Edgar · Claude |
 | 2026-12-31 | Edgar firma la ficha del §6b: *«sí, empieza con las 63 facturas y débito/crédito»*. `[CB.114]` 🧪: la Suite reconoce 59 facturas más, escribe «28» y no duplica un gasto que ya existe. Al hacerlo se encuentra que 221 de las 285 compras escritas tienen otro gasto vivo por la misma factura: la compra entra por dos puertas, el vale y la tarjeta. Quedan para decidir `[CB.115]`–`[CB.117]` y la pausa de la escritura automática | Edgar · Claude |
 | 2026-12-31 | Edgar contesta las cinco: no se pausa, `[CB.114]` sube a prod (`f50587743`), sí al candado del vale, se queda el gasto que ya está en Kepler y su equipo cancela los dobles. `[CB.115]` y `[CB.116]` 🧪: contra Postgres real, 20 de 20, y los cuatro sabotajes salen en rojo. Hallazgo antes de empujar: la primera consulta del candado del vale tardaba 51 segundos con los datos de prod, y ninguna prueba con datos inventados lo veía; quedó en 0.1 s | Edgar · Claude |
+| 2026-12-31 | `[CB.114]`, `[CB.115]` y `[CB.116]` en prod (`e4afa0cc2`): 17 compras escritas con «28» y 17 pagos solos, todos vistos en Kepler; la lista de los 222 gastos dobles, entregada (`[CB.117]`). Edgar pide R2 y se programa `[CB.118]`. Hallazgo: ningún sistema dice quién trae cada tarjeta, y las que más se usan pagan varios camiones; por eso «qué es» es un texto que confirma una persona y no una liga a un vehículo | Edgar · Claude |

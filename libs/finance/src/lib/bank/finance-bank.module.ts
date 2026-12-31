@@ -33,6 +33,8 @@ import { ComprasTarjetaService } from './compras-tarjeta/compras-tarjeta.service
 import { ComprasTarjetaEscritorService } from './compras-tarjeta/compras-tarjeta.escritor.service';
 import { ComprasTarjetaAvisoService } from './compras-tarjeta/compras-tarjeta.aviso.service';
 import { ComprasTarjetaController } from './compras-tarjeta/compras-tarjeta.controller';
+import { TarjetasEmpresaService } from './compras-tarjeta/tarjetas-empresa.service';
+import { TarjetasEmpresaController } from './compras-tarjeta/tarjetas-empresa.controller';
 
 /**
  * CB.2 — Conciliación bancaria (ADR-033). Tablero de bancos sobre `finance.bank_*`:
@@ -83,7 +85,7 @@ import { ComprasTarjetaController } from './compras-tarjeta/compras-tarjeta.cont
  */
 @Module({
   imports: [BancosRealtimeModule, FinanceJobsModule, CajaRealtimeModule, FinanceExpenseProofsModule, FinancePaymentCalendarModule, FinanceCollectionDepositsModule],
-  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController, TraspasosKeplerController, CobrosTerminalKeplerController, CobrosClientesController, ComprasTarjetaController, EfectivoTiendaController, DepositosPorIdentificarController],
+  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController, TraspasosKeplerController, CobrosTerminalKeplerController, CobrosClientesController, ComprasTarjetaController, TarjetasEmpresaController, EfectivoTiendaController, DepositosPorIdentificarController],
   providers: [
     FinanceBankService, SheetSyncService, BankReconPorAvisoService, EstadoDeCuentaService, ComisionesKeplerService, ComisionesKeplerEscritorService,
     KeplerTraspasoSinkAdapter, TraspasosKeplerService, TraspasosKeplerAvisoService,
@@ -100,6 +102,8 @@ import { ComprasTarjetaController } from './compras-tarjeta/compras-tarjeta.cont
     // [CB.112] Las compras con tarjeta: leer y confirmar (dos globales), escribir (los tres escritores de los módulos
     // importados, como comisiones) y el oyente del worker (carga del banco + confirmación).
     ComprasTarjetaService, ComprasTarjetaEscritorService, ComprasTarjetaAvisoService,
+    // [CB.118] Qué tarjeta es cada una, de qué sucursal y quién la trae (dos globales; no escribe en Kepler).
+    TarjetasEmpresaService,
   ],
   exports: [FinanceBankService],
 })

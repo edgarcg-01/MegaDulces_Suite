@@ -308,16 +308,25 @@ export function proponerCompra(
     sucursalDeTarjeta: ReadonlyMap<string, Voto>; acreedorDeRfc: ReadonlyMap<string, Voto>; factura: FacturaDeLaCompra; anteriores: readonly GastoAnterior[];
     /** `[CB.114]` Los gastos de Kepler sin pagar que podrían ser el de esta compra, y las facturas del periodo para descartarlos. */
     sinPagar?: readonly DocumentoDeKepler[]; facturas?: readonly FacturaRecibida[];
+    /**
+     * `[CB.118]` La sucursal que Finanzas confirmó de esta tarjeta para el día de la compra; manda sobre la deducida. `desde`:
+     * si antes fue de otra unidad o sucursal, el día en que cambió. Sin confirmar (`null`), todo se deduce de la historia.
+     */
+    tarjeta?: { sucursal: string; desde: string | null } | null;
   },
 ): PropuestaCompra {
   const pendientes: string[] = [];
-  const sucursal = ctx.sucursalDeTarjeta.get(compra.tarjeta) ?? null;
+  const confirmada = ctx.tarjeta ?? null;
+  const sucursal = confirmada ? { valor: confirmada.sucursal, evidencia: 1, de: 1 } : ctx.sucursalDeTarjeta.get(compra.tarjeta) ?? null;
+  // ⛔ El reparto lleva proyecto y departamento de SU sucursal y de SU unidad: el de otra no se copia.
+  const anteriores = !confirmada ? ctx.anteriores
+    : ctx.anteriores.filter((g) => g.sucursal === confirmada.sucursal && (!confirmada.desde || g.tarjeta !== compra.tarjeta || g.fecha >= confirmada.desde));
   if (!sucursal) pendientes.push(`la tarjeta ••${compra.tarjeta} no tiene historia que diga su sucursal: elegirla`);
   const acreedor = ctx.acreedorDeRfc.get(compra.rfc) ?? null;
   if (!acreedor) pendientes.push('el RFC del comercio no tiene acreedor en Kepler: darlo de alta o elegirlo');
   if (ctx.factura.estado === 'varias') pendientes.push(`hay ${ctx.factura.candidatas.length} facturas posibles: elegir la de esta compra`);
   if (ctx.factura.estado === 'ninguna') pendientes.push('la factura del comercio no ha llegado: esperarla o confirmar «sin factura»');
-  const reparto = repartoPropuesto(compra, acreedor?.valor ?? null, ctx.anteriores);
+  const reparto = repartoPropuesto(compra, acreedor?.valor ?? null, anteriores);
   if (!reparto) pendientes.push('esta tarjeta no tiene un reparto anterior: repartir el gasto');
   else if (reparto.partes.some((p) => !esDelFrente(p))) pendientes.push('el reparto anterior no es de combustible ni casetas: esta compra la captura Finanzas');
   // [CB.114] ⛔ Lo primero de todo: ¿su gasto ya existe? Con varias posibles, sólo si TODAS lo tienen.

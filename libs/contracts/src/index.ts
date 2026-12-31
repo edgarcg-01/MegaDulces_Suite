@@ -103,6 +103,9 @@ export * from './http/depositos-por-identificar.contract';
 export * from './http/credito-depositos.contract';
 // `[CB.113]` Las compras con la tarjeta empresarial: lo que se propone, lo escrito y lo que espera a una persona.
 export * from './http/compras-tarjeta.contract';
+// `[CB.118]` Las tarjetas de la empresa: qué es cada una, de qué sucursal y quién la trae.
+export * from './http/tarjetas-empresa.contract';
+export * from './personas/nomina-vigente';
 // `[PGP.219]` El interés del crédito, calculado: saldo × tasa implícita del último cargo × días (DCR8/DCR10).
 export * from './finance/interes-del-credito.contract';
 // `[CSU.49]` El plazo para capturar en Kepler (5 días hábiles): uno solo para Bancos, Cortes y Facturas de contado.

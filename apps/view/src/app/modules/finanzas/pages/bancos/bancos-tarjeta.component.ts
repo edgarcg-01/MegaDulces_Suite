@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { CurrencyPipe } from '@angular/common';
+import { CurrencyPipe, Location } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -10,25 +10,31 @@ import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
 import { RadioButtonModule } from 'primeng/radiobutton';
 import { SelectModule } from 'primeng/select';
-import type { CompraTarjetaConEscrituraDto, ComprasTarjetaDto, ParteRepartoDto } from '@megadulces/contracts';
+import type { CompraTarjetaConEscrituraDto, ComprasTarjetaDto, ParteRepartoDto, TarjetaDeEmpresaDto, TarjetasDeEmpresaDto } from '@megadulces/contracts';
 
 import { AuthService } from '../../../../core/services/auth.service';
 import { Permission } from '../../../../core/constants/permissions';
 import { LoadStateComponent } from '../../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../../shared/components/freshness-pill/freshness-pill.component';
 import { MetricStripComponent } from '../../../../shared/components/metric-strip/metric-strip.component';
+import { SegmentedComponent, type SegOption } from '../../../../shared/components/segmented/segmented.component';
 import { SidePeekComponent } from '../../../../shared/components/side-peek/side-peek.component';
 import { motivoHttp } from '../../../almacen/shared/http-motivo';
 import { ComprasTarjetaApi } from '../../compras-tarjeta.service';
+import { TarjetasEmpresaApi } from '../../tarjetas-empresa.service';
 import {
   MESES_DE_HISTORIA, alCambiarSucursal, cifras, comoSeEscribio, cuerpo, deDondeSaleLaPropuesta, deFinanzas, dinero, distintivoDeReparto, dmy, eleccionCambio,
   eleccionInicial, eleccionTrasRecargar, encabezadoDeOpciones, enCamino, escritas, escrituraVisible, estadoDeCuentaHasta, facturaEnUnaLinea,
   facturaEnLaCelda, facturaFaltante, facturasPosibles, faltantes, filtrarPendientes, formasEnSucursal, lineaDeConfiguracion, motivoDeConfirmacion,
   ofrecerSinFactura, opcionesSinRepetir, partesElegidas, pendientes, propuestaVisible, porQueFinanzas, rangoDeLaBandeja, repartoEnUnaLinea, seEscribiraSolaConLaFactura,
-  sucursal, sucursalDe, textoDeBusqueda, textoDelConcepto, type Eleccion, type Escrita, type Pendiente, type VistaTarjeta,
+  sucursal, sucursalDe, tarjetaDeLaCompra, textoDeBusqueda, textoDelConcepto, type Eleccion, type Escrita, type Pendiente, type VistaTarjeta,
 } from './bancos-tarjeta';
 import { BANCOS_STYLES } from './bancos.styles';
+import { TARJETA_STYLES } from './bancos-tarjeta.styles';
+import { claveDe, conTarjeta, loQueQuedo, sinConfirmar } from './bancos-tarjetas';
+import { BancosTarjetasComponent } from './bancos-tarjetas.component';
 
+type Seccion = 'compras' | 'tarjetas';
 type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Escrita } | { tipo: 'finanzas'; c: CompraTarjetaConEscrituraDto };
 
 /**
@@ -38,15 +44,25 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
  * Diseño: FASE_CB_ANEXO_COMPRAS_CON_TARJETA.md §4 C3 (los doce pasos de `diseno`), corregido con la auditoría de un agente
  * nuevo. Primario = cuántas esperan a una persona · secundario = la lista, la más vieja primero, con lo que le falta ·
  * terciario = la ventana (lo que ya se sabe, elegido de entrada). Lo escrito y lo de Finanzas, a un clic en la tira.
+ *
+ * `[CB.118]` Arriba se escoge entre las **Compras** y las **Tarjetas** (qué es cada una y quién la trae): son dos preguntas, y
+ * las tarjetas viven en su propia vista. Desde una compra se va a confirmar su tarjeta y se regresa a la misma compra.
  */
 @Component({
   selector: 'bancos-tarjeta',
   standalone: true,
   imports: [CurrencyPipe, FormsModule, RouterLink, TableModule, ButtonModule, InputTextModule, IconFieldModule, InputIconModule, RadioButtonModule, SelectModule,
-    LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SidePeekComponent],
+    LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SegmentedComponent, SidePeekComponent, BancosTarjetasComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-load-state [loading]="loading()" [error]="errorMostrado()" (retry)="cargar()"
+    <app-segmented class="tj-seccion" [options]="secciones()" [value]="seccion()" ariaLabel="Ver las compras o las tarjetas" (valueChange)="irA($any($event))" />
+
+    @if (seccion() === 'tarjetas') {
+      <bancos-tarjetas [lista]="tarjetas()" [loading]="cargandoTarjetas()" [error]="errorTarjetas()" [puede]="puedeResolver()" [entrarEn]="enPausa()?.clave ?? null" [volverA]="enPausa()?.nombre ?? null"
+                       [busqueda]="busquedaTarjetas()" (busquedaChange)="buscarTarjetas($event)" (reintentar)="cargarTarjetas()" (guardada)="tarjetaGuardada($event)" (volver)="volverALaCompra()" />
+    }
+
+    <app-load-state [hidden]="seccion() !== 'compras'" [loading]="loading()" [error]="errorMostrado()" (retry)="cargar()"
                     [isEmpty]="!!data() && data()!.medido && !data()!.compras.length"
                     emptyTitle="El estado de cuenta de la tarjeta no trae compras en estos tres meses"
                     emptyHint="Si falta, súbelo en Estados de cuenta.">
@@ -99,7 +115,7 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
                     <tr>
                       <td data-label="Día del cargo" class="mono">{{ fecha(p.compra.fecha_banco) }}</td>
                       <!-- Varias piezas en UN <div>: en la tabla apilada la celda es flex y las repartiría como columnas (dense-table.css). -->
-                      <td data-label="Comercio"><div>{{ p.compra.compra?.comercio ?? '—' }}@if (p.compra.compra?.tarjeta) {<span class="muted mono"> · tarjeta {{ p.compra.compra.tarjeta }}</span>}</div></td>
+                      <td data-label="Comercio"><div>{{ p.compra.compra?.comercio ?? '—' }}@if (p.compra.compra?.tarjeta) {<span class="muted"> · tarjeta {{ tarjeta(p.compra) }}</span>}</div></td>
                       <td data-label="Sucursal">{{ suc(sucDe(p.compra)) }}</td>
                       <td data-label="Importe con impuestos" class="comm-num">{{ p.compra.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
                       <td data-label="Qué le falta" class="tj-motivo"><div>@if (p.tipo === 'en_duda' || p.tipo === 'corregir') {<i class="pi pi-exclamation-triangle tj-ico-mal" aria-hidden="true"></i> }{{ p.motivo }}</div></td>
@@ -172,7 +188,10 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
               <dl class="tj-dl">
                 <dt>Comercio</dt><dd>{{ c.compra?.comercio ?? '—' }}</dd>
                 <dt>RFC</dt><dd class="mono">{{ c.compra?.rfc ?? '—' }}</dd>
-                <dt>Tarjeta</dt><dd class="mono">{{ c.compra?.tarjeta ? 'termina en ' + c.compra.tarjeta : '—' }}</dd>
+                <dt>Tarjeta</dt>
+                <dd>{{ tarjeta(c) }}
+                  @if (faltaSuTarjeta(c)) {<button pButton type="button" class="p-button-sm p-button-text p-button-secondary tj-fila-btn" (click)="confirmarSuTarjeta(s.p)">Decir quién la trae</button>}
+                </dd>
                 <dt>Compra</dt><dd class="mono">{{ fecha(c.compra?.fechaCompra) }}{{ c.compra?.fechaDe === 'banco' ? ' (día del cargo)' : '' }}</dd>
                 <dt>Día del cargo</dt><dd class="mono">{{ fecha(c.fecha_banco) }} · cuenta {{ c.cuenta }}</dd>
                 <dt>Acreedor en Kepler</dt><dd class="mono">{{ acreedor(c) ?? '—' }}</dd>
@@ -202,7 +221,7 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
                 }
                 <h5 class="fb-pnl-title" id="tj-suc-t">Sucursal</h5>
                 <p-select [options]="opcionesSucursal()" optionLabel="label" optionValue="value" [ngModel]="eleccion().sucursal" inputId="tj-sucursal"
-                          (ngModelChange)="cambiarSucursal($event)" placeholder="Elige la sucursal" ariaLabelledBy="tj-suc-t" styleClass="tj-select" />
+                          (ngModelChange)="cambiarSucursal($event)" placeholder="Elige la sucursal" ariaLabelledBy="tj-suc-t" [fluid]="true" class="tj-select" />
 
                 <h5 class="fb-pnl-title">Factura</h5>
                 <div class="tj-opciones" role="radiogroup" aria-label="Factura de la compra">
@@ -316,49 +335,16 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
       }
     </app-side-peek>
   `,
-  styles: [BANCOS_STYLES, `
-    :host { display: block; container-type: inline-size; }
-    .tj-head { margin-bottom: var(--sp-3); }
-    .tj-q { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
-    .tj-primary { margin: 0; font-size: var(--fs-h2); font-weight: 700; color: var(--text-main); font-variant-numeric: tabular-nums; }
-    .tj-sub { font-size: var(--fs-body); font-weight: 400; color: var(--text-muted); }
-    .tj-secondary { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
-    .tj-apagada { color: var(--warn-soft-fg); }
-    .tj-msg { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); }
-    .tj-msg--panel { margin: 0 0 var(--sp-3); padding: var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-md); }
-    .tj-msg--panel.tj-vacio { margin: 0; padding: 0; border: 0; }
-    .tj-msg:empty { margin: 0; }
-    .tj-mal { color: var(--bad-fg); }
-    .tj-sec { margin-top: var(--sp-4); }
-    .tj-barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
-    .tj-barra .fb-card-title { margin: 0; }
-    .tj-buscar { flex: 0 1 22rem; min-width: 0; }
-    .tj-buscar input { width: 100%; }
-    .tj-motivo { font-size: var(--fs-sm); color: var(--text-muted); }
-    .tj-ico-mal { color: var(--bad-fg); }
-    .tj-nota { font-size: var(--fs-sm); margin: 0 0 var(--sp-2); }
-    .tj-dl { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: var(--sp-1) var(--sp-3); margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
-    .tj-dl dt { color: var(--text-muted); }
-    .tj-dl dd { margin: 0; word-break: break-word; }
-    .tj-opciones { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-2); }
-    .tj-op { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-md);
-             font-size: var(--fs-sm); cursor: pointer; }
-    /* Lo elegido se ve por el radio y el fondo; el color de acción queda sólo para el botón principal. */
-    .tj-op.is-sel { border-color: var(--text-muted); background: var(--overlay-selected); }
-    .tj-op > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .tj-uuid { font-size: var(--fs-xs); word-break: break-all; }
-    .tj-partes { list-style: none; margin: 0 0 var(--sp-3); padding: 0; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: var(--sp-1); }
-    .tj-partes li { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
-    .tj-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-3);
-                   position: sticky; bottom: 0; padding: var(--sp-2) 0 calc(var(--sp-2) + env(safe-area-inset-bottom)); background: var(--card-bg); }
-    :host ::ng-deep .tj-select { width: 100%; margin-bottom: var(--sp-2); }
-    @media (pointer: coarse) {
-      .tj-op, .tj-principal, .tj-fila-btn { min-height: var(--tap-min); }
-    }
+  styles: [BANCOS_STYLES, TARJETA_STYLES, `
+    .tj-seccion { display: block; margin-bottom: var(--sp-4); }
+    /* app-load-state se declara en bloque: sin esto, [hidden] no lo oculta. */
+    app-load-state[hidden] { display: none; }
   `],
 })
 export class BancosTarjetaComponent {
   private readonly api = inject(ComprasTarjetaApi);
+  private readonly tarjetasApi = inject(TarjetasEmpresaApi);
+  private readonly location = inject(Location);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -372,6 +358,17 @@ export class BancosTarjetaComponent {
   readonly confirmando = signal(false);
   readonly mensaje = signal<{ texto: string; mal: boolean } | null>(null);
 
+  /** Qué se mira: las compras o las tarjetas. Vive en la dirección, para que un enlace abra lo mismo. */
+  readonly seccion = signal<Seccion>('compras');
+  readonly tarjetas = signal<TarjetasDeEmpresaDto | null>(null);
+  readonly cargandoTarjetas = signal(false);
+  private readonly errorAlLeerTarjetas = signal<string | null>(null);
+  readonly busquedaTarjetas = signal('');
+  /** La compra que se dejó a medias para confirmar su tarjeta: con lo que ya se había elegido. */
+  readonly enPausa = signal<{ p: Pendiente; eleccion: Eleccion; clave: string; nombre: string; hecho?: string } | null>(null);
+  /** Se guardó una tarjeta: su sucursal puede cambiar lo que la Suite propone, así que las compras se vuelven a leer. */
+  private comprasPorReleer = false;
+
   /** Sólo las sucursales con la escritura encendida: confirmar en otra dejaría la compra esperando un dial. */
   readonly opcionesSucursal = computed(() => (this.data()?.configuracion.sucursales_encendidas ?? []).map((s) => ({ value: s, label: sucursal(s) })));
   /** Después de la última confirmación el foco va a la respuesta, cuando la recarga ya pintó la lista nueva. */
@@ -381,6 +378,15 @@ export class BancosTarjetaComponent {
   readonly puedeResolver = computed(() => this.auth.user()?.permissions?.[Permission.FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR] === true);
   /** Sin poder medir lo que ya está en Kepler, una lista vacía no dice «nada pendiente»: es un error. */
   readonly errorMostrado = computed(() => this.error() ?? (this.data() && !this.data()!.medido ? 'No se pudo leer lo que ya está en Kepler. Reintenta en un momento.' : null));
+  readonly errorTarjetas = computed(() => this.errorAlLeerTarjetas() ?? (this.tarjetas() && !this.tarjetas()!.medido ? 'No se pudieron leer las tarjetas. Reintenta en un momento.' : null));
+  /** Cada una con lo que espera a una persona. Sin poder leerlo no se dice un cero: se omite. */
+  readonly secciones = computed<SegOption[]>(() => {
+    const t = this.tarjetas();
+    return [
+      { value: 'compras', label: 'Compras por resolver', count: this.data()?.medido ? this.todos().length : undefined },
+      { value: 'tarjetas', label: 'Tarjetas sin confirmar', count: t?.medido ? sinConfirmar(t) : undefined },
+    ];
+  });
   readonly todos = computed(() => { const d = this.data(); return d ? pendientes(d) : []; });
   readonly montoPendiente = computed(() => Math.round(this.todos().reduce((s, x) => s + Number(x.compra.importe), 0) * 100) / 100);
   readonly enCaminoN = computed(() => { const d = this.data(); return d ? enCamino(d) : 0; });
@@ -451,7 +457,75 @@ export class BancosTarjetaComponent {
   readonly subtituloPanel = computed(() => { const c = this.compraDe(this.sel()); return c ? `${dinero(c.importe)} con impuestos` : ''; });
 
   constructor() {
+    const q = new URLSearchParams(this.location.path().split('?')[1] ?? '');
+    if (q.get('lista') === 'tarjetas') this.seccion.set('tarjetas');
+    this.busquedaTarjetas.set(q.get('buscar') ?? '');
     this.cargar();
+    this.cargarTarjetas();
+  }
+
+  cargarTarjetas(): void {
+    this.cargandoTarjetas.set(true);
+    this.errorAlLeerTarjetas.set(null);
+    this.tarjetasApi.leer().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => { this.tarjetas.set(d); this.cargandoTarjetas.set(false); },
+      error: (e) => { this.errorAlLeerTarjetas.set(motivoHttp(e, 'leer las tarjetas')); this.cargandoTarjetas.set(false); },
+    });
+  }
+
+  irA(s: Seccion): void {
+    this.enPausa.set(null);
+    this.ponerSeccion(s);
+  }
+
+  private ponerSeccion(s: Seccion): void {
+    this.seccion.set(s);
+    this.mensaje.set(null);
+    this.guardarEnDireccion();
+    if (s === 'compras' && this.comprasPorReleer) { this.comprasPorReleer = false; this.cargar(true); }
+  }
+
+  buscarTarjetas(texto: string): void { this.busquedaTarjetas.set(texto); this.guardarEnDireccion(); }
+
+  private guardarEnDireccion(): void {
+    const [ruta, antes] = this.location.path().split('?');
+    const p = new URLSearchParams(antes ?? '');
+    const enTarjetas = this.seccion() === 'tarjetas';
+    if (enTarjetas) p.set('lista', 'tarjetas'); else p.delete('lista');
+    if (enTarjetas && this.busquedaTarjetas()) p.set('buscar', this.busquedaTarjetas()); else p.delete('buscar');
+    this.location.replaceState(ruta, p.toString());
+  }
+
+  tarjetaGuardada(t: TarjetaDeEmpresaDto): void {
+    const d = this.tarjetas();
+    if (d) this.tarjetas.set(conTarjeta(d, t));
+    this.comprasPorReleer = true;
+    const x = this.enPausa();
+    if (x) this.enPausa.set({ ...x, hecho: loQueQuedo(t) });
+  }
+
+  /** ¿Se le puede decir qué es su tarjeta desde aquí? Sólo si la lista se leyó, la trae y nadie la ha confirmado para ese día. */
+  faltaSuTarjeta(c: CompraTarjetaConEscrituraDto): boolean {
+    return this.puedeResolver() && !!c.compra?.tarjeta && !c.asignacion && !!this.tarjetas()?.medido && this.tarjetas()!.tarjetas.some((t) => claveDe(t) === this.claveDeSuTarjeta(c));
+  }
+
+  private claveDeSuTarjeta(c: CompraTarjetaConEscrituraDto): string { return claveDe({ cuenta: c.cuenta, tarjeta: c.compra?.tarjeta ?? '' }); }
+
+  confirmarSuTarjeta(p: Pendiente): void {
+    this.enPausa.set({ p, eleccion: this.eleccion(), clave: this.claveDeSuTarjeta(p.compra), nombre: `${p.compra.compra?.comercio ?? 'el comercio'} del ${this.fecha(p.compra.fecha_banco)}` });
+    this.busquedaTarjetas.set('');
+    this.cerrar();
+    this.ponerSeccion('tarjetas');
+  }
+
+  volverALaCompra(): void {
+    const x = this.enPausa();
+    if (!x) return;
+    this.enPausa.set(null);
+    this.abrir(x.p);
+    this.eleccion.set(x.eleccion);
+    this.ponerSeccion('compras');
+    if (x.hecho) this.mensaje.set({ texto: `${x.hecho} Sigue con la compra.`, mal: false });
   }
 
   /** `silencioso`: después de confirmar se recarga sin cambiar la pantalla por el esqueleto (no se pierde lo que se ve). */
@@ -552,8 +626,9 @@ export class BancosTarjetaComponent {
     if (s?.tipo !== 'pendiente') return;
     const nueva = this.todos().find((x) => x.compra.id === s.p.compra.id);
     if (nueva) {
-      // Lo elegido se conserva por su FORMA: las opciones se reordenan por veces y el número podía señalar otra.
-      this.eleccion.set(eleccionTrasRecargar(s.p.compra, nueva.compra, this.eleccion()));
+      // Sin tocar nada, entra lo que se sabe ahora (la sucursal que se acaba de confirmar en su tarjeta). Lo elegido se conserva
+      // por su FORMA: las opciones se reordenan por veces y el número podía señalar otra.
+      this.eleccion.set(eleccionCambio(s.p.compra, this.eleccion()) ? eleccionTrasRecargar(s.p.compra, nueva.compra, this.eleccion()) : eleccionInicial(nueva.compra));
       this.sel.set({ tipo: 'pendiente', p: nueva });
       return;
     }
@@ -579,6 +654,7 @@ export class BancosTarjetaComponent {
   suc(c: string | null | undefined): string { return sucursal(c); }
   fecha(v: string | null | undefined): string { return dmy(v); }
   distintivo(partes: readonly ParteRepartoDto[]): string { return distintivoDeReparto(partes, this.repartosOfrecidos()); }
+  readonly tarjeta = tarjetaDeLaCompra;
   factura = facturaEnUnaLinea;
   celdaFactura = facturaEnLaCelda;
   reparto = repartoEnUnaLinea;

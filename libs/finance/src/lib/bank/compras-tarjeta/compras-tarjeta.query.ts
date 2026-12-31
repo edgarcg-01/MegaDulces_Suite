@@ -7,6 +7,8 @@ import {
   type CompraTarjeta, type ConfirmacionCompra, type FacturaDeLaCompra, type FacturaRecibida, type GastoAnterior, type ParteReparto,
   type PropuestaCompra,
 } from './compras-tarjeta.armador';
+import { leerAsignaciones } from './compras-tarjeta.asignaciones';
+import { asignacionDelDia, usoDesde } from './compras-tarjeta.tarjetas';
 import { facturasYaEscritas, leerFacturasDePeaje, leerUsosDeFacturas } from './compras-tarjeta.usos';
 
 /**
@@ -65,6 +67,8 @@ export interface CompraPropuesta {
   /** «X-D-26 0001234» y su sucursal, si ya está en Kepler. */
   kepler_pago: { sucursal: string | null; doc: string } | null;
   compra: CompraTarjeta | null;
+  /** `[CB.118]` Qué era la tarjeta ese día, de qué sucursal y quién la traía, si alguien ya lo confirmó. */
+  asignacion?: { uso: string; sucursal: string; nombre: string | null } | null;
   /**
    * La factura del comercio que casa con esta compra (mismo RFC, importe al centavo, ±3 días), **se proponga o no la
    * compra**. ⛔ Vivía sólo dentro de `propuesta`, y una compra que Kepler ya tiene no lleva propuesta: la factura se
@@ -166,7 +170,7 @@ const esDelFrente = (p: Pick<ParteReparto, 'concepto' | 'cuenta' | 'texto'>): bo
 type Fila = RenglonDescarga & { line_key: string; banco: string; tipo_cuenta: string | null };
 
 /** Los renglones de compra con tarjeta de un rango. */
-async function renglonesDeCompra(db: Db, tenantId: string, desde: string, hasta: string): Promise<Fila[]> {
+export async function renglonesDeCompra(db: Db, tenantId: string, desde: string, hasta: string): Promise<Fila[]> {
   return ((await db.raw(`
     SELECT l.id::text AS id, l.line_key, ba.account_label AS cuenta, coalesce(ba.bank, '') AS banco, ba.kind AS tipo_cuenta, to_char(l.movement_date, 'YYYY-MM-DD') AS fecha,
            coalesce(l.seq, 0) AS seq, l.concept AS concepto, coalesce(l.amount_in, 0)::float AS entra, coalesce(l.amount_out, 0)::float AS sale
@@ -176,7 +180,7 @@ async function renglonesDeCompra(db: Db, tenantId: string, desde: string, hasta:
 }
 
 /** El documento de Kepler casado a cada renglón (`client_uuid = 'banco:' || line_key`, la liga exacta del libro). */
-async function casados(db: Db, ids: readonly string[]): Promise<Map<string, { suc: string | null; tipo: string; folio: string }>> {
+export async function casados(db: Db, ids: readonly string[]): Promise<Map<string, { suc: string | null; tipo: string; folio: string }>> {
   if (!ids.length) return new Map();
   const filas = (await db.raw(`
     SELECT DISTINCT ON (l.id) l.id::text AS id, r.kepler_sucursal AS suc, btrim(r.kepler_doc_tipo) AS tipo, btrim(r.kepler_doc_folio) AS folio
@@ -186,6 +190,18 @@ async function casados(db: Db, ids: readonly string[]): Promise<Map<string, { su
      WHERE l.id = ANY(?::uuid[])
      ORDER BY l.id, r.created_at`, [[...ids]])).rows as { id: string; suc: string | null; tipo: string; folio: string }[];
   return new Map(filas.map((f) => [f.id, { suc: f.suc, tipo: t(f.tipo), folio: t(f.folio) }]));
+}
+
+/** Los gastos (`X-A-10`) a los que se aplicó cada pago (`X-D-26`), por `sucursal|folio del pago`. */
+export async function gastosDeLosPagos(db: Db, pagos: readonly { suc: string; pago: string }[]): Promise<Map<string, string[]>> {
+  if (!pagos.length) return new Map();
+  const filas = (await db.raw(`
+    SELECT k.sucursal AS suc, btrim(k.c6) AS pago, array_agg(DISTINCT btrim(k.c11)) AS gastos
+      FROM analytics.kepler_kdm5_vigente k
+     WHERE k.c2 = 'X' AND k.c3 = 'D' AND btrim(k.c4::text) = '26' AND btrim(k.c8) = 'A' AND btrim(k.c9::text) = '10'
+       AND (k.sucursal || '|' || btrim(k.c6)) = ANY(?::text[])
+     GROUP BY 1, 2`, [pagos.map((p) => `${p.suc}|${p.pago}`)])).rows as { suc: string; pago: string; gastos: string[] | null }[];
+  return new Map(filas.map((f) => [`${f.suc}|${f.pago}`, f.gastos ?? []]));
 }
 
 /**
@@ -198,13 +214,7 @@ async function historia(db: Db, compras: readonly CompraTarjeta[], casado: Reado
     return m && m.tipo === 'X-D-26' && m.suc ? [{ compra: c, suc: m.suc, pago: m.folio }] : [];
   });
   if (!pagos.length) return { anteriores: [], votosSuc: [], votosAcr: [], gastos: [] };
-  const aplicados = (await db.raw(`
-    SELECT k.sucursal AS suc, btrim(k.c6) AS pago, array_agg(DISTINCT btrim(k.c11)) AS gastos
-      FROM analytics.kepler_kdm5_vigente k
-     WHERE k.c2 = 'X' AND k.c3 = 'D' AND btrim(k.c4::text) = '26' AND btrim(k.c8) = 'A' AND btrim(k.c9::text) = '10'
-       AND (k.sucursal || '|' || btrim(k.c6)) = ANY(?::text[])
-     GROUP BY 1, 2`, [pagos.map((p) => `${p.suc}|${p.pago}`)])).rows as { suc: string; pago: string; gastos: string[] }[];
-  const gastoDe = new Map(aplicados.filter((a) => a.gastos?.length === 1).map((a) => [`${a.suc}|${a.pago}`, a.gastos[0]]));
+  const gastoDe = new Map([...(await gastosDeLosPagos(db, pagos))].filter(([, g]) => g.length === 1).map(([k, g]) => [k, g[0]]));
   const conGasto = pagos.flatMap((p) => { const g = gastoDe.get(`${p.suc}|${p.pago}`); return g ? [{ ...p, gasto: g }] : []; });
   const comprasPorGasto = new Map<string, number>();
   for (const p of conGasto) comprasPorGasto.set(`${p.suc}|${p.gasto}`, (comprasPorGasto.get(`${p.suc}|${p.gasto}`) ?? 0) + 1);
@@ -321,6 +331,9 @@ export async function leerComprasTarjeta(
     formaPago: formaPagoDeLaCuenta(enVentana.find((x) => x.f.tipo_cuenta)?.f.tipo_cuenta),
   });
   const sucursalDeTarjeta = votos(votosSuc);
+  // [CB.118] Lo que Finanzas confirmó de cada tarjeta manda sobre lo deducido. Sin nada confirmado, todo queda como estaba.
+  const asignaciones = await leerAsignaciones(db, tenantId);
+  const vigentes = asignaciones.filter((a) => !a.anulada);
   const acreedorDeRfc = votos(votosAcr);
 
   // [CB.114] ¿Esas facturas ya tienen su gasto? Sólo de lo que todavía no está en Kepler: lo demás no se va a escribir.
@@ -341,7 +354,8 @@ export async function leerComprasTarjeta(
   const resumen = resumenVacio();
   const formas = formasPorSucursal(gastos);
   const compras: CompraPropuesta[] = enVentana.map(({ f, r }) => {
-    const base = { id: f.id, cuenta: t(f.cuenta), banco: t(f.banco), tipo_cuenta: f.tipo_cuenta ?? null, fecha_banco: f.fecha, importe: Math.round(Number(f.sale) * 100) / 100 };
+    const suya = r?.ok ? asignacionDelDia(vigentes, r.compra.cuenta, r.compra.tarjeta, r.compra.fechaCompra) : null;
+    const base = { asignacion: suya && { uso: suya.uso, sucursal: suya.sucursal, nombre: suya.nombre }, id: f.id, cuenta: t(f.cuenta), banco: t(f.banco), tipo_cuenta: f.tipo_cuenta ?? null, fecha_banco: f.fecha, importe: Math.round(Number(f.sale) * 100) / 100 };
     let fila: CompraPropuesta;
     // ⛔ Un renglón que no se deja leer no tiene RFC ni fecha de compra: nada con qué casar una factura.
     if (!r || !r.ok) {
@@ -362,7 +376,7 @@ export async function leerComprasTarjeta(
         // Las otras facturas de quien emite la suya: un gasto que nombra una de ésas es de otra compra.
         const emisor = factura.estado === 'una' ? factura.factura.rfc : r.compra.rfc;
         const propuesta = {
-          ...proponerCompra(r.compra, { sucursalDeTarjeta, acreedorDeRfc, factura: conSusUsos, anteriores, sinPagar, facturas: facturasPorRfc.get(emisor) ?? [] }),
+          ...proponerCompra(r.compra, { sucursalDeTarjeta, acreedorDeRfc, factura: conSusUsos, anteriores, tarjeta: suya && { sucursal: suya.sucursal, desde: usoDesde(vigentes, suya) }, sinPagar, facturas: facturasPorRfc.get(emisor) ?? [] }),
           // A la pantalla va la factura; los documentos que la usan ya están dichos en `gasto_previo`.
           factura,
         };

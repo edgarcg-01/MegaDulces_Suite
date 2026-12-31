@@ -10,6 +10,13 @@
 
 ## [Unreleased]
 
+### Added — Finanzas › Bancos › Compras con tarjeta: qué tarjeta es cada una, de qué sucursal y quién la trae (CB.118 · 2026-12-31)
+- Vista «Tarjetas»: las que trae el estado de cuenta, con su unidad o ruta, su sucursal, quién la trae y cuánto lleva comprado. Lo que dice Kepler llega puesto como propuesta; quién la trae lo dice una persona de Finanzas.
+- Si la tarjeta cambia de manos se anota desde qué día, y las compras de antes siguen siendo de quien la traía. También se puede corregir o dar de baja.
+- Avisa si una tarjeta se usó después de su baja o si quien la trae ya no está en la nómina.
+- Cada compra dice de quién es la tarjeta, y desde ahí se puede confirmar y regresar.
+- Internal: migración `cb118_tarjetas_de_la_empresa` (`finance.bank_card_assignments`). De la tarjeta sólo se guardan los últimos 4 dígitos.
+
 ### Added — Almacén › Entradas › Recibir compra: en qué va cada orden, qué sigue y a quién le toca (PQ.112.23 · 2026-12-31)
 - Al entrar se ve cuántas órdenes hay detenidas, recibiendo y por llegar. Primero salen las detenidas y las que te tocan a ti, con qué pasó, desde cuándo y su botón. Completadas y canceladas quedan a un clic.
 - Un solo buscador para todas: folio, proveedor, producto, código de barras o la etiqueta de una caja. Cada resultado dice por qué salió.

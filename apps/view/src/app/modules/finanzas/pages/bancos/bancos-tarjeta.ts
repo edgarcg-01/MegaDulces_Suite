@@ -31,6 +31,14 @@ export type VistaTarjeta = 'pendientes' | 'escritas' | 'finanzas';
 /** La sucursal por su nombre (nunca «05»): el mismo resolvedor que el resto de la Suite. */
 export const sucursal = (codigo: string | null | undefined): string => (codigo ? warehouseName(codigo) : '—');
 
+/** `[CB.118]` Qué tarjeta pagó la compra y quién la traía ese día: «0001 · Ruta 501 · Persona Inventada». Sin confirmar, sólo sus 4 dígitos. */
+export function tarjetaDeLaCompra(c: CompraTarjetaConEscrituraDto): string {
+  return [c.compra?.tarjeta, c.asignacion?.uso, c.asignacion?.nombre].filter(Boolean).join(' · ') || '—';
+}
+
+/** Por qué se encuentra una compra al buscar su tarjeta: los 4 dígitos, qué es y quién la traía. */
+const textosDeLaTarjeta = (c: CompraTarjetaConEscrituraDto): (string | null | undefined)[] => [c.compra?.tarjeta, c.asignacion?.uso, c.asignacion?.nombre];
+
 /** El rango que se lee: los últimos `DIAS_DE_LA_BANDEJA` días hasta hoy. */
 export function rangoDeLaBandeja(hoy: string): { desde: string; hasta: string } {
   const d = new Date(`${hoy}T12:00:00Z`);
@@ -253,7 +261,7 @@ export function escritas(d: ComprasTarjetaDto, busqueda = ''): Escrita[] {
   return d.compras
     .flatMap((c) => (c.escritura?.estado === 'escrito' ? [{ compra: c, escritura: c.escritura, sola: c.escritura.confirmado_por === QUIEN_AUTOMATICO }] : []))
     .filter((x) => coincideBusqueda(busqueda, x.compra.compra?.comercio, sucursal(x.escritura.sucursal), x.compra.fecha_banco, dmy(x.compra.fecha_banco),
-      x.escritura.gasto, x.escritura.solicitud, ...x.escritura.pagos, ...pesos(x.compra.importe), ...x.escritura.partes.map((p) => textoDelConcepto(p.texto))))
+      x.escritura.gasto, x.escritura.solicitud, ...x.escritura.pagos, ...pesos(x.compra.importe), ...x.escritura.partes.map((p) => textoDelConcepto(p.texto)), ...textosDeLaTarjeta(x.compra)))
     .sort((a, b) => ((a.escritura.escrito_en ?? '') < (b.escritura.escrito_en ?? '') ? 1 : (a.escritura.escrito_en ?? '') > (b.escritura.escrito_en ?? '') ? -1 : 0));
 }
 
@@ -287,7 +295,7 @@ export function deFinanzas(d: ComprasTarjetaDto, busqueda = ''): CompraTarjetaCo
   return d.compras
     .filter((c) => porQueFinanzas(c) !== null)
     .filter((c) => coincideBusqueda(busqueda, c.compra?.comercio, c.fecha_banco, dmy(c.fecha_banco), porQueFinanzas(c),
-      ...pesos(c.importe), folioDeFactura(facturaUnica(c))))
+      ...pesos(c.importe), folioDeFactura(facturaUnica(c)), ...textosDeLaTarjeta(c)))
     .sort((a, b) => (a.fecha_banco < b.fecha_banco ? 1 : a.fecha_banco > b.fecha_banco ? -1 : 0));
 }
 
@@ -356,7 +364,7 @@ export function facturaFaltante(c: CompraTarjetaConEscrituraDto): string {
 /** La búsqueda de la bandeja: comercio, sucursal, importe, fecha o motivo. */
 export function filtrarPendientes(xs: readonly Pendiente[], busqueda: string): Pendiente[] {
   return xs.filter((x) => coincideBusqueda(busqueda, x.compra.compra?.comercio, sucursal(sucursalDe(x.compra)),
-    x.compra.fecha_banco, dmy(x.compra.fecha_banco), x.motivo, ...pesos(x.compra.importe)));
+    x.compra.fecha_banco, dmy(x.compra.fecha_banco), x.motivo, ...pesos(x.compra.importe), ...textosDeLaTarjeta(x.compra)));
 }
 
 /** La sucursal que se muestra de una compra: la escrita, o la propuesta. */
