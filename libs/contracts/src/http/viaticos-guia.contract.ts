@@ -30,6 +30,87 @@ export const ETIQUETA_COMIDA: Readonly<Record<ComidaViatico, string>> = {
 export type PersonaGuia = 'driver' | 'helper1' | 'helper2';
 export const PERSONAS_GUIA: readonly PersonaGuia[] = ['driver', 'helper1', 'helper2'];
 
+// ── [EMB.MAS-AYUDANTES] Más de dos ayudantes ─────────────────────────────────────────────────
+//
+// Los dos primeros ayudantes siguen en sus columnas (`helper1_*`, `helper2_*`). Los demás van, en el
+// orden en que se capturaron, en `delivery_guides.extra_helpers` (jsonb: `[{ driver_id, commission }]`).
+// Cada uno cobra IGUAL que Ayudante 1 y 2 (David, 2026-12-30): la tarifa de ayudante de la ruta, el
+// viático por horario (en `per_diem_breakdown`, con las llaves `helper3`…`helper6`) y su parte de la
+// descarga. Se capturan sólo después de los ayudantes 1 y 2, para que nadie quede en un hueco.
+
+/** Tope de ayudantes por viaje: los dos de siempre + cuatro más (David, 2026-12-30). */
+export const MAX_AYUDANTES = 6;
+/** Los que caben en `extra_helpers` (el CHECK de la base dice lo mismo). */
+export const MAX_AYUDANTES_EXTRA = MAX_AYUDANTES - 2;
+
+/** La llave de cada ayudante extra en `per_diem_breakdown`, en el orden de `extra_helpers`. */
+export type AyudanteExtraGuia = 'helper3' | 'helper4' | 'helper5' | 'helper6';
+export const AYUDANTES_EXTRA_GUIA: readonly AyudanteExtraGuia[] = ['helper3', 'helper4', 'helper5', 'helper6'];
+
+/** Un ayudante extra como lo guarda `extra_helpers`. */
+export interface AyudanteExtra {
+  driver_id: string;
+  /** La tarifa de ayudante de la ruta, calculada al cerrar el viaje; 0 mientras no se cierra. */
+  commission: number;
+}
+
+/** Un ayudante de la guía, en orden: 1 y 2 de sus columnas, 3 a 6 de `extra_helpers`. */
+export interface AyudanteDeLaGuia {
+  posicion: number;
+  /** Su llave en `per_diem_breakdown`. */
+  clave: 'helper1' | 'helper2' | AyudanteExtraGuia;
+  driver_id: string;
+  commission: number;
+}
+
+/**
+ * Los ids de los ayudantes extra que manda la pantalla, sin vacíos ni espacios y en minúsculas. Un uuid escrito en
+ * mayúsculas es la misma persona: las columnas `uuid` (chofer, ayudantes 1 y 2) lo guardan en minúsculas, y
+ * `extra_helpers` (jsonb) guarda el texto tal cual, así que se pasa a minúsculas antes de compararlo o guardarlo.
+ */
+export function idsDeAyudantesExtra(ids: ReadonlyArray<string | null | undefined> | null | undefined): string[] {
+  return (ids ?? []).map((x) => (typeof x === 'string' ? x.trim().toLowerCase() : '')).filter((x) => !!x);
+}
+
+/**
+ * `extra_helpers` tal como lo devuelve la base (jsonb ya leído, o texto). Sólo lo escribe la API, así
+ * que una entrada sin `driver_id` no debería existir; si existe, se ignora en vez de inventar a alguien.
+ */
+export function ayudantesExtraDe(valor: unknown): AyudanteExtra[] {
+  let v: unknown = valor;
+  if (typeof v === 'string') {
+    try { v = JSON.parse(v); } catch { return []; }
+  }
+  if (!Array.isArray(v)) return [];
+  const out: AyudanteExtra[] = [];
+  for (const e of v) {
+    if (!e || typeof e !== 'object') continue;
+    const id = (e as { driver_id?: unknown }).driver_id;
+    if (typeof id !== 'string' || !id) continue;
+    const c = Number((e as { commission?: unknown }).commission);
+    out.push({ driver_id: id, commission: Number.isFinite(c) ? c : 0 });
+  }
+  return out;
+}
+
+/** Todos los ayudantes de la guía, en orden (1 y 2, luego los extra). La lista que leen el pago, la descarga y los reportes. */
+export function ayudantesDeLaGuia(g: {
+  helper1_id?: string | null;
+  helper1_commission?: unknown;
+  helper2_id?: string | null;
+  helper2_commission?: unknown;
+  extra_helpers?: unknown;
+}): AyudanteDeLaGuia[] {
+  const monto = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const out: AyudanteDeLaGuia[] = [];
+  if (g.helper1_id) out.push({ posicion: 1, clave: 'helper1', driver_id: g.helper1_id, commission: monto(g.helper1_commission ?? 0) });
+  if (g.helper2_id) out.push({ posicion: 2, clave: 'helper2', driver_id: g.helper2_id, commission: monto(g.helper2_commission ?? 0) });
+  ayudantesExtraDe(g.extra_helpers).slice(0, MAX_AYUDANTES_EXTRA).forEach((e, i) => {
+    out.push({ posicion: 3 + i, clave: AYUDANTES_EXTRA_GUIA[i], driver_id: e.driver_id, commission: e.commission });
+  });
+  return out;
+}
+
 /** Pesos por comida, de `config_finance` (`viatico_cafe`, `viatico_desayuno`…). */
 export type TarifasViatico = Record<ComidaViatico, number>;
 
@@ -57,6 +138,8 @@ export interface NuevaGuiaBody {
   driver_id: string | null;
   helper1_id: string | null;
   helper2_id: string | null;
+  /** `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante, en orden. Omitido o vacío = ninguno. */
+  extra_helper_ids?: string[];
   departure_time: string | null;
   arrival_time: string | null;
   overnight: boolean;
@@ -72,6 +155,11 @@ export interface CompletarGuiaBody {
   driver_id?: string | null;
   helper1_id: string | null;
   helper2_id: string | null;
+  /**
+   * `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante, en orden. Reemplaza a los que la guía tenga;
+   * omitido = se quedan los que ya tiene (una pantalla anterior a este campo no los borra).
+   */
+  extra_helper_ids?: string[];
   departure_time: string | null;
   arrival_time: string | null;
   overnight: boolean;
@@ -86,6 +174,8 @@ export interface TripulacionGuiaBody {
   driver_id?: string | null;
   helper1_id: string | null;
   helper2_id: string | null;
+  /** `[EMB.MAS-AYUDANTES]` Igual que en `CompletarGuiaBody`: omitido = se quedan los que ya tiene. */
+  extra_helper_ids?: string[];
 }
 
 /**
@@ -104,6 +194,8 @@ export interface TripulacionGuardada {
   driver_id: string | null;
   helper1_id: string | null;
   helper2_id: string | null;
+  /** `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante, como quedaron. Opcional: una API anterior no lo trae. */
+  extra_helper_ids?: string[];
   crew_saved_at: string;
 }
 
@@ -155,6 +247,8 @@ export interface GuiaCompletada {
   driver_commission: number;
   helper1_commission: number;
   helper2_commission: number;
+  /** `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante, con su comisión ya calculada. Opcional: una API anterior no lo trae. */
+  extra_helpers?: AyudanteExtra[];
   per_diem_total: number;
 }
 
@@ -170,8 +264,11 @@ export function pendientesDeLaGuia(g: { driver_id?: string | null; departure_tim
   return f;
 }
 
-/** Lo que se guarda en `delivery_guides.per_diem_breakdown`: el cálculo completo, auditable. */
-export interface ViaticosDeLaGuia {
+/**
+ * Lo que se guarda en `delivery_guides.per_diem_breakdown`: el cálculo completo, auditable.
+ * `[EMB.MAS-AYUDANTES]` `helper3`…`helper6` sólo aparecen si esos ayudantes van.
+ */
+export interface ViaticosDeLaGuia extends Partial<Record<AyudanteExtraGuia, ViaticoPersona>> {
   regla: 'horario_beta';
   horario: HorarioGuia;
   tarifas: TarifasViatico;
@@ -229,11 +326,15 @@ export function erroresDeViaticos(h: HorarioGuia, tarifas: TarifasViatico): stri
   return e;
 }
 
-/** El cálculo. Sólo tiene sentido cuando `erroresDeViaticos` viene vacío. */
+/**
+ * El cálculo. Sólo tiene sentido cuando `erroresDeViaticos` viene vacío. `extras`: cuántos ayudantes
+ * extra van (`[EMB.MAS-AYUDANTES]`); a cada uno le toca lo mismo que a los demás.
+ */
 export function viaticosDeLaGuia(
   h: HorarioGuia,
   tarifas: TarifasViatico,
   va: Record<PersonaGuia, boolean>,
+  extras = 0,
 ): ViaticosDeLaGuia {
   const comidas = comidasPorHorario(h);
   // En centavos: 50 + 100 + 100 no debe dar 249.99999.
@@ -248,13 +349,19 @@ export function viaticosDeLaGuia(
     subtotal: va[p] ? centavosPorPersona / 100 : 0,
   });
   const personas = { driver: persona('driver'), helper1: persona('helper1'), helper2: persona('helper2') };
-  const total = PERSONAS_GUIA.filter((p) => va[p]).length * centavosPorPersona / 100;
+  const n = Math.max(0, Math.min(MAX_AYUDANTES_EXTRA, Math.floor(Number(extras) || 0)));
+  const deLosExtras: Partial<Record<AyudanteExtraGuia, ViaticoPersona>> = {};
+  for (const k of AYUDANTES_EXTRA_GUIA.slice(0, n)) {
+    deLosExtras[k] = { va: true, ...comidas, subtotal: centavosPorPersona / 100 };
+  }
+  const total = (PERSONAS_GUIA.filter((p) => va[p]).length + n) * centavosPorPersona / 100;
   return {
     regla: 'horario_beta',
     horario: { salida: horaNormal(h.salida), llegada: horaNormal(h.llegada), duerme_fuera: !!h.duerme_fuera },
     tarifas: { ...tarifas },
     comidas,
     ...personas,
+    ...deLosExtras,
     total,
   };
 }
@@ -298,15 +405,46 @@ export function erroresDeTarifaDeRuta(
   return e;
 }
 
+/** `[EMB.MAS-AYUDANTES]` Mensajes de los ayudantes extra (la pantalla y la API dicen lo mismo). */
+export const EXTRAS_SIN_AYUDANTES_1_Y_2 = 'Captura primero a los ayudantes 1 y 2.';
+export const EXTRAS_DE_MAS = `Caben hasta ${MAX_AYUDANTES} ayudantes por viaje.`;
+export const AYUDANTE_REPETIDO = 'Un ayudante está dos veces en la tripulación.';
+
 /** Errores de la tripulación de una guía, en lenguaje del usuario. Igual en la hoja y en la guía manual. */
-export function erroresDeTripulacion(t: { driver_id: string | null; helper1_id: string | null; helper2_id: string | null }): string[] {
+export function erroresDeTripulacion(t: {
+  driver_id: string | null;
+  helper1_id: string | null;
+  helper2_id: string | null;
+  /** `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante. Omitido = ninguno. */
+  extra_helper_ids?: ReadonlyArray<string | null | undefined> | null;
+}): string[] {
   const e: string[] = [];
-  if (!t.driver_id) e.push('Elige al chofer.');
-  if (t.driver_id && (t.helper1_id === t.driver_id || t.helper2_id === t.driver_id)) {
+  // [EMB.MAS-AYUDANTES] Se comparan en minúsculas (como `idsDeAyudantesExtra`): el mismo uuid en mayúsculas y en
+  // minúsculas es la misma persona, y no puede ir dos veces.
+  const id = (x: string | null): string | null => (typeof x === 'string' && x ? x.toLowerCase() : x || null);
+  const chofer = id(t.driver_id);
+  const ayudante1 = id(t.helper1_id);
+  const ayudante2 = id(t.helper2_id);
+  const extras = idsDeAyudantesExtra(t.extra_helper_ids);
+  if (!chofer) e.push('Elige al chofer.');
+  if (chofer && (ayudante1 === chofer || ayudante2 === chofer || extras.includes(chofer))) {
     e.push('El chofer no puede ir también como ayudante.');
   }
-  if (t.helper1_id && t.helper1_id === t.helper2_id) e.push('Ayudante 1 y ayudante 2 son la misma persona.');
+  if (ayudante1 && ayudante1 === ayudante2) e.push('Ayudante 1 y ayudante 2 son la misma persona.');
   if (t.helper2_id && !t.helper1_id) e.push('Captura primero al ayudante 1.');
+  if (extras.length) {
+    if (!t.helper1_id || !t.helper2_id) e.push(EXTRAS_SIN_AYUDANTES_1_Y_2);
+    if (extras.length > MAX_AYUDANTES_EXTRA) e.push(EXTRAS_DE_MAS);
+    // Con un conjunto, una pasada: el cuerpo de la API puede traer una lista enorme (lo valida esta misma función
+    // antes de rechazarla) y buscar cada id en la lista entera la volvía cuadrática y bloqueaba el servidor.
+    const vistos = new Set([ayudante1, ayudante2].filter((x): x is string => !!x));
+    const repetido = extras.some((x) => {
+      if (vistos.has(x)) return true;
+      vistos.add(x);
+      return false;
+    });
+    if (repetido) e.push(AYUDANTE_REPETIDO);
+  }
   return e;
 }
 
@@ -315,6 +453,8 @@ export interface CapturaDeGuia {
   driver_id?: string | null;
   helper1_id?: string | null;
   helper2_id?: string | null;
+  /** `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante, en orden. */
+  extra_helper_ids?: string[] | null;
   departure_time?: string | null;
   arrival_time?: string | null;
   overnight?: boolean | null;
@@ -325,7 +465,7 @@ export interface CapturaDeGuia {
  * diálogo (para apagar el botón y decir qué falta) y la API (400): la misma lista en los dos.
  */
 export function erroresDeGuiaManual(c: CapturaDeGuia, ruta: TarifaDeRuta | null, tarifas: TarifasViatico): string[] {
-  const t = { driver_id: c.driver_id || null, helper1_id: c.helper1_id || null, helper2_id: c.helper2_id || null };
+  const t = { driver_id: c.driver_id || null, helper1_id: c.helper1_id || null, helper2_id: c.helper2_id || null, extra_helper_ids: c.extra_helper_ids };
   return [
     ...erroresDeTripulacion(t),
     ...erroresDeTarifaDeRuta(ruta, { helper1: !!t.helper1_id, helper2: !!t.helper2_id }),

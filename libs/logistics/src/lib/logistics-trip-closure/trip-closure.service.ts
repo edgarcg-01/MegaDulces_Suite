@@ -22,8 +22,10 @@ import type {
   PersonaDelPadron, RenglonDelReparto, ReporteDePagos, RolDelReparto, TipoParadaKepler, TipoViajePago,
   ConceptoDelReparto, TripulacionSugerida, HorarioGpsDeOperacion,
   ConceptoDelVale, LineaDelVale, PagoDePersona, PagoEnKepler, PagosDeLaCatorcena, ValeDeLaCatorcena, CierreDeDocumento,
+  AyudanteDeLaGuia, AyudanteExtraGuia, PersonaGuia,
 } from '@megadulces/contracts';
 import {
+  ayudantesDeLaGuia, MAX_AYUDANTES, tripulacionDelViaje,
   horaNormal, MOTIVO_NO_MEDIBLE,
   conceptoDelReparto, corteDe, erroresDeCargadores, erroresDeCierreDeParada, esFecha, faltasDelViaje, mitadDeLaManiobra, repartoDeCarga,
   SKUS_SIN_CARGA, SUCURSAL_QUE_PAGA_EL_CENTRO, TARIFA_CARGA_CAJA_KEY, TARIFA_DESCARGA_CAJA_KEY, descargaDeLaTripulacion,
@@ -105,6 +107,13 @@ interface FilaSuite {
   guide_id: string | null; driver_id: string | null; helper1_id: string | null; helper2_id: string | null;
   driver_commission: Num; helper1_commission: Num; helper2_commission: Num;
   viatico_driver: Num; viatico_helper1: Num; viatico_helper2: Num;
+  /**
+   * `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante, en orden (`delivery_guides.extra_helpers`, jsonb):
+   * `[{ driver_id, commission }]`. Omitido = ninguno.
+   */
+  extra_helpers?: unknown;
+  /** `[EMB.MAS-AYUDANTES]` El viático de cada ayudante extra, del desglose (como `viatico_helper1`). */
+  viatico_helper3?: Num; viatico_helper4?: Num; viatico_helper5?: Num; viatico_helper6?: Num;
   /** `[EMB.51]` El desglose del viático que guardó la guía (horario, tarifas, comidas). */
   per_diem_breakdown?: unknown;
   departure_time: string | null; arrival_time: string | null; overnight: boolean | null;
@@ -208,6 +217,24 @@ export function comisionPorGuia(paradas: FilaParadaKepler[], catalogo: RutaSuite
   return out;
 }
 
+/** `[EMB.MAS-AYUDANTES]` Un ayudante del 3 en adelante, con su llave del desglose (`helper3`…`helper6`). */
+export type AyudanteExtraDeLaGuia = AyudanteDeLaGuia & { clave: AyudanteExtraGuia };
+
+/**
+ * `[EMB.MAS-AYUDANTES]` Los ayudantes extra que guarda la guía (o el viaje anterior), en orden, con su
+ * comisión y su llave del desglose. La misma lista que leen el pago, la descarga y el traslape
+ * (`ayudantesDeLaGuia`, sin los ayudantes 1 y 2). Sin guía o sin extras, vacía.
+ */
+export function ayudantesExtraDeLaGuia(g: { extra_helpers?: unknown } | null | undefined): AyudanteExtraDeLaGuia[] {
+  return ayudantesDeLaGuia({ extra_helpers: g?.extra_helpers })
+    .filter((a): a is AyudanteExtraDeLaGuia => a.posicion > 2);
+}
+
+/** `[EMB.MAS-AYUDANTES]` La columna de la consulta con el viático de cada ayudante extra (como `viatico_helper1`). */
+const VIATICO_DEL_EXTRA: Readonly<Record<AyudanteExtraGuia, 'viatico_helper3' | 'viatico_helper4' | 'viatico_helper5' | 'viatico_helper6'>> = {
+  helper3: 'viatico_helper3', helper4: 'viatico_helper4', helper5: 'viatico_helper5', helper6: 'viatico_helper6',
+};
+
 /**
  * `[EMB.47]` Lo que le toca a cada quien de UNA operación: comisión y viático de la tripulación
  * (calculados al completar la guía) y la carga de cada cargador (guardada al registrarlos).
@@ -218,6 +245,9 @@ export function comisionPorGuia(paradas: FilaParadaKepler[], catalogo: RutaSuite
  *
  * `[EMB.SIN-TRIPULACION]` Sólo el chofer que la guía ya tiene: el que escribió Kepler no recibe nada
  * (la tripulación la pone Logística). Sin chofer en la guía no hay renglón por cerrar.
+ *
+ * `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante cobran IGUAL que el 1 y el 2 (regla del 2026-12-30): su
+ * comisión (`extra_helpers`), su viático (`helper3`…`helper6` del desglose) y su parte de la descarga.
  */
 export function renglonesDeLaOperacion(
   tipo: TipoViajePago,
@@ -253,11 +283,20 @@ export function renglonesDeLaOperacion(
     poner(s.helper1_id, 'ayudante', 'viatico', s.viatico_helper1, calculoDeViatico(s.per_diem_breakdown, 'helper1'));
     poner(s.helper2_id, 'ayudante', 'comision', s.helper2_commission, comision('el ayudante'));
     poner(s.helper2_id, 'ayudante', 'viatico', s.viatico_helper2, calculoDeViatico(s.per_diem_breakdown, 'helper2'));
+    // [EMB.MAS-AYUDANTES] Del 3 en adelante, en el orden en que se capturaron: igual que el 1 y el 2.
+    for (const a of ayudantesExtraDeLaGuia(s)) {
+      poner(a.driver_id, 'ayudante', 'comision', a.commission, comision('el ayudante'));
+      poner(a.driver_id, 'ayudante', 'viatico', s[VIATICO_DEL_EXTRA[a.clave]] ?? null, calculoDeViatico(s.per_diem_breakdown, a.clave));
+    }
   }
-  // [CML.D] La descarga la hace SIEMPRE la tripulación: con la guía completa, entre chofer y ayudantes;
-  // mientras no, el chofer de la guía (si ya lo tiene) ve su mitad (supone un ayudante) como «por cerrar».
+  // [CML.D] La descarga la hace SIEMPRE la tripulación: con la guía completa, entre chofer y ayudantes
+  // (todos: `[EMB.MAS-AYUDANTES]` también los extra); mientras no, el chofer de la guía (si ya lo tiene)
+  // ve su mitad (supone un ayudante) como «por cerrar».
   const tripulacion = guiaCompleta && s
-    ? ([[s.driver_id, 'chofer'], [s.helper1_id, 'ayudante'], [s.helper2_id, 'ayudante']] as Array<[string | null, RolDelReparto]>).filter(([id]) => !!id)
+    ? ([
+        [s.driver_id, 'chofer'], [s.helper1_id, 'ayudante'], [s.helper2_id, 'ayudante'],
+        ...ayudantesExtraDeLaGuia(s).map((a): [string, RolDelReparto] => [a.driver_id, 'ayudante']),
+      ] as Array<[string | null, RolDelReparto]>).filter(([id]) => !!id)
     : [];
   if (tripulacion.length) {
     const d = descargaDeLaTripulacion(descarga.cajas, descarga.tarifa, tripulacion.length);
@@ -358,6 +397,8 @@ export interface TripulacionPrevia {
   driver_id: string;
   helper1_id: string | null;
   helper2_id: string | null;
+  /** `[EMB.MAS-AYUDANTES]` Los ayudantes 3 en adelante de ese viaje (`delivery_guides.extra_helpers`). Omitido = ninguno. */
+  extra_helpers?: unknown;
   /** Fecha del viaje de Kepler (`shipments.shipment_date`), YYYY-MM-DD. */
   fecha: string;
   sucursal: string | null;
@@ -392,6 +433,10 @@ const restarDias = (fecha: string, dias: number): string => {
  *  - gana el más reciente (`previas` viene ordenada del más nuevo al más viejo);
  *  - un ayudante que ya no está activo, o que es el propio chofer, se quita;
  *  - si el viaje anterior llevaba ayudantes y ninguno sigue activo, no se sugiere «fue solo».
+ *
+ * `[EMB.MAS-AYUDANTES]` También los ayudantes 3 en adelante de ese viaje, en orden. Los que quedan se
+ * recorren sin huecos (1, 2 y luego los extra), así que nunca se sugiere un extra sin los ayudantes 1 y 2.
+ * `extra_helper_ids` sólo va si queda alguno (omitido = ninguno, la forma de antes).
  */
 export function tripulacionSugerida(
   choferId: string | null,
@@ -406,11 +451,17 @@ export function tripulacionSugerida(
     && !(p.sucursal === viaje.sucursal && p.guia === viaje.guia));
   if (!previa) return null;
   const vale = (id: string | null) => (id && id !== choferId && activos.has(id) ? id : null);
-  const llevaba = [previa.helper1_id, previa.helper2_id].filter(Boolean).length;
-  const quedan = [vale(previa.helper1_id), vale(previa.helper2_id)].filter((x): x is string => !!x);
-  const unicos = [...new Set(quedan)];
+  const iban = [previa.helper1_id, previa.helper2_id, ...ayudantesExtraDeLaGuia(previa).map((a) => a.driver_id)];
+  const llevaba = iban.filter(Boolean).length;
+  const quedan = iban.map(vale).filter((x): x is string => !!x);
+  const unicos = [...new Set(quedan)].slice(0, MAX_AYUDANTES);
   if (llevaba > 0 && unicos.length === 0) return null;
-  return { helper1_id: unicos[0] ?? null, helper2_id: unicos[1] ?? null, fecha: previa.fecha, guia: previa.guia };
+  const extras = unicos.slice(2);
+  return {
+    helper1_id: unicos[0] ?? null, helper2_id: unicos[1] ?? null,
+    ...(extras.length ? { extra_helper_ids: extras } : {}),
+    fecha: previa.fecha, guia: previa.guia,
+  };
 }
 
 /**
@@ -467,8 +518,9 @@ const COMIDA_LABEL: Record<string, string> = { cafe: 'café', desayuno: 'desayun
 /**
  * `[EMB.51]` Cómo salió el viático de una persona, del desglose que guardó la guía al completarse
  * (`per_diem_breakdown`: horario, tarifas y qué comidas tocaron). Sin desglose, se dice.
+ * `[EMB.MAS-AYUDANTES]` Los ayudantes extra con su llave (`helper3`…`helper6`), igual que el 1 y el 2.
  */
-export function calculoDeViatico(breakdown: unknown, persona: 'driver' | 'helper1' | 'helper2'): string {
+export function calculoDeViatico(breakdown: unknown, persona: PersonaGuia | AyudanteExtraGuia): string {
   const b = (breakdown && typeof breakdown === 'object' ? breakdown : null) as {
     horario?: { salida?: string | null; llegada?: string | null; duerme_fuera?: boolean };
     tarifas?: Record<string, number>;
@@ -761,6 +813,12 @@ export class TripClosureService {
                 NULLIF(g.per_diem_breakdown -> 'driver'  ->> 'subtotal', '')::numeric AS viatico_driver,
                 NULLIF(g.per_diem_breakdown -> 'helper1' ->> 'subtotal', '')::numeric AS viatico_helper1,
                 NULLIF(g.per_diem_breakdown -> 'helper2' ->> 'subtotal', '')::numeric AS viatico_helper2,
+                -- [EMB.MAS-AYUDANTES] Del ayudante 3 en adelante: quiénes (en orden) y su viático, igual que el 1 y el 2.
+                g.extra_helpers,
+                NULLIF(g.per_diem_breakdown -> 'helper3' ->> 'subtotal', '')::numeric AS viatico_helper3,
+                NULLIF(g.per_diem_breakdown -> 'helper4' ->> 'subtotal', '')::numeric AS viatico_helper4,
+                NULLIF(g.per_diem_breakdown -> 'helper5' ->> 'subtotal', '')::numeric AS viatico_helper5,
+                NULLIF(g.per_diem_breakdown -> 'helper6' ->> 'subtotal', '')::numeric AS viatico_helper6,
                 g.per_diem_breakdown,
                 g.departure_time::text AS departure_time, g.arrival_time::text AS arrival_time, g.overnight,
                 g.crew_saved_at, g.same_trip_as, g.reopened_at, g.reopen_reason, g.released_at, g.release_reason, s.actual_km
@@ -782,8 +840,11 @@ export class TripClosureService {
         for (const c of filas) cargas.set(c.shipment_id, [...(cargas.get(c.shipment_id) ?? []), c]);
       }
       // Quien ya no está activo sigue cobrando lo que hizo: su nombre se lee aparte.
+      // [EMB.MAS-AYUDANTES] Los ayudantes extra también: su nombre sale en «Por persona».
       const ids = new Set<string>();
-      for (const r of rows) for (const id of [r.driver_id, r.helper1_id, r.helper2_id]) if (id) ids.add(id);
+      for (const r of rows) {
+        for (const id of [r.driver_id, r.helper1_id, r.helper2_id, ...ayudantesExtraDeLaGuia(r).map((a) => a.driver_id)]) if (id) ids.add(id);
+      }
       for (const cs of cargas.values()) for (const c of cs) ids.add(c.driver_id);
       const faltan = [...ids].filter((id) => !nombres.has(id));
       if (faltan.length) {
@@ -795,7 +856,7 @@ export class TripClosureService {
       const choferes = [...new Set([...choferPorClave.values(), ...rows.map((r) => r.driver_id).filter((x): x is string => !!x)])];
       if (choferes.length) {
         const { rows: hist } = await trx.raw<{ rows: TripulacionPrevia[] }>(
-          `SELECT g.driver_id, g.helper1_id, g.helper2_id, to_char(s.shipment_date, 'YYYY-MM-DD') AS fecha,
+          `SELECT g.driver_id, g.helper1_id, g.helper2_id, g.extra_helpers, to_char(s.shipment_date, 'YYYY-MM-DD') AS fecha,
                   s.kepler_sucursal AS sucursal, s.kepler_guia AS guia
              FROM logistics.delivery_guides g
              JOIN logistics.shipments s ON s.id = g.shipment_id
@@ -859,6 +920,8 @@ export class TripClosureService {
         driver_id: s?.driver_id ?? null,
         helper1_id: s?.helper1_id ?? null,
         helper2_id: s?.helper2_id ?? null,
+        // [EMB.MAS-AYUDANTES] Del ayudante 3 en adelante, en orden (vacío = ninguno).
+        extra_helper_ids: ayudantesExtraDeLaGuia(s).map((a) => a.driver_id),
         departure_time: s?.departure_time?.slice(0, 5) ?? null,
         arrival_time: s?.arrival_time?.slice(0, 5) ?? null,
         overnight: !!s?.overnight,
@@ -905,11 +968,11 @@ export class TripClosureService {
     // entrada en destino) se retiene entero; liberado con motivo, se paga. Lo «por cerrar» no cambia.
     const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
     // `[CML.P5]` La misma persona en dos viajes que se cruzan en el tiempo, sin ligarlos: se retienen.
+    // `[EMB.MAS-AYUDANTES]` Toda la tripulación: chofer, ayudantes 1 y 2 y los extra.
     const traslapes = traslapesDeTripulacion(operaciones.map((o) => ({
       clave: `${o.sucursal}|${o.guia}`, guia: o.guia, fecha: o.fecha,
       salida: o.departure_time, llegada: o.arrival_time, overnight: o.overnight,
-      personas: [o.driver_id, o.helper1_id, o.helper2_id]
-        .filter((id): id is string => !!id).map((id) => ({ id, nombre: nombre(id) })),
+      personas: tripulacionDelViaje(o).map((id) => ({ id, nombre: nombre(id) })),
       mismo_viaje: o.mismo_viaje_confirmado ?? [],
     })));
     for (const o of operaciones) {

@@ -9,15 +9,18 @@
  * (`driver_commission`, `per_diem_total`), y un 0 por omisión es no pagar.
  */
 import { MOTIVO_MINIMO_REABRIR } from '@megadulces/contracts';
-import type { CompletarGuiaBody, HorarioGuia, TarifaDeRuta, TarifasViatico, TripulacionGuiaBody, ViaticosDeLaGuia } from '@megadulces/contracts';
+import type { AyudanteExtra, CompletarGuiaBody, HorarioGuia, TarifaDeRuta, TarifasViatico, TripulacionGuiaBody, ViaticosDeLaGuia } from '@megadulces/contracts';
 import {
-  comisionesDeLaGuia, erroresDeGuiaManual, erroresDeTripulacion, erroresDeViaticos, horaAMinutos, viaticosDeLaGuia,
+  ayudantesExtraDe, comisionDeAyudanteExtra, comisionesDeLaGuia, erroresDeGuiaManual, erroresDeTripulacion, erroresDeViaticos, horaAMinutos,
+  idsDeAyudantesExtra, viaticosDeLaGuia,
 } from '@megadulces/contracts';
 
 export interface GuiaCapturada {
   driver_id?: string | null;
   helper1_id?: string | null;
   helper2_id?: string | null;
+  /** `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante, en orden. */
+  extra_helper_ids?: string[] | null;
   departure_time?: string | null;
   arrival_time?: string | null;
   overnight?: boolean | null;
@@ -37,6 +40,23 @@ export interface GuiaContexto {
 export interface GuiaCalculada {
   comisiones: { driver_commission: number; helper1_commission: number; helper2_commission: number };
   viaticos: ViaticosDeLaGuia;
+  /** `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante, con su comisión (lo que se guarda en `extra_helpers`). */
+  extras: AyudanteExtra[];
+}
+
+/** `[EMB.MAS-AYUDANTES]` Los ayudantes extra con su comisión: la tarifa de ayudante, igual que Ayudante 1 y 2. */
+export function ayudantesExtraConComision(ids: ReadonlyArray<string | null | undefined> | null | undefined, comision: { helper: number | null }): AyudanteExtra[] {
+  return idsDeAyudantesExtra(ids).map((driver_id) => ({ driver_id, commission: comisionDeAyudanteExtra(comision) }));
+}
+
+/** `[EMB.MAS-AYUDANTES]` Los mismos ayudantes extra, ¿en el mismo orden? (para no tocar lo que no cambió). */
+export function mismosAyudantesExtra(a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/** `[EMB.MAS-AYUDANTES]` Los ids que ya guarda la guía en `extra_helpers`. */
+export function idsGuardadosDeAyudantesExtra(extraHelpers: unknown): string[] {
+  return ayudantesExtraDe(extraHelpers).map((e) => e.driver_id);
 }
 
 export const COMISION_NO_SE_CAPTURA = 'La comisión se calcula de la tarifa de la ruta; no se captura.';
@@ -66,9 +86,12 @@ export function capturasQueNoCoinciden(c: GuiaCapturada, calc: GuiaCalculada): s
 /** El cálculo. Sólo tiene sentido cuando `validarGuiaManual` viene vacío. */
 export function calcularGuia(c: GuiaCapturada, ctx: GuiaContexto): GuiaCalculada {
   const va = { driver: !!c.driver_id, helper1: !!c.helper1_id, helper2: !!c.helper2_id };
+  const comision = { driver: ctx.ruta?.driver ?? 0, helper: ctx.ruta?.helper ?? 0 };
+  const extras = ayudantesExtraConComision(c.extra_helper_ids, comision);
   return {
-    comisiones: comisionesDeLaGuia({ driver: ctx.ruta?.driver ?? 0, helper: ctx.ruta?.helper ?? 0 }, va),
-    viaticos: viaticosDeLaGuia(horarioDe(c), ctx.tarifas, va),
+    comisiones: comisionesDeLaGuia(comision, va),
+    viaticos: viaticosDeLaGuia(horarioDe(c), ctx.tarifas, va, extras.length),
+    extras,
   };
 }
 
@@ -112,19 +135,26 @@ export function validarCompletar(body: CompletarGuiaBody, ctx: CompletarContexto
   const c = capturaCompleta(body, ctx);
   const ayudantes = { helper1: !!c.helper1_id, helper2: !!c.helper2_id };
   return [
-    ...erroresDeTripulacion({ driver_id: c.driver_id || null, helper1_id: c.helper1_id || null, helper2_id: c.helper2_id || null }),
+    ...erroresDeTripulacion({
+      driver_id: c.driver_id || null, helper1_id: c.helper1_id || null, helper2_id: c.helper2_id || null, extra_helper_ids: c.extra_helper_ids,
+    }),
     ...ctx.erroresDeTarifa(ayudantes),
     ...erroresDeViaticos(horarioDe(c), ctx.tarifas),
   ];
 }
 
-/** El cálculo al completar. Sólo tiene sentido cuando `validarCompletar` viene vacío. */
+/**
+ * El cálculo al completar. Sólo tiene sentido cuando `validarCompletar` viene vacío. `[EMB.MAS-AYUDANTES]`
+ * `body.extra_helper_ids` omitido = los que la guía ya tiene (el servicio los pone en el cuerpo antes).
+ */
 export function calcularCompletar(body: CompletarGuiaBody, ctx: CompletarContexto): GuiaCalculada {
   const c = capturaCompleta(body, ctx);
   const va = { driver: !!c.driver_id, helper1: !!c.helper1_id, helper2: !!c.helper2_id };
+  const extras = ayudantesExtraConComision(c.extra_helper_ids, ctx.comision);
   return {
     comisiones: comisionesDeLaGuia(ctx.comision, va),
-    viaticos: viaticosDeLaGuia(horarioDe(c), ctx.tarifas, va),
+    viaticos: viaticosDeLaGuia(horarioDe(c), ctx.tarifas, va, extras.length),
+    extras,
   };
 }
 
@@ -171,7 +201,9 @@ export function bloqueoDeTripulacion(guia: { departure_time?: string | null; arr
 /** Errores al guardar la tripulación SIN horario. Lista vacía = se puede guardar. */
 export function validarTripulacion(body: TripulacionGuiaBody, ctx: Pick<CompletarContexto, 'chofer_guia'>): string[] {
   const driver = choferQueQueda(body.driver_id, ctx.chofer_guia);
-  return erroresDeTripulacion({ driver_id: driver, helper1_id: body.helper1_id || null, helper2_id: body.helper2_id || null });
+  return erroresDeTripulacion({
+    driver_id: driver, helper1_id: body.helper1_id || null, helper2_id: body.helper2_id || null, extra_helper_ids: body.extra_helper_ids,
+  });
 }
 
 // ── [CML.J] El mismo viaje físico (D17 opción A) ─────────────────────────────────────────────
@@ -255,7 +287,10 @@ const CAMPOS_CALCULADOS = [
 export const GUIA_NO_SE_EDITA =
   'La tripulación, el horario, la comisión y los viáticos de la guía se calculan al crearla y no se editan: cancela la guía y crea otra.';
 
-type GuiaGuardada = Partial<Record<(typeof CAMPOS_CALCULADOS)[number], unknown>>;
+type GuiaGuardada = Partial<Record<(typeof CAMPOS_CALCULADOS)[number], unknown>> & {
+  /** `[EMB.MAS-AYUDANTES]` Lo que la guía guarda en `extra_helpers`. */
+  extra_helpers?: unknown;
+};
 
 /**
  * Los campos calculados que un PATCH quiere cambiar. Mandar el MISMO valor no es cambiarlo (un
@@ -263,7 +298,7 @@ type GuiaGuardada = Partial<Record<(typeof CAMPOS_CALCULADOS)[number], unknown>>
  */
 export function cambiosACamposCalculados(
   guardada: GuiaGuardada,
-  patch: GuiaGuardada & { per_diem_breakdown?: unknown; auto_per_diem?: unknown },
+  patch: GuiaGuardada & { per_diem_breakdown?: unknown; auto_per_diem?: unknown; extra_helper_ids?: unknown },
 ): string[] {
   const igual = (k: (typeof CAMPOS_CALCULADOS)[number], a: unknown, b: unknown): boolean => {
     if (k === 'overnight') return !!a === !!b;
@@ -274,5 +309,11 @@ export function cambiosACamposCalculados(
   const cambian: string[] = CAMPOS_CALCULADOS.filter((k) => patch[k] !== undefined && !igual(k, guardada[k], patch[k]));
   if (patch.per_diem_breakdown !== undefined) cambian.push('per_diem_breakdown');
   if (patch.auto_per_diem) cambian.push('auto_per_diem');
+  // [EMB.MAS-AYUDANTES] Los ayudantes extra son tripulación: tampoco se editan con un PATCH.
+  if (patch.extra_helper_ids !== undefined) {
+    const pedidos = Array.isArray(patch.extra_helper_ids) ? idsDeAyudantesExtra(patch.extra_helper_ids as Array<string | null>) : null;
+    if (!pedidos || !mismosAyudantesExtra(idsGuardadosDeAyudantesExtra(guardada.extra_helpers), pedidos)) cambian.push('extra_helper_ids');
+  }
+  if (patch.extra_helpers !== undefined) cambian.push('extra_helpers');
   return cambian;
 }

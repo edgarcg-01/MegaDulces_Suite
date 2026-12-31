@@ -3,7 +3,7 @@ import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import type { MotivoNoMedible, RevisionGps, ViajeCapturado } from '@megadulces/contracts';
 import {
-  compararConGps, horaNormal, MOTIVO_NO_MEDIBLE, tarifasDeViatico, TOLERANCIA_KM, TOLERANCIA_MINUTOS,
+  ayudantesExtraDe, compararConGps, horaNormal, MOTIVO_NO_MEDIBLE, tarifasDeViatico, TOLERANCIA_KM, TOLERANCIA_MINUTOS,
 } from '@megadulces/contracts';
 import { PuntoGps, reconstruirViaje, VENTANA_HORAS } from './gps-viaje.logic';
 
@@ -22,6 +22,8 @@ interface GuiaRow {
   driver_id: string | null;
   helper1_id: string | null;
   helper2_id: string | null;
+  /** `[EMB.MAS-AYUDANTES]` jsonb `[{ driver_id, commission }]`: del ayudante 3 en adelante. */
+  extra_helpers: unknown;
   departure_time: string | null;
   arrival_time: string | null;
   overnight: boolean;
@@ -59,7 +61,7 @@ export class ShipmentGpsReviewService {
       const guia: GuiaRow | undefined = await trx('logistics.delivery_guides')
         .where({ shipment_id: shipmentId }).whereNull('deleted_at').whereNot('status', 'cancelada')
         .orderBy('created_at', 'asc')
-        .first('driver_id', 'helper1_id', 'helper2_id', 'departure_time', 'arrival_time', 'overnight', 'per_diem_total');
+        .first('driver_id', 'helper1_id', 'helper2_id', 'extra_helpers', 'departure_time', 'arrival_time', 'overnight', 'per_diem_total');
       if (!guia) return noMedible('sin_guia', null);
 
       const capturado: ViajeCapturado = {
@@ -107,6 +109,9 @@ export class ShipmentGpsReviewService {
       const tarifas = tarifasDeViatico(await trx('logistics.config_finance')
         .where({ category: 'viatico', active: true }).select('key', 'value'));
       const va = { driver: !!guia.driver_id, helper1: !!guia.helper1_id, helper2: !!guia.helper2_id };
+      // [EMB.MAS-AYUDANTES] Los ayudantes extra también cobran viático: sin contarlos, el del GPS saldría
+      // por menos personas que el de la guía y se marcaría una diferencia que no existe.
+      const extras = ayudantesExtraDe(guia.extra_helpers).length;
 
       // Sin horario capturado (guías de antes de EMB.19) no hay contra qué comparar: se muestra lo
       // que dice el GPS y se declara.
@@ -120,7 +125,7 @@ export class ShipmentGpsReviewService {
           tolerancias: TOLERANCIAS,
         };
       }
-      const c = compararConGps(capturado, r.viaje, tarifas, va);
+      const c = compararConGps(capturado, r.viaje, tarifas, va, extras);
       return {
         estado: c.estado,
         motivo: null,

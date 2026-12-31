@@ -91,12 +91,15 @@ const duracion = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h ${Stri
 /**
  * Compara lo capturado contra el GPS. Sólo tiene sentido con un viaje GPS completo y un horario
  * capturado; los viáticos del GPS se calculan con las MISMAS tarifas y las mismas personas.
+ * `extras`: cuántos ayudantes extra van (`[EMB.MAS-AYUDANTES]`, del 3 en adelante). Sin ellos, el viático
+ * del GPS saldría por menos personas que el de la guía y se vería una diferencia que no existe.
  */
 export function compararConGps(
   cap: ViajeCapturado,
   gps: ViajeGps,
   tarifas: TarifasViatico,
   va: Record<PersonaGuia, boolean>,
+  extras = 0,
 ): { estado: 'coincide' | 'difiere'; diferencias: string[]; viaticos_gps: number } {
   const dif: string[] = [];
   const salida = minutosEntre(cap.salida, gps.salida);
@@ -116,8 +119,8 @@ export function compararConGps(
     dif.push(`Kilómetros: se capturaron ${cap.km} y el GPS marca ${gps.km}.`);
   }
   // Lo que mueve dinero: los viáticos con el horario del GPS.
-  const conGps = viaticosDeLaGuia({ salida: gps.salida, llegada: gps.llegada, duerme_fuera: gps.duerme_fuera }, tarifas, va);
-  const capturados = viaticosDeLaGuia({ salida: cap.salida, llegada: cap.llegada, duerme_fuera: cap.duerme_fuera }, tarifas, va);
+  const conGps = viaticosDeLaGuia({ salida: gps.salida, llegada: gps.llegada, duerme_fuera: gps.duerme_fuera }, tarifas, va, extras);
+  const capturados = viaticosDeLaGuia({ salida: cap.salida, llegada: cap.llegada, duerme_fuera: cap.duerme_fuera }, tarifas, va, extras);
   const cambian = COMIDAS_VIATICO.filter((m) => conGps.comidas[m] !== capturados.comidas[m]);
   if (cambian.length) {
     dif.push(`Viáticos: con el horario del GPS serían ${dinero(conGps.total)} en vez de ${dinero(capturados.total)} (cambia ${cambian.map((m) => ETIQUETA_COMIDA[m].toLowerCase()).join(', ')}).`);

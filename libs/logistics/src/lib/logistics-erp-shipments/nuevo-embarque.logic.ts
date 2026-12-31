@@ -293,14 +293,27 @@ export interface TomaInput {
   helper2_commission?: number | null;
   per_diem_total?: number | null;
   per_diem_breakdown?: unknown;
+  /** `[EMB.MAS-AYUDANTES]` Los ayudantes 3 a 6 tampoco: se capturan en Guías, como el 1 y el 2. */
+  extra_helper_ids?: unknown;
+  extra_helpers?: unknown;
 }
 
 /** Lo que se captura en Guías y por eso no entra al tomar el viaje. */
 const SE_CAPTURA_EN_GUIAS: ReadonlyArray<keyof TomaInput> = [
   'driver_id', 'helper1_id', 'helper2_id', 'departure_time', 'arrival_time', 'overnight',
   'driver_commission', 'helper1_commission', 'helper2_commission', 'per_diem_total', 'per_diem_breakdown',
+  'extra_helper_ids', 'extra_helpers',
 ];
+/** `[EMB.MAS-AYUDANTES]` Las listas de ayudantes extra: vacías cuentan como no traerlas, igual que null o ausentes. */
+const LISTAS_QUE_SE_CAPTURAN_EN_GUIAS: ReadonlyArray<keyof TomaInput> = ['extra_helper_ids', 'extra_helpers'];
 export const TRIPULACION_EN_GUIAS = 'La tripulación, el horario, la comisión y los viáticos se capturan en la pestaña Guías del embarque, no al tomar el viaje.';
+
+/** ¿El cuerpo de la toma trae algo en ese campo? Vacío (null, '', false o una lista vacía de ayudantes) no es traerlo. */
+function traeAlgo(input: TomaInput, k: keyof TomaInput): boolean {
+  const v = input[k];
+  if (v == null || v === false || v === '') return false;
+  return !(LISTAS_QUE_SE_CAPTURAN_EN_GUIAS.includes(k) && Array.isArray(v) && v.length === 0);
+}
 
 export interface TomaContexto {
   /** Folio del embarque que ya tomó esta guía, si existe. */
@@ -323,7 +336,7 @@ export function validarToma(input: TomaInput, ctx: TomaContexto): string[] {
   if (!input.delivery_type || !['route', 'long_trip'].includes(input.delivery_type)) {
     errores.push('Indica si la entrega es por ruta o viaje largo.');
   }
-  if (SE_CAPTURA_EN_GUIAS.some((k) => input[k] != null && input[k] !== false && input[k] !== '')) {
+  if (SE_CAPTURA_EN_GUIAS.some((k) => traeAlgo(input, k))) {
     errores.push(TRIPULACION_EN_GUIAS);
   }
 

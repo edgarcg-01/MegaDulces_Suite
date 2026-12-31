@@ -40,6 +40,9 @@ const PARADAS = `
  * Las guías de reparto canceladas no suman.
  * `gastos_ruta` excluye `driver_per_diem` (los viáticos van por la guía) y `total_cost` (trae el
  * costo por km de `config_finance`, la hoja congelada).
+ * `[EMB.MAS-AYUDANTES]` `comision_auxiliares` suma a los ayudantes 1 y 2 y a los del 3 al 6
+ * (`extra_helpers`, jsonb), que cobran igual. Sin extras (el default `'[]'`) su suma es de cero filas,
+ * el coalesce la deja en 0 y la cifra no se mueve. Misma expresión que `logistics-reports.service.ts`.
  */
 const CIERRES = `
   SELECT s.kepler_sucursal AS sucursal, s.kepler_guia AS guia, s.id::text AS shipment_id,
@@ -49,7 +52,9 @@ const CIERRES = `
                                  OR g.arrival_time IS NULL))::int AS guias_incompletas,
          s.actual_km::float8 AS km,
          coalesce(sum(g.driver_commission), 0)::float8 AS comision_chofer,
-         coalesce(sum(g.helper1_commission + g.helper2_commission), 0)::float8 AS comision_auxiliares,
+         coalesce(sum(g.helper1_commission + g.helper2_commission
+                      + coalesce((SELECT sum((x->>'commission')::numeric)
+                                    FROM jsonb_array_elements(g.extra_helpers) x), 0)), 0)::float8 AS comision_auxiliares,
          coalesce(sum(g.per_diem_total), 0)::float8 AS viaticos,
          (SELECT sum(e.fuel + e.tolls + e.lodging + e.parking + e.permits + e.repairs
                      + e.external_helpers + e.handling + e.other)::float8

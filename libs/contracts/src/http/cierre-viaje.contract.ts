@@ -489,11 +489,25 @@ export interface ViajePorCompletar {
   driver_id: string | null;
   helper1_id: string | null;
   helper2_id: string | null;
+  /** `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante, en orden. Omitido = ninguno (un reporte anterior no lo trae). */
+  extra_helper_ids?: string[];
   departure_time: string | null;
   arrival_time: string | null;
   overnight: boolean;
   cargadores: number;
   faltan: FaltaDelViaje[];
+}
+
+/**
+ * `[EMB.MAS-AYUDANTES]` Quiénes van en el viaje, en orden: el chofer de la guía, los ayudantes 1 y 2 y
+ * los extra (del 3 en adelante). Sin vacíos ni repetidos. Es la lista con que se revisa que nadie vaya en
+ * dos viajes a la vez (`[CML.P5]`); el chofer que escribió Kepler no cuenta `[EMB.SIN-TRIPULACION]`.
+ */
+export function tripulacionDelViaje(
+  v: Pick<ViajePorCompletar, 'driver_id' | 'helper1_id' | 'helper2_id' | 'extra_helper_ids'>,
+): string[] {
+  const ids = [v.driver_id, v.helper1_id, v.helper2_id, ...(v.extra_helper_ids ?? [])];
+  return [...new Set(ids.filter((id): id is string => !!id))];
 }
 
 /** Una persona del padrón de Logística, para elegir chofer, ayudantes y cargadores. */
@@ -887,6 +901,8 @@ export const MOTIVO_MINIMO_REABRIR = 10;
 export interface TripulacionSugerida {
   helper1_id: string | null;
   helper2_id: string | null;
+  /** `[EMB.MAS-AYUDANTES]` Del ayudante 3 en adelante, los del mismo viaje anterior. Omitido = ninguno. */
+  extra_helper_ids?: string[];
   /** Fecha del viaje del que se copió (YYYY-MM-DD). */
   fecha: string;
   /** Guía de Kepler de ese viaje, para que se pueda revisar. */

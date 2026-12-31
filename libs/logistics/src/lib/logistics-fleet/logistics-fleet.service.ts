@@ -500,11 +500,15 @@ export class LogisticsFleetService {
       if (!d) throw new NotFoundException(`Driver ${id} no encontrado`);
 
       // No borrar si tiene guías activas asignadas
+      // [EMB.MAS-AYUDANTES] También de ayudante 3 a 6 (extra_helpers, jsonb): con @> y parámetro, no con
+      // el operador de existencia de jsonb, que knex confunde con un parámetro (GOTCHAS §5). El id de la ruta
+      // puede venir en mayúsculas; extra_helpers guarda los ids en minúsculas y @> compara el texto tal cual.
       const activeGuides = await trx('logistics.delivery_guides')
         .where(function (this: any) {
           this.where({ driver_id: id })
             .orWhere({ helper1_id: id })
-            .orWhere({ helper2_id: id });
+            .orWhere({ helper2_id: id })
+            .orWhereRaw('extra_helpers @> ?::jsonb', [JSON.stringify([{ driver_id: id.toLowerCase() }])]);
         })
         .whereIn('status', ['pendiente', 'en_ruta'])
         .first();

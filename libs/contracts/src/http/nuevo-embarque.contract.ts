@@ -242,6 +242,15 @@ export function comisionesDeLaGuia(
 }
 
 /**
+ * `[EMB.MAS-AYUDANTES]` La comisión de cada ayudante del 3 en adelante: la misma tarifa de ayudante que
+ * Ayudante 1 y 2 (David, 2026-12-30). La tarifa que falta la frena `erroresDeTarifa`, porque un ayudante
+ * extra sólo se captura después de los ayudantes 1 y 2.
+ */
+export function comisionDeAyudanteExtra(comision: Pick<NuevoEmbarqueComision, 'helper'>): number {
+  return comision.helper ?? 0;
+}
+
+/**
  * Lo que impide calcular la comisión, en una línea cada cosa. Vacío = se puede.
  *
  * ⚠️ Una ruta sin tarifa frena aunque otra del viaje sí la tenga: con «la mayor del viaje», la
