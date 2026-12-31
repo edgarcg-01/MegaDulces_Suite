@@ -164,6 +164,8 @@ export interface RenglonDeFicha {
   /** Por qué no terminó en .00 o .50, o cuánto sugería la Suite. */
   nota: string | null;
   porPieza: string | null;
+  /** `[CPK.1.9.4]` Sale más barato que por la unidad mayor: cuánto debe costar y, si cabe, el precio que lo arregla. */
+  freno: { texto: string; poner: string | null } | null;
 }
 export interface BloqueDeFicha {
   unidad: string;
@@ -181,7 +183,27 @@ const PCT4 = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 4 });
 /** El markup en su campo: sin ceros de relleno y con los decimales que lleva. */
 export const markupTexto = (v: string | null | undefined): string => (Number.isFinite(num(v)) ? String(Number(num(v).toFixed(4))) : '');
 
-function notaDe(p: ProductPriceSheetPriceDto, tope: string | null): string | null {
+/** `[CPK.1.9.4]` Lo que subió la Suite para que comprar por la unidad mayor convenga, con lo de siempre si además no se redondeó. */
+function notaDe(p: ProductPriceSheetPriceDto, tope: string | null, mayor: string | null): string | null {
+  const otra = notaDelRedondeo(p, tope);
+  return p.raised ? `Iba a quedar en ${pesos(p.raised.before)}: subió para que convenga comprar por ${mayor ? unidadTexto(mayor) : 'la unidad mayor'}${otra ? `. ${otra}` : ''}` : otra;
+}
+/** Un nivel se busca por su «desde»; el precio normal, sin él. Sin precio que quepa, las salidas van completas al pie. */
+function frenoDe(sheet: ProductPriceSheetDto | null, unidad: string, desde: string | null): RenglonDeFicha['freno'] {
+  const f = (sheet?.unit_gap_brakes ?? []).find((x) => x.unit === unidad && (desde == null ? x.from == null : x.from != null && num(x.from) === cantidad(desde)));
+  if (!f) return null;
+  // El mínimo no es el precio por la mayor: sin decir de dónde sale, $44.89 contra $44.67 parece error.
+  const mas = num(sheet?.min_unit_gap_pct) > 0 ? `, más ${sinCeros(sheet?.min_unit_gap_pct)} %` : '';
+  const donde = f.server && f.suggested_price ? ` en ${warehouseName(f.server)}` : '';
+  return { texto: `Debe costar al menos ${pesos(f.minimum)}: por ${unidadTexto(f.larger_unit)} sale a ${pesos(f.price_by_larger)} por ${unidadTexto(f.unit)}${donde}${mas}`, poner: f.suggested_price };
+}
+/** Todo lo que frena se arregla con un botón en su renglón: abajo no se repite. */
+export const frenosEnLaTabla = (sheet: ProductPriceSheetDto | null | undefined, frenos: number): number => {
+  const suyos = sheet?.unit_gap_brakes ?? [];
+  return suyos.length === frenos && suyos.every((f) => f.suggested_price != null) ? suyos.length : 0;
+};
+
+function notaDelRedondeo(p: ProductPriceSheetPriceDto, tope: string | null): string | null {
   if (p.not_rounded === 'cap') return `Sin redondear: subiría más de ${tope ? porcentaje(tope) : 'lo permitido'}`;
   if (p.not_rounded === 'tie') return 'Sin redondear: costaría lo mismo que el renglón de arriba';
   if (p.not_rounded === 'no_markup') return 'Sin redondear: ningún markup da ese precio exacto';
@@ -210,9 +232,10 @@ const tituloDe = (unidad: string, factor: number | null): string => mayuscula(un
 /** La tabla de quien propone: lo tecleado, con lo que calculó el servidor (`sheet`; `null` = todavía nada). */
 export function bloquesDeLaCaptura(unidades: UnidadDeFicha[], deHoy: UnidadDeFicha[], sheet: ProductPriceSheetDto | null): BloqueDeFicha[] {
   const base = unidades[0]?.unidad ?? '', tope = sheet?.rule?.cap_pct ?? null;
-  return unidades.map((u) => {
+  return unidades.map((u, lugar) => {
     const hoy = deHoy.find((x) => x.unidad === u.unidad), esTocada = tocada(u, hoy);
-    const c = esTocada ? sheet?.units.find((x) => x.unit === u.unidad) ?? null : null;
+    // `[CPK.1.9.4]` También la que nadie tocó, si el servidor la trae: la corrigió para que convenga la unidad mayor.
+    const c = sheet?.units.find((x) => x.unit === u.unidad) ?? null, mayor = unidades[lugar + 1]?.unidad ?? null;
     const renglon = (clave: string, nivel: NivelDeFicha | null, t: Tecleado, h: { markup: string | null; precio: string | null } | null, p: ProductPriceSheetPriceDto | null): RenglonDeFicha => {
       const hasta = nivel && hastaDelNivel(u.niveles, nivel), d = nivel ? cantidad(nivel.desde) : null;
       // Sin cálculo, sólo es cierto lo de hoy (si no se tocó) o lo que se está tecleando.
@@ -226,8 +249,9 @@ export function bloquesDeLaCaptura(unidades: UnidadDeFicha[], deHoy: UnidadDeFic
         clave, nivel, rotulo: nivel ? rangoTexto(nivel.desde, hasta == null ? null : String(hasta)) : 'Normal',
         hasta: !nivel || d == null ? '' : hasta == null ? 'en adelante' : `a ${hasta}`,
         hoyPrecio: h ? pesos(h.precio) : '—', hoyMarkup: h ? porcentaje(h.markup) : '', markup: lee('markup'), precio,
-        marca: p ? marcaDe(p, h) : quieto ? 'igual' : falta ? 'falta' : 'por_calcular', nota: p ? notaDe(p, tope) : null,
+        marca: p ? marcaDe(p, h) : quieto ? 'igual' : falta ? 'falta' : 'por_calcular', nota: p ? notaDe(p, tope, mayor) : null,
         porPieza: nivel ? null : porPieza(normalizarDecimal(precio), u.factor, base),
+        freno: p ? frenoDe(sheet, u.unidad, nivel ? nivel.desde : null) : null,
       };
     };
     return {
@@ -250,11 +274,12 @@ function enOrdenDeFicha<T extends { unit: string }>(xs: T[], unidades: readonly 
 
 /** La tabla de quien aprueba: la misma, ya resuelta. */
 export function bloquesDelCambio(sheet: ProductPriceSheetDto, volume: ProductPriceVolumeDto | null | undefined, unidades: readonly (string | null)[]): BloqueDeFicha[] {
-  const tope = sheet.rule?.cap_pct ?? null;
+  const tope = sheet.rule?.cap_pct ?? null, suyas = [...new Set(unidades.map((u) => (u ?? '').trim()).filter(Boolean))];
   return enOrdenDeFicha(sheet.units, unidades).map((u) => {
+    const mayor = suyas[suyas.indexOf(u.unit) + 1] ?? null;
     const renglon = (clave: string, rotulo: string, h: { markup: string | null; price: string | null } | null, p: ProductPriceSheetPriceDto): RenglonDeFicha => ({
       clave, nivel: null, rotulo, hasta: '', hoyPrecio: h ? pesos(h.price) : 'Sin nivel', hoyMarkup: h ? porcentaje(h.markup) : '',
-      markup: `${PCT4.format(num(p.markup))} %`, precio: pesos(p.price), marca: marcaDe(p, h && { markup: h.markup, precio: h.price }), nota: notaDe(p, tope), porPieza: null,
+      markup: `${PCT4.format(num(p.markup))} %`, precio: pesos(p.price), marca: marcaDe(p, h && { markup: h.markup, precio: h.price }), nota: notaDe(p, tope, mayor), porPieza: null, freno: null,
     });
     return {
       unidad: u.unit, titulo: tituloDe(u.unit, null), costo: null, tocada: true,

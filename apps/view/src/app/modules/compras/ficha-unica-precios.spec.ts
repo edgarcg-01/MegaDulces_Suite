@@ -1,6 +1,6 @@
 import { warehouseName, type ProductPriceServerStateDto, type ProductPriceSheetDto, type ProductPriceSheetPriceDto } from '@megadulces/contracts';
 import {
-  aMediasTexto, bloquesDeLaCaptura, bloquesDelCambio, detalleDelPlan, fichaPorProponer, hastaDelNivel, masCaros, pasosDeCaptura, ponerAlDia, porPieza,
+  aMediasTexto, bloquesDeLaCaptura, bloquesDelCambio, detalleDelPlan, fichaPorProponer, frenosEnLaTabla, hastaDelNivel, masCaros, pasosDeCaptura, ponerAlDia, porPieza,
   tambienCambia, tocada, unidadesDeHoy, type UnidadDeFicha,
 } from './ficha-unica-precios';
 
@@ -193,5 +193,49 @@ describe('[CPK.1.8.5] la captura en Kepler', () => {
   it('sólo el renglón incompleto dice que falta; los demás esperan', () => {
     const us = hoy().map((u, i) => (i ? u : { ...u, niveles: [...u.niveles, { clave: 9, desde: '20', tecleado: null, hoy: null }] }));
     expect(bloquesDeLaCaptura(us, hoy(), null)[0].renglones.map((r) => r.marca)).toEqual([...us[0].niveles.map(() => 'por_calcular'), 'falta']);
+  });
+});
+
+describe('[CPK.1.9.4] que suelto no salga más barato que por caja', () => {
+  // La caja de 24 a $1,104.00 sale a $46.00 por pieza; con 0.5 %, la pieza no puede costar menos de $46.23.
+  const unidad = (extra: Partial<ProductPriceSheetDto['units'][number]['levels'][number]>): ProductPriceSheetDto['units'][number] => ({
+    unit: 'PZA', today: { markup: '21.0000', price: '48.40' }, normal: precio({ origin: 'same', base_markup: '21.0000', markup: '21.0000', price: '48.40' }),
+    levels: [{ ...precio({}), from: '3', to: null, today: { markup: '15', price: '46.00' }, ...extra }] });
+  const freno = { unit: 'PZA', from: '3', price: '46.00', minimum: '46.23', suggested_price: '46.50', larger_unit: 'CJA', price_by_larger: '46.00', server: null };
+  const subio = { origin: 'suggested' as const, markup: '16.2500', price: '46.50', raised: { before: '46.00', minimum: '46.23' } };
+  const hojaCon = (extra: Parameters<typeof unidad>[0], frenos?: (typeof freno | (Omit<typeof freno, 'suggested_price' | 'server'> & { suggested_price: string | null; server: string | null }))[]): ProductPriceSheetDto =>
+    ({ ...SHEET, min_unit_gap_pct: '0.500', units: [unidad(extra)], also_changes: [], ...(frenos ? { unit_gap_brakes: frenos } : {}) });
+  const unNivel = () => hoy().map((u, i) => (i ? u : { ...u, niveles: [u.niveles[0]] }));
+
+  it('lo que la Suite subió lo dice en su renglón, y quien aprueba lo lee igual', () => {
+    const nota = 'Iba a quedar en $46.00: subió para que convenga comprar por caja';
+    const [b] = bloquesDeLaCaptura(unNivel(), hoy(), hojaCon(subio));
+    expect(b.renglones[1]).toMatchObject({ precio: '46.50', marca: 'sugerido', nota, freno: null });
+    expect(bloquesDelCambio(hojaCon(subio), null, UNIDADES)[0].renglones[1].nota).toBe(nota);
+    const exacto = bloquesDeLaCaptura(unNivel(), hoy(), hojaCon({ ...subio, price: '46.23', not_rounded: 'tie' }))[0].renglones[1].nota;
+    expect(exacto).toBe(`${nota}. Sin redondear: costaría lo mismo que el renglón de arriba`);
+  });
+
+  it('⛔ una unidad que nadie tocó también se ve si la Suite la corrigió; sin cálculo, sigue como hoy', () => {
+    const us = hoy(), [b] = bloquesDeLaCaptura(us, us, { ...SHEET, units: [{ ...unidad({}), levels: [{ ...precio(subio), from: '3', to: '9', today: null }, { ...precio({ origin: 'same', markup: '12', price: '44.80' }), from: '10', to: null, today: { markup: '12', price: '44.80' } }] }] });
+    expect(b).toMatchObject({ tocada: false });
+    expect(b.renglones.map((r) => [r.precio, r.marca])).toEqual([['48.40', 'igual'], ['46.50', 'sugerido'], ['44.80', 'igual']]);
+    expect(bloquesDeLaCaptura(us, us, null)[0].renglones[1]).toMatchObject({ precio: '46.00', marca: 'igual', nota: null });
+  });
+
+  it('lo tecleado abajo dice cuánto debe costar, por qué y con qué se arregla', () => {
+    const lee = (f: Parameters<typeof hojaCon>[1]) => bloquesDeLaCaptura(unNivel(), hoy(), hojaCon({ origin: 'manual', price: '46.00' }, f))[0].renglones.map((r) => r.freno);
+    expect(lee([freno])).toEqual([null, { texto: 'Debe costar al menos $46.23: por caja sale a $46.00 por pieza, más 0.5 %', poner: '46.50' }]);
+    expect(lee([{ ...freno, server: '03' }])[1]?.texto).toBe(`Debe costar al menos $46.23: por caja sale a $46.00 por pieza en ${warehouseName('03')}, más 0.5 %`);
+    expect(lee([{ ...freno, from: null as never, suggested_price: null }])).toEqual([{ texto: 'Debe costar al menos $46.23: por caja sale a $46.00 por pieza, más 0.5 %', poner: null }, null]);
+    expect(lee([{ ...freno, unit: 'CJA' }])).toEqual([null, null]);
+  });
+
+  it('abajo no se repite lo que se arregla en la tabla; si algo más frena, sí', () => {
+    expect(frenosEnLaTabla(hojaCon({}, [freno]), 1)).toBe(1);
+    expect(frenosEnLaTabla(hojaCon({}, [freno]), 2)).toBe(0);
+    expect(frenosEnLaTabla(hojaCon({}, [{ ...freno, suggested_price: null }]), 1)).toBe(0);
+    expect(frenosEnLaTabla(hojaCon({}), 0)).toBe(0);
+    expect(frenosEnLaTabla(null, 1)).toBe(0);
   });
 });

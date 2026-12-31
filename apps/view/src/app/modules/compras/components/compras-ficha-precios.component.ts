@@ -57,14 +57,14 @@ import { bloquesDeLaCaptura, tambienCambia, type BloqueDeFicha, type CampoDePrec
                       <input pInputText class="cfu-campo" [id]="idDe(b, r, campo)" inputmode="decimal" autocomplete="off" [ngModel]="valor(b, r, campo)"
                              (ngModelChange)="teclear(b, r, campo, $event)" (focus)="enfocado.set(idDe(b, r, campo))" (blur)="salir(b, r, campo)"
                              [attr.aria-label]="(campo === 'markup' ? 'Markup en porcentaje, ' : 'Precio, ') + b.titulo + ', ' + r.rotulo"
-                             [attr.aria-invalid]="malo(b, r, campo)" [attr.aria-describedby]="malo(b, r, campo) ? idDe(b, r, campo) + '-e' : null" />
+                             [attr.aria-invalid]="malo(b, r, campo) || (campo === 'precio' && !!r.freno)" [attr.aria-describedby]="malo(b, r, campo) ? idDe(b, r, campo) + '-e' : r.freno ? idDe(b, r, 'precio') + '-f' : null" />
                       @if (malo(b, r, campo)) { <small class="cfu-error" [id]="idDe(b, r, campo) + '-e'">Escribe solo el número, como {{ campo === 'markup' ? '12.5' : '125.50' }}</small> }
                     } @else { <span [class.cfu-nuevo]="r.marca !== 'igual'">{{ r.precio }}</span><span class="cfu-sub">{{ r.markup }}</span> }
                     @if (campo === 'precio' && r.porPieza) { <small class="cfu-sub cfu-pieza">{{ r.porPieza }}</small> }
                     </span>
                   </td>
                 }
-                <td role="cell" data-label="Cómo salió">
+                <td role="cell" data-label="Cómo salió" class="cfu-salio">
                   <span class="cfu-marca">
                     <span [class.cfu-mano]="r.marca === 'a_mano'">{{ marca(r) }}</span>
                     @if (editable() && sePuedeVolver(b, r)) {
@@ -74,6 +74,12 @@ import { bloquesDeLaCaptura, tambienCambia, type BloqueDeFicha, type CampoDePrec
                       <button pButton type="button" class="p-button-text p-button-sm" (click)="quitar(b, r.nivel)" [attr.aria-label]="'Quitar nivel ' + r.rotulo + ', ' + b.titulo"><span class="p-button-label">Quitar</span></button>
                     }
                   </span>
+                  @if (r.freno; as f) {
+                    <small class="cfu-error" [id]="idDe(b, r, 'precio') + '-f'"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ f.texto }}</small>
+                    @if (f.poner; as v) {
+                      <button pButton type="button" class="p-button-outlined p-button-sm cfu-poner" (click)="ponerPrecio(b, r, v)" [attr.aria-label]="'Poner ' + pesos(v) + ' en ' + b.titulo + ', ' + r.rotulo"><span class="p-button-label">Poner {{ pesos(v) }}</span></button>
+                    }
+                  }
                   @if (r.nota) { <small class="cfu-sub cfu-nota">{{ r.nota }}</small> }
                 </td>
               </tr>
@@ -136,14 +142,21 @@ import { bloquesDeLaCaptura, tambienCambia, type BloqueDeFicha, type CampoDePrec
     .cfu-pieza { white-space: nowrap; }
     .cfu-lee td, .cfu-lee th { padding-inline: var(--sp-2); }
     .cfu-error { color: var(--bad-fg); font-size: var(--fs-sm); }
+    .cfu-poner { margin-top: var(--sp-1); }
+    .cfu-campo[aria-invalid='true'] { border-color: var(--bad-fg); }
     .cfu-linea { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); }
     .cfu-acciones { display: inline-flex; flex-wrap: wrap; gap: var(--sp-2); }
+    @media (pointer: coarse) { .cfu-poner { min-height: 44px; } }
     @container densetable (max-width: 34rem) {
       /* Apilada, una celda con dos líneas crece: con la altura fija del renglón se encima con la de abajo. */
       .cfu.dt-stack td { height: auto; min-height: var(--row-h-md); padding-block: var(--sp-1); }
       .cfu-unidad th { display: block; }
       .cfu-desde, .cfu-campo { width: 7rem; }
       .cfu-pie td::before { content: none; }
+      /* La explicación y su botón, cada uno en su línea: junto a la marca se aprietan. */
+      .cfu.dt-stack td.cfu-salio { flex-wrap: wrap; }
+      .cfu-salio > .cfu-nota, .cfu-salio > .cfu-error { flex: 1 0 100%; }
+      .cfu-salio > .cfu-poner { margin-left: auto; }
     }
   `],
 })
@@ -217,6 +230,11 @@ export class ComprasFichaPreciosComponent {
   }
   cambiar(b: BloqueDeFicha, x: NivelDeFicha, con: Partial<NivelDeFicha>): void {
     this.unidad(b, (u) => ({ ...u, niveles: u.niveles.map((v) => (v.clave === x.clave ? { ...v, ...con } : v)) }));
+  }
+  /** `[CPK.1.9.4]` El precio que arregla un freno: queda a mano, como si se tecleara. */
+  ponerPrecio(b: BloqueDeFicha, r: RenglonDeFicha, v: string): void {
+    this.teclear(b, r, 'precio', v);
+    this.enfocar(this.idDe(b, r, 'precio'));
   }
   sePuedeVolver(b: BloqueDeFicha, r: RenglonDeFicha): boolean {
     return !!this.tecleado(b, r) && (!r.nivel || !!r.nivel.hoy);

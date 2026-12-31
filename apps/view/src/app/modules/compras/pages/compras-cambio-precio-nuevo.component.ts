@@ -59,7 +59,7 @@ import {
   type RenglonDelPlan,
 } from '../cambios-precio';
 import { publicadoTexto } from '../precio-por-volumen';
-import { detalleDelPlan, fichaPorProponer, redondeoApagado, ponerAlDia, tocada, unidadesDeHoy, type UnidadDeFicha } from '../ficha-unica-precios';
+import { detalleDelPlan, fichaPorProponer, frenosEnLaTabla, redondeoApagado, ponerAlDia, tocada, unidadesDeHoy, type UnidadDeFicha } from '../ficha-unica-precios';
 import { ComprasFichaPreciosComponent } from '../components/compras-ficha-precios.component';
 
 /** El texto con que el servidor dice que falta el motivo: aquí el motivo tiene su propio campo. */
@@ -233,8 +233,12 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
           } @else if (errorPlan(); as e) {
             <p class="cpn-error" role="alert">{{ e }}</p>
           } @else if (plan(); as p) {
+            @if (enLaTabla(); as n) {
+              <p class="cpn-freno" id="cpn-en-la-tabla" role="status"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ n === 1 ? 'Hay un precio debajo de su mínimo. Corrígelo en la tabla.' : 'Hay ' + n + ' precios debajo de su mínimo. Corrígelos en la tabla.' }}</p>
+            } @else {
             @for (m of frenos(); track m) {
               <p class="cpn-freno"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ m }}</p>
+            }
             }
             @if (frenaElVolumen()) {
               <button pButton type="button" class="p-button-outlined p-button-sm" id="cpn-a-volumen" (click)="cambiarTipo('price_sheet')"><span class="p-button-label">Corregir precios</span></button>
@@ -533,6 +537,8 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly notaTramos = computed(() => (this.plan()?.kind === 'price_sheet' ? null : notaDeTramos(this.plan()?.servers ?? [])));
   /** Lo que calculó el servidor, sólo si es de lo que se ve en pantalla. */
   readonly hoja = computed(() => (this.esHoja() && this.planVigente() ? this.plan()?.sheet ?? null : null));
+  /** `[CPK.1.9.4]` Cuántos precios se arreglan con su botón en la tabla. 0 = hay otro freno, y se dice completo. */
+  readonly enLaTabla = computed(() => frenosEnLaTabla(this.hoja(), this.frenos().length));
   readonly apagado = computed(() => this.esHoja() && this.planVigente() && redondeoApagado(this.hojas(), this.plan()));
   /** Qué precio por volumen queda a la vista en la Suite con el cambio. */
   readonly publicados = computed(() => (this.plan()?.volume?.published ?? []).map(publicadoTexto));
@@ -554,6 +560,8 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly porQueNoBoton = computed(() => {
     if (!this.propuesta()) return (this.esHoja() && this.faltaDeLaHoja()) || 'Falta capturar el cambio.';
     if (!this.planVigente()) return 'Calculando lo que cambiaría…';
+    // Aunque ningún botón lo arregle: hay salida, y «no se puede proponer» sonaría a que no.
+    if (this.frenos().length && this.hoja()?.unit_gap_brakes?.length === this.frenos().length) return 'Falta corregir lo marcado en la tabla.';
     if (this.frenos().length) return 'Este cambio no se puede proponer.';
     if (this.errorPlan()) return 'No se pudieron calcular los precios.';
     if ((this.plan()?.fields_total ?? 0) === 0) return this.esHoja() ? 'Los precios ya están así.' : 'No cambia ninguna casilla.';
