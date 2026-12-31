@@ -18,7 +18,7 @@ const SUGERENCIAS = 5;
 export class OtrasUbicaciones {
   readonly abierto = signal(false);
   readonly codigo = signal('');
-  readonly cap: CapturaMixta;
+  readonly cap = new CapturaMixta(() => this.tarea());
   readonly lista = signal<OtraUbicacion[]>([]);
   readonly error = signal<string | null>(null);
   /** Las de la sucursal; `null` = no se han leído (o no se pudo): entonces valida el servidor al guardar. */
@@ -29,9 +29,7 @@ export class OtrasUbicaciones {
     /** La ubicación donde la persona está parada, y las de este producto que ya se contaron. */
     private readonly aqui: () => string | null,
     private readonly contadas: () => readonly string[],
-  ) {
-    this.cap = new CapturaMixta(tarea);
-  }
+  ) {}
 
   readonly aMedias = computed(() => this.abierto() && (!!this.codigo().trim() || !!this.cap.texto().trim() || this.cap.partes().length > 0));
 
