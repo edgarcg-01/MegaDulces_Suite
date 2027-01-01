@@ -10,6 +10,9 @@
 
 ## [Unreleased]
 
+### Fixed — Compras › Pedido › Flujo: una requisición de hoy ya no dice «Tiene 1 día(s)» (RA-PRO.63 · 2026-12-31)
+- Desde las 6 de la tarde el sistema contaba el día siguiente. Ahora los días y el rango de la pestaña se cuentan con el día de México, y lo de hoy dice «Es de hoy».
+
 ### Added — Finanzas › Bancos › Compras con tarjeta: qué tarjeta es cada una, de qué sucursal y quién la trae (CB.118 · 2026-12-31)
 - Vista «Tarjetas»: las que trae el estado de cuenta, con su unidad o ruta, su sucursal, quién la trae y cuánto lleva comprado. Lo que dice Kepler llega puesto como propuesta; quién la trae lo dice una persona de Finanzas.
 - Si la tarjeta cambia de manos se anota desde qué día, y las compras de antes siguen siendo de quien la traía. También se puede corregir o dar de baja.
