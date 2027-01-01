@@ -5,9 +5,11 @@ import {
   armarPlanDePrecio,
   armarPlanDeVolumen,
   cambiarEstado,
+  cruzadosEntreUnidades,
   fichasDistintasEntreServidores,
   detectarTipo,
   historialDeEstados,
+  leerMinimoEntreUnidades,
   leerReglaDeRedondeo,
   ObjectStorageService,
   sanitizarNombre,
@@ -43,6 +45,7 @@ import {
   faltantes,
   fichaUnicaADto,
   filasAPlan,
+  filasAPlanes,
   folioDe,
   huellaDeEstados,
   huellaDeFichaUnica,
@@ -110,7 +113,7 @@ interface FilaCambio {
   kind: ProductPriceChangeSummaryDto['kind'];
   branch: string | null;
   status: ProductPriceChangeStatus;
-  inputs: { fingerprint?: string; kepler_fingerprint?: string; volume?: VolumenGuardado; sheet?: ProductPriceSheetDto } & Record<string, unknown>;
+  inputs: { fingerprint?: string; kepler_fingerprint?: string; volume?: VolumenGuardado; sheet?: ProductPriceSheetDto; notices?: Record<string, string[]> } & Record<string, unknown>;
   proposed: Record<string, unknown>;
   planner_version: string;
   reason: string;
@@ -126,6 +129,12 @@ interface FilaCambio {
 
 /** Los tipos que mueven un precio por volumen a propósito: guardan la escala, lo publicado y los avisos. */
 const LLEVA_VOLUMEN: ProductPriceChangeSummaryDto['kind'][] = ['volume', 'price_sheet'];
+
+/** `[CPK.1.9.3]` El costo ya cambió en la factura: si deja suelto más barato que por la unidad mayor, avisa y no frena (§4.19). */
+const DE_COSTO: ProductPriceChangeSummaryDto['kind'][] = ['supplier_cost', 'branch_cost'];
+
+/** Las reglas del tenant con que se calcula un precio: el redondeo y el mínimo entre unidades. Vacías = apagadas. */
+interface Reglas { redondeo: ReglaDeRedondeo; minimo: string | null }
 
 /**
  * `[CPK.1.8.5]` Los que reemplazó la ficha única: no se aceptan propuestas nuevas. Los que están abiertos siguen su camino
@@ -278,36 +287,47 @@ export class ProductPriceChangesService {
     return v.valor;
   }
 
-  /** `[CPK.1.8.3]` La regla de redondeo del tenant. Sin renglón o sin modo: apagada. */
-  private async regla(trx: Knex.Transaction): Promise<ReglaDeRedondeo> {
+  /** `[CPK.1.8.3]` `[CPK.1.9.3]` La regla de redondeo y el mínimo entre unidades del tenant. Sin renglón o vacías: apagadas. */
+  private async reglas(trx: Knex.Transaction): Promise<Reglas> {
     const r = (await trx('commercial.pricing_settings').where({ tenant_id: this.tenantCtx.requireTenantId() })
-      .first('redondeo_modo', 'redondeo_tope_pct')) as { redondeo_modo: string | null; redondeo_tope_pct: string | null } | undefined;
+      .first('redondeo_modo', 'redondeo_tope_pct', 'min_unit_gap_pct')) as { redondeo_modo: string | null; redondeo_tope_pct: string | null; min_unit_gap_pct: string | null } | undefined;
     try {
-      return leerReglaDeRedondeo(r?.redondeo_modo, r?.redondeo_tope_pct);
+      return { redondeo: leerReglaDeRedondeo(r?.redondeo_modo, r?.redondeo_tope_pct), minimo: leerMinimoEntreUnidades(r?.min_unit_gap_pct) };
     } catch (e) {
       this.logger.error(`[CPK.1.8.3] ${(e as Error).message}`);
-      throw new ConflictException({ statusCode: 409, error: 'Conflict', code: 'REGLA_DE_REDONDEO', message: 'La regla para redondear precios tiene un valor que esta ficha no usa: avisa a Sistemas.' });
+      throw new ConflictException({ statusCode: 409, error: 'Conflict', code: 'REGLA_DE_REDONDEO', message: 'Una de las reglas de precios tiene un valor que esta ficha no usa: avisa a Sistemas.' });
     }
   }
 
   private async planear(trx: Knex.Transaction, v: PropuestaValidada, l: Lectura, activo: ProductPriceActiveChangeDto | null) {
     let planes: PlanDePrecioEnServidor[], sheet: ProductPriceSheetDto | null = null, huella = huellaDeEstados(l.estados);
     if (v.propuesta.kind === 'price_sheet') {
-      const regla = await this.regla(trx);
-      const p = l.estados.length ? armarPlanDeFichaUnica(l.estados, v.propuesta.unidades, regla, v.motivo ?? MOTIVO_DE_VISTA_PREVIA) : null;
+      const { redondeo, minimo } = await this.reglas(trx);
+      const p = l.estados.length ? armarPlanDeFichaUnica(l.estados, v.propuesta.unidades, redondeo, v.motivo ?? MOTIVO_DE_VISTA_PREVIA, minimo) : null;
       planes = p?.planes ?? [];
-      sheet = p && fichaUnicaADto(p, regla);
-      huella = huellaDeFichaUnica(l.estados, regla);
+      sheet = p && fichaUnicaADto(p, redondeo, minimo);
+      huella = huellaDeFichaUnica(l.estados, redondeo, minimo);
     } else {
       planes = v.propuesta.kind === 'volume'
         ? armarPlanDeVolumen(l.estados, v.propuesta)
         : armarPlanDePrecio(l.estados, v.propuesta, v.motivo ?? MOTIVO_DE_VISTA_PREVIA);
+      if (DE_COSTO.includes(v.kind)) planes = this.avisarCruzados(l.estados, planes, (await this.reglas(trx)).minimo);
     }
     const veredicto = sePuedeProponer({
       kind: v.kind, sucursal: v.sucursal, estados: l.estados, planes, faltantes: l.faltantes, distintos: l.distintos,
       motivo: v.motivo, activo: activo ? { folio: activo.folio, status: activo.status } : null,
     });
     return { planes, veredicto, sheet, huella };
+  }
+
+  /** `[CPK.1.9.3]` Un costo nuevo no se frena: dice, sucursal por sucursal, qué precio quedaría más barato que por la unidad mayor. */
+  private avisarCruzados(estados: EstadoDePrecioEnServidor[], planes: PlanDePrecioEnServidor[], minimo: string | null): PlanDePrecioEnServidor[] {
+    const finales = conElPlan(estados, planes);
+    return planes.map((p) => {
+      const e = finales.find((x) => x.servidor === p.servidor);
+      if (!e) return p;
+      return { ...p, avisos: [...p.avisos, ...cruzadosEntreUnidades([e], minimo).map((x) => `${x.texto}. Cuando el costo se vea en Kepler, revisa sus precios`)] };
+    });
   }
 
   /**
@@ -392,6 +412,7 @@ export class ProductPriceChangesService {
             inputs: JSON.stringify({
               fingerprint: huella, read_at: l.leidoAl, servers: l.estados, ...(volume ? { volume } : {}),
               ...(sheet ? { sheet, kepler_fingerprint: huellaDeEstados(l.estados) } : {}),
+              ...(DE_COSTO.includes(v.kind) && planes.some((p) => p.avisos.length) ? { notices: Object.fromEntries(planes.map((p) => [p.servidor, p.avisos])) } : {}),
             }),
             proposed: JSON.stringify(v.guardada),
             planner_version: v.kind === 'price_sheet' ? VERSION_DEL_ARMADOR_DE_FICHA_UNICA : v.kind === 'volume' ? VERSION_DEL_ARMADOR_DE_VOLUMEN : VERSION_DEL_ARMADOR,
@@ -456,17 +477,33 @@ export class ProductPriceChangesService {
         // §4.8: lo que se aprueba es lo que se vio. Si Kepler ya es otro, el plan guardado ya no sirve.
         const l = await this.leer(trx, c.product_code);
         const kepler = huellaDeEstados(l.estados);
-        const hoy = c.kind === 'price_sheet' ? huellaDeFichaUnica(l.estados, await this.regla(trx)) : kepler;
+        const { redondeo, minimo } = await this.reglas(trx);
+        const hoy = c.kind === 'price_sheet' ? huellaDeFichaUnica(l.estados, redondeo, minimo) : kepler;
         if (hoy !== c.inputs?.fingerprint) {
-          // Kepler igual y la huella no: cambió la regla de redondeo o el cálculo.
+          // Kepler igual y la huella no: cambió el mínimo entre unidades, la regla de redondeo o el cálculo.
           const porLaRegla = c.kind === 'price_sheet' && kepler === c.inputs?.kepler_fingerprint;
-          const motivo = porLaRegla
+          const porElMinimo = porLaRegla && Number(c.inputs?.sheet?.min_unit_gap_pct ?? 0) !== Number(minimo ?? 0);
+          const motivo = porElMinimo
+            ? 'la regla para que suelto no salga más barato que por la unidad mayor cambió desde que se propuso: los precios sugeridos ya son otros'
+            : porLaRegla
             ? 'la regla de redondeo cambió desde que se propuso: los precios sugeridos ya son otros'
             : 'lo vivo en Kepler cambió desde que se propuso: el plan guardado ya no corresponde';
           await cambiarEstado(trx, { machine: MAQUINA, table: CAMBIO, id, to: 'expired', actor: uid, reason: motivo, nombre, set: { updated_by: uid, updated_at: trx.fn.now() } });
           this.logger.warn(`[CPK.1.3] ${folioDe(c.number)} vencido al aprobar: ${motivo}`);
           return this.resultado({ ...c, status: 'expired' }, 'expired',
-            `Se venció: ${porLaRegla ? 'la regla para redondear' : 'Kepler'} cambió desde que se propuso. Propónlo de nuevo con lo que hay hoy.`);
+            `Se venció: ${porElMinimo ? 'la regla para que suelto no salga más barato que por la unidad mayor' : porLaRegla ? 'la regla para redondear' : 'Kepler'} cambió desde que se propuso. Propónlo de nuevo con lo que hay hoy.`);
+        }
+        // `[CPK.1.9.3]` D37: tampoco se aprueba un cruzado, venga de donde venga (una propuesta de antes de la regla, o una que no
+        // salió de la ficha). Se revisa lo guardado, no lo que se vuelve a calcular.
+        if (minimo != null && !DE_COSTO.includes(c.kind)) {
+          const filas = (await trx(CASILLA).where({ change_id: id }).select('server', 'kepler_table', 'row_key', 'field', 'old_value', 'planned_value')) as FilaCasilla[];
+          const [cruzado] = cruzadosEntreUnidades(conElPlan(l.estados, filasAPlanes(filas)), minimo);
+          if (cruzado) {
+            throw new ConflictException({
+              statusCode: 409, error: 'Conflict', code: 'SUELTO_MAS_BARATO',
+              message: `No se puede aprobar: ${cruzado.texto}. Recházalo para que se proponga de nuevo.`,
+            });
+          }
         }
       }
       await cambiarEstado(trx, {
@@ -624,7 +661,7 @@ export class ProductPriceChangesService {
         supplier_names: nombres,
         decision_note: (r['decision_note'] as string | null) ?? null,
         planner_version: r['planner_version'] as string,
-        servers: filasAPlan(filas as FilaCasilla[]).map((s) => ({ ...s, notices: guardado?.notices?.[s.server] ?? [] })),
+        servers: filasAPlan(filas as FilaCasilla[]).map((s) => ({ ...s, notices: (guardado ?? entradas)?.notices?.[s.server] ?? [] })),
         history: historia.cambios.map((h) => ({ at: h.en, from: h.de, to: h.a, who: h.quien, reason: h.motivo })),
         history_complete: historia.completo,
         captured_at: iso(r['captured_at'] as Date | null),
