@@ -58,8 +58,8 @@ describe('antes y después de un cambio [CPK.1.7.3]', () => {
     const { cambios, planes } = con(antes, 'PZA', [{ desde: '3', hasta: '5', markup: '5' }, { desde: '6', hasta: null, markup: '3' }]);
     expect(cambios).toEqual([{ unit: 'PZA', base_unit: 'PZA', before: null, after: { min_qty: 3, price: '2.6300' }, why_not_after: null }]);
     const estados = [e('00', antes), e('01', antes)];
-    expect(conElPlan(estados, planes)[0].tramos.map((x) => `${x.nivel}: ${x.desde}`).sort()).toEqual(['0: 3', '1: 6']); // el 2 se quitó
-    expect(escalasDelPlan(planes)).toEqual([{ unit: 'PZA', removed: 1, levels: [
+    expect(conElPlan(estados, planes)[0].tramos.map((x) => `${x.nivel}: ${x.desde}`).sort()).toEqual(['0: 3', '1: 6']); // el 2 pasó a ser el 1: siguen siendo dos
+    expect(escalasDelPlan(planes)).toEqual([{ unit: 'PZA', removed: 0, levels: [
       { from: '3', to: '5', markup: '5.0000', price: '2.63' }, { from: '6', to: '999999', markup: '3.0000', price: '2.58' }] }]);
   });
   it('un nivel bajo el costo deja de publicarse, y lo dice', () => {

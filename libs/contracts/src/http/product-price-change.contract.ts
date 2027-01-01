@@ -186,7 +186,7 @@ export interface ProductPriceTierScaleDto {
   unit: string;
   /** De la menor cantidad a la mayor. `to` = '999999' es «en adelante»; el markup lleva sus 4 decimales. */
   levels: { from: string; to: string; markup: string; price: string }[];
-  /** Cuántos niveles de hoy se quitan, en la sucursal que más tiene. */
+  /** Cuántos niveles menos que hoy quedan, en la sucursal que más tiene. */
   removed: number;
 }
 

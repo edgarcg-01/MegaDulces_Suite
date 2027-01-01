@@ -136,18 +136,23 @@ export function cambiosPublicados(
 export function escalasDelPlan(planes: PlanDePrecioEnServidor[]): ProductPriceTierScaleDto[] {
   const porUnidad = new Map<string, ProductPriceTierScaleDto>();
   for (const p of planes) {
-    const niveles = new Map<string, Record<string, string>>();
-    for (const c of p.casillas) if (c.tabla === 'kdpv_prod_util') niveles.set(c.renglon, { ...niveles.get(c.renglon), [c.campo]: c.nuevo });
-    const quitados = new Map<string, number>();
+    const niveles = new Map<string, Record<string, string>>(), habia = new Set<string>();
+    for (const c of p.casillas) {
+      if (c.tabla !== 'kdpv_prod_util') continue;
+      niveles.set(c.renglon, { ...niveles.get(c.renglon), [c.campo]: c.nuevo });
+      if (c.campo === 'c4' && c.anterior) habia.add(c.renglon);
+    }
+    // Cuántos niveles menos quedan. No se cuentan por su número: si Kepler traía 1, 2, 3 y quedan 0, 1, 2, no se quitó ninguno.
+    const menos = new Map<string, number>();
     for (const [renglon, v] of niveles) {
       if (v['c4'] === undefined) continue; // Kepler sólo le mueve el precio de paso: esa escala no se teclea
       const unit = renglon.split('|')[0];
       const s = porUnidad.get(unit) ?? { unit, levels: [], removed: 0 };
       porUnidad.set(unit, s);
-      if (v['c4'] === '') quitados.set(unit, (quitados.get(unit) ?? 0) + 1);
-      else if (p === planes[0]) s.levels.push({ from: v['c4'], to: v['c5'], markup: v['c6'], price: v['c7'] });
+      menos.set(unit, (menos.get(unit) ?? 0) + (habia.has(renglon) ? 1 : 0) - (v['c4'] === '' ? 0 : 1));
+      if (v['c4'] !== '' && p === planes[0]) s.levels.push({ from: v['c4'], to: v['c5'], markup: v['c6'], price: v['c7'] });
     }
-    for (const [unit, q] of quitados) { const s = porUnidad.get(unit) as ProductPriceTierScaleDto; s.removed = Math.max(s.removed, q); }
+    for (const [unit, q] of menos) { const s = porUnidad.get(unit) as ProductPriceTierScaleDto; s.removed = Math.max(s.removed, q); }
   }
   for (const s of porUnidad.values()) s.levels.sort((x, y) => n(x.from) - n(y.from));
   return [...porUnidad.values()];
