@@ -33,6 +33,7 @@ import {
   type ProductPriceChangeStatus,
   type ProductPriceChangeSummaryDto,
   type ProductPriceEvidenceDto,
+  type ProductPriceReviewListDto,
   type ProductPriceSheetDto,
   type ProductPriceStateDto,
   type ProductPriceVolumeDto,
@@ -63,6 +64,7 @@ import {
   type PropuestaValidada,
 } from './estado-de-precio';
 import { FICHAS_DEL_PRODUCTO_SQL, LISTA_DEL_PRODUCTO_SQL, SERVIDORES_ESPERADOS_SQL, TRAMOS_DEL_PRODUCTO_SQL } from './estado-de-precio.sql';
+import { DESCONTINUADO, PRECIOS_POR_REVISAR_SQL } from './precios-por-revisar.sql';
 import { avanceDeLaCaptura } from './testigo-de-ficha-unica';
 import type { CasillaDelTestigo } from './testigo-de-kepler';
 import { cambiosPublicados, conElPlan, escalasDelPlan, normalDespues, PRECIO_NORMAL_SQL, type FilaDelCatalogo } from './precio-publicado';
@@ -94,6 +96,12 @@ interface FichaGuardada {
   lista?: { proveedor?: string }[];
 }
 
+/** Lo más que baja «Precios por revisar» de una vez; si hay más, la pantalla dice «N de M». */
+const TOPE_POR_REVISAR = 3000;
+interface FilaPorRevisar {
+  k: string; d: string; venta: string; u: string | null; desde: string | null; precio: string | null; mu: string | null; minimo: string | null; por_mayor: string | null;
+  cuantos: number; bases: string[] | null; visto: Date | string | null; cambio: string | null; numero: number | string | null; estado: string | null; total: number; sueltos: number; costos: number;
+}
 /** `[CPK.1.7.3]` Lo que vio quien propuso un precio por volumen: se guarda para que quien aprueba vea lo mismo. */
 interface VolumenGuardado extends ProductPriceVolumeDto { notices: Record<string, string[]> }
 
@@ -620,6 +628,31 @@ export class ProductPriceChangesService {
       const by_status = Object.fromEntries(ESTADOS.map((s) => [s, 0])) as Record<ProductPriceChangeStatus, number>;
       for (const r of porEstado as { status: ProductPriceChangeStatus; n: string }[]) by_status[r.status] = Number(r.n);
       return { items: (filas as Record<string, unknown>[]).map((r) => this.resumen(r)), total: Number((total as { n: string }[])[0]?.n ?? 0), by_status };
+    });
+  }
+
+  /** `[CPK.1.9.5]` Lo que hoy conviene revisar en Kepler, de lo que más se vende a lo que menos. Se deriva; no aparta ni guarda nada. */
+  async porRevisar(tope = TOPE_POR_REVISAR): Promise<ProductPriceReviewListDto> {
+    return this.tk.run(async (trx) => {
+      const { redondeo, minimo } = await this.reglas(trx);
+      const r = await trx.raw(PRECIOS_POR_REVISAR_SQL, { pct: minimo, redondeo: !!redondeo, tenant: this.tenantCtx.requireTenantId(), descontinuado: DESCONTINUADO, tope });
+      const filas = (r.rows ?? []) as FilaPorRevisar[];
+      const sync = (await trx.from('kepler_ods._sync_status').whereIn('table_name', ['kdii', 'kdpv_prod_util']).select('last_push_at')) as { last_push_at: Date | string | null }[];
+      const leidas = sync.map((x) => iso(x.last_push_at));
+      const red = ((await trx.raw(SERVIDORES_ESPERADOS_SQL)).rows ?? []) as { s: string }[];
+      return {
+        items: filas.map((f) => ({
+          product_code: f.k, description: f.d, sales_30d: f.venta,
+          reasons: [...(f.u ? ['unit_gap' as const] : []), ...(f.visto ? ['new_cost' as const] : [])],
+          unit: f.u, from: f.desde == null ? null : String(Number(f.desde)), price: f.precio, minimum: f.minimo, larger_unit: f.mu, price_by_larger: f.por_mayor,
+          prices_below: f.cuantos, servers: f.bases ?? [], cost_seen_at: iso(f.visto),
+          active_change: f.cambio ? { id: f.cambio, folio: folioDe(f.numero as number), status: f.estado as ProductPriceChangeStatus } : null,
+        })),
+        total: filas[0]?.total ?? 0,
+        by_reason: { unit_gap: filas[0]?.sueltos ?? 0, new_cost: filas[0]?.costos ?? 0 },
+        min_unit_gap_pct: minimo, rounding_on: !!redondeo, servers_total: red.length,
+        read_at: leidas.length === 2 && leidas.every(Boolean) ? (leidas as string[]).sort()[0] : null,
+      };
     });
   }
 

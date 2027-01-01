@@ -116,8 +116,8 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
         <div class="surf-page-head-text">
           <h1>Proponer cambio de costo o precio</h1>
         </div>
-        <a pButton routerLink="/compras/catalogo/cambios" class="p-button-text p-button-sm">
-          <i class="pi pi-arrow-left" aria-hidden="true"></i><span class="p-button-label">Volver a cambios</span>
+        <a pButton [routerLink]="deLaLista ? '/compras/catalogo/cambios/por-revisar' : '/compras/catalogo/cambios'" class="p-button-text p-button-sm">
+          <i class="pi pi-arrow-left" aria-hidden="true"></i><span class="p-button-label">{{ deLaLista ? 'Volver a precios por revisar' : 'Volver a cambios' }}</span>
         </a>
       </header>
 
@@ -549,8 +549,12 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly sinSegundaFirma = computed(() => this.kind() === 'supplier_cost' && !!this.evidencia());
 
   /** Hay algo tecleado en los campos del cambio (de cualquier tipo: cambiar de tipo no los borra). */
+  /** `[CPK.1.9.5]` Viene de «Precios por revisar»: la ficha llega con la sugerencia puesta. Salir sin tocarla no pierde nada de nadie. */
+  deLaLista = false;
+  private porSugerir = false;
+  private readonly sugerida = signal<UnidadDeFicha[] | null>(null);
   readonly hayCampos = computed(() =>
-    this.hojas().some((u) => tocada(u, this.deHoy().find((x) => x.unidad === u.unidad))) || [this.costo(), ...this.descuentos()].some((v) => v.trim() !== ''));
+    (this.hojas() !== this.sugerida() && this.hojas().some((u) => tocada(u, this.deHoy().find((x) => x.unidad === u.unidad)))) || [this.costo(), ...this.descuentos()].some((v) => v.trim() !== ''));
 
   readonly sePuede = computed(() => {
     const p = this.plan();
@@ -581,6 +585,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   }
 
   ngOnInit(): void {
+    this.porSugerir = this.deLaLista = this.route.snapshot.queryParamMap.get('sugerir') === '1';
     if (['precio', 'volumen'].includes(this.route.snapshot.queryParamMap.get('cambia') ?? '')) this.kind.set('price_sheet');
     const sku = this.route.snapshot.queryParamMap.get('sku');
     if (sku) { this.sku.set(sku); this.buscar(); }
@@ -630,6 +635,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
         const hoy = unidadesDeHoy(st.servers);
         this.deHoy.set(hoy);
         this.hojas.set(hoy);
+        if (this.porSugerir) { this.porSugerir = false; this.redondear(); this.sugerida.set(this.hojas()); }
         this.buscando.set(false);
         // Lo que el sistema ya sabe no se pregunta: el proveedor de la ficha viene puesto.
         this.elegirProveedor(st.servers[0]?.supplier_code ?? '');

@@ -443,7 +443,7 @@ function pisosDe(finales: EstadoDePrecioEnServidor[], minimoPct: string): Map<st
       const minimo = Number((arriba + abajo - 1n) / abajo), chica = e.ficha.unidades[p] as string, ya = pisos.get(chica);
       if (ya && ya.centavos !== minimo) distintos.add(chica);
       if (!ya || minimo > ya.centavos)
-        pisos.set(chica, { centavos: minimo, mayor: e.ficha.unidades[q] as string, porMayor: ((precio / 100 / factor(q)) * factor(p)).toFixed(2), servidor: e.servidor });
+        pisos.set(chica, { centavos: minimo, mayor: e.ficha.unidades[q] as string, porMayor: enPesos(Number((2n * BigInt(precio) * mil(factor(p)) + mil(factor(q))) / (2n * mil(factor(q))))), servidor: e.servidor });
     }
   }
   for (const [u, p] of pisos) if (!distintos.has(u)) p.servidor = null;
@@ -456,7 +456,7 @@ function debajoDelPiso(finales: EstadoDePrecioEnServidor[], pisos: Map<string, P
     const unidad = e.ficha.unidades[p] as string, piso = pisos.get(unidad);
     if (!piso) return [];
     return [{ desde: null as string | null, precio: e.ficha.precios[p] ?? '0' }, ...nivelesDe(e, unidad).map((t) => ({ desde: String(n(t.desde)) as string | null, precio: t.precio ?? '0' }))]
-      .filter((o) => centavos(o.precio) > 0 && centavos(o.precio) < piso.centavos).map((o) => ({ servidor: e.servidor, unidad, ...o }));
+      .filter((o) => centavos(o.precio) > 0 && centavos(o.precio) < piso.centavos).map((o) => ({ servidor: e.servidor, unidad, desde: o.desde, precio: enPesos(centavos(o.precio)) }));
   }));
 }
 
@@ -518,6 +518,22 @@ function conAvisoDeCeros(plan: PlanDeFichaUnica, finales: EstadoDePrecioEnServid
   return plan;
 }
 
+/** Con lo que termina el freno de un nivel que no sale de su costo (`armarPlanDePrecioEnServidor`). */
+const SIN_SALIDA = 'este producto todavía no se cambia desde aquí';
+/**
+ * `[CPK.1.9.5]` Ese nivel puede ser de una unidad que no se tocó (en $0.00 en Kepler, p. ej.): al tocarla se vuelve a escribir y ya no
+ * frena. Se dice sólo si de veras lo arregla, y por eso se prueba. `null` = no hay salida desde aquí.
+ */
+function salidaDelNivel(estados: EstadoDePrecioEnServidor[], captura: UnidadDeFicha[], regla: ReglaDeRedondeo, motivo: string, pisos: Map<string, Piso>, motivos: string[]): string | null {
+  if (!motivos.some((t) => t.includes(SIN_SALIDA))) return null;
+  const faltan = [...new Set(estados.flatMap((e) => e.tramos.map((t) => t.unidad)))].filter((u) => estados[0].ficha.unidades.includes(u) && !captura.some((x) => x.unidad === u));
+  for (const unidad of faltan) {
+    const otra = armarConPisos(estados, [...captura, { unidad, markup: null, precio: null, redondear: true, niveles: null }], regla, motivo, pisos);
+    if (!otra.planes.some((p) => p.motivos.length)) return `redondea o teclea también el precio de ${enPalabras(unidad)}`;
+  }
+  return null;
+}
+
 function armarConPisos(estados: EstadoDePrecioEnServidor[], captura: UnidadDeFicha[], regla: ReglaDeRedondeo, motivo: string, pisos: Map<string, Piso>): PlanDeFichaUnica {
   if (!estados.length) throw new Error('armarPlanDeFichaUnica: no hay ninguna base');
   const frenado = (motivos: (e: EstadoDePrecioEnServidor) => string[], unidades: UnidadResuelta[] = []): PlanDeFichaUnica => ({
@@ -573,7 +589,10 @@ function armarConPisos(estados: EstadoDePrecioEnServidor[], captura: UnidadDeFic
       : null;
     return { servidor: e.servidor, casillas: [...(f?.casillas ?? []), ...(v?.casillas ?? [])], motivos: f?.motivos ?? [], avisos: [...deUnidades, ...(f?.casillas.length || !v ? f?.avisos ?? [] : []), ...(v?.avisos ?? [])] };
   });
-  if (planes.some((p) => p.motivos.length)) return { ...frenado(() => [], unidades), planes: planes.map((p) => ({ ...p, casillas: [], avisos: [] })) };
+  if (planes.some((p) => p.motivos.length)) {
+    const salida = salidaDelNivel(estados, captura, regla, motivo, pisos, planes.flatMap((p) => p.motivos));
+    return { ...frenado(() => [], unidades), planes: planes.map((p) => ({ ...p, casillas: [], avisos: [], motivos: p.motivos.map((t) => (salida ? t.replace(SIN_SALIDA, salida) : t)) })) };
+  }
   if (!planes.some((p) => p.casillas.length)) return { unidades, dePaso: [], captura: [], planes: planes.map((p) => ({ ...p, avisos: ['los precios ya están así: no hay nada que cambiar'] })) };
 
   const editadas = new Set(unidades.map((x) => x.unidad)), dePaso = new Map<string, CambioDePaso>();

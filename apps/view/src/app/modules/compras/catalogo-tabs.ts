@@ -86,7 +86,7 @@ export const CATALOGO_TABS: PageTab[] = [
     route: '/compras/catalogo/cambios',
     icon: 'pi pi-arrow-right-arrow-left',
     anyOf: [Permission.COMMERCIAL_PRICE_CHANGE_PROPONER, Permission.COMMERCIAL_PRICE_CHANGE_APROBAR],
-    alsoActiveOn: ['/compras/catalogo/cambios/nuevo'],
+    alsoActiveOn: ['/compras/catalogo/cambios/nuevo', '/compras/catalogo/cambios/por-revisar'],
   },
   {
     label: 'Códigos',

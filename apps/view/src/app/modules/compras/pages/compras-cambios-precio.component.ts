@@ -91,11 +91,14 @@ const TOPE_DE_LA_LISTA = 200;
           <h1>Cambios de costo y precio</h1>
           <p class="surf-page-sub"><app-freshness-pill measures="fetch" [since]="cargadoEn()" /></p>
         </div>
-        @if (puedeProponer()) {
-          <a pButton routerLink="/compras/catalogo/cambios/nuevo" class="p-button-outlined p-button-sm">
-            <i class="pi pi-plus" aria-hidden="true"></i><span class="p-button-label">Proponer cambio</span>
-          </a>
-        }
+        <div class="cpc-acciones">
+          <a pButton routerLink="/compras/catalogo/cambios/por-revisar" class="p-button-text p-button-sm"><span class="p-button-label">Precios por revisar</span></a>
+          @if (puedeProponer()) {
+            <a pButton routerLink="/compras/catalogo/cambios/nuevo" class="p-button-outlined p-button-sm">
+              <i class="pi pi-plus" aria-hidden="true"></i><span class="p-button-label">Proponer cambio</span>
+            </a>
+          }
+        </div>
       </header>
 
       <app-catalogo-menu />
@@ -388,6 +391,8 @@ const TOPE_DE_LA_LISTA = 200;
   `,
   styles: [`
     :host { display: block; }
+    .cpc .surf-page-head { flex-wrap: wrap; }
+    .cpc .surf-page-head-text { flex: 1 1 16rem; }
     .cpc-barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: var(--sp-3) 0; }
     .cpc-buscar { flex: 1 1 16rem; min-width: 0; }
     .cpc-cuenta { color: var(--text-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

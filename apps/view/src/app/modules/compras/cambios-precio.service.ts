@@ -9,6 +9,7 @@ import type {
   ProductPriceChangePlanDto,
   ProductPriceChangeStatus,
   ProductPriceEvidenceDto,
+  ProductPriceReviewListDto,
   ProductPriceStateDto,
   ProposeProductPriceChangeDto,
 } from '@megadulces/contracts';
@@ -33,6 +34,11 @@ export class CambiosPrecioService {
 
   estado(codigo: string): Observable<ProductPriceStateDto> {
     return this.http.get<ProductPriceStateDto>(`${this.base}/product/${encodeURIComponent(codigo)}`);
+  }
+
+  /** `[CPK.1.9.5]` Lo que hoy conviene revisar, leído de Kepler. */
+  porRevisar(): Observable<ProductPriceReviewListDto> {
+    return this.http.get<ProductPriceReviewListDto>(`${this.base}/review`);
   }
 
   vistaPrevia(dto: ProposeProductPriceChangeDto): Observable<ProductPriceChangePlanDto> {
