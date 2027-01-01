@@ -221,6 +221,23 @@ export interface ProductPriceSheetPriceDto {
   not_rounded: 'cap' | 'tie' | 'no_markup' | null;
   /** En un nivel a mano, el precio que la Suite sugería. */
   suggested_price: string | null;
+  /** `[CPK.1.9.3]` La Suite lo subió para que comprar suelto no salga más barato que por la unidad mayor. Sólo viene si pasó. */
+  raised?: { before: string; minimum: string };
+}
+/** `[CPK.1.9.3]` Un precio que frena porque suelto sale más barato que por la unidad mayor, y con qué se arregla. */
+export interface ProductPriceUnitGapDto {
+  unit: string;
+  /** El nivel que frena. `null` = el precio normal. */
+  from: string | null;
+  price: string;
+  minimum: string;
+  /** El precio que lo arregla. `null` = no cabe: hay que mover otra cosa, y `why_not` dice cuál. */
+  suggested_price: string | null;
+  larger_unit: string;
+  /** Lo que sale la unidad menor comprando por la mayor. */
+  price_by_larger: string;
+  /** La sucursal que pone el mínimo. `null` = todas igual. */
+  server: string | null;
 }
 export interface ProductPriceSheetLevelDto extends ProductPriceSheetPriceDto {
   from: string;
@@ -243,6 +260,10 @@ export interface ProductPriceSheetDto {
   also_changes: { unit: string; range: string | null; before: string | null; after: string }[];
   /** En qué orden se captura: `sheet` es la ficha; `levels`, los precios por volumen de esa unidad. */
   capture_order: { what: 'sheet' | 'levels'; unit: string | null }[];
+  /** `[CPK.1.9.3]` El mínimo entre unidades con que se calculó, en por ciento. Sólo viene con la regla encendida. */
+  min_unit_gap_pct?: string;
+  /** `[CPK.1.9.3]` Lo que frena por ese mínimo. Sólo viene si hay algo. */
+  unit_gap_brakes?: ProductPriceUnitGapDto[];
 }
 
 /**
