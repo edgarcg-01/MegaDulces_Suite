@@ -13,8 +13,8 @@
  *
  * ── Que comprar suelto no salga más barato que por la unidad mayor (`[CPK.1.9.2]`, §4.19; D37–D40, 2026-12-31) ──
  *  Con el mínimo encendido, el mejor precio de la unidad menor queda al menos ese porcentaje arriba del precio normal de la
- *  mayor llevado a la menor. Lo sugerido se corrige hacia arriba; lo tecleado a mano, o lo que no cabe, frena y dice cómo
- *  salir. La mayor no baja. Vacío = apagado: avisa sin frenar, como en D20.
+ *  mayor llevado a la menor. Lo sugerido se corrige hacia arriba, y si son varios niveles, todos, cada uno más caro que el que
+ *  le sigue (`[CPK.1.9.7]`, D41); lo tecleado a mano, o lo que no cabe, frena y dice cómo salir. La mayor no baja. Vacío = apagado: avisa sin frenar, como en D20.
  *
  * ── El plan ──────────────────────────────────────────────────────────────────────────────────
  *  Los dos armadores que ya existen, sin repetir un campo: la escala completa de las unidades que se editan la arma el de
@@ -30,7 +30,8 @@ import {
   precioKepler, primerRenglonDeLista, redondearDecimal, type TramoKepler,
 } from './precio-producto.armador';
 
-/** Sube cada vez que esta regla dé otro precio con los mismos datos: una vista previa vieja no se propone. */
+/** Sube cada vez que esta regla dé otro precio con los mismos datos: una vista previa vieja no se propone.
+ *  `[CPK.1.9.7]` no la sube: sólo cambia con el mínimo encendido, y todavía no se enciende en ningún lado. */
 export const VERSION_DE_LA_FICHA_UNICA = 1;
 
 // ── La regla de redondeo (`commercial.pricing_settings`) ─────────────────────────────────────
@@ -236,22 +237,44 @@ const aMano = (k: Cuenta, markup: string): PrecioResuelto => {
 /** El mínimo de una unidad contra su mayor, en centavos. */
 interface Piso { centavos: number; mayor: string; porMayor: string; servidor: string | null }
 
+interface PrecioPuesto { markup: string; precio: string; sinRedondear: SinRedondear | null }
+
 /**
- * El precio que se pone cuando el sugerido quedó debajo del mínimo: el mínimo redondeado; si no cabe debajo del anterior, el
- * mínimo exacto; y de ahí hacia arriba, el primero que un markup de 4 decimales sí puede dar. `null` = no cabe.
+ * El primer precio que se puede capturar desde `suelo` y debajo de `tope`, en centavos: redondeado, o `exacto`. Si ningún markup de
+ * 4 decimales lo da, el primero hacia arriba que sí. `null` = no cabe.
  */
-function alMinimo(k: Cuenta, piso: Piso, anterior: string | null): { markup: string; precio: string; sinRedondear: SinRedondear | null } | null {
-  const tope = anterior == null ? Infinity : centavos(anterior);
-  const da = (c: number) => (c < tope ? despejarMarkup(enPesos(c), k.costo, k.iva, k.ieps) : null);
-  const r = redondearPrecio(enPesos(piso.centavos), k.regla), redondo = centavos(r.precio);
-  const m = da(redondo);
-  if (m != null) return { markup: m, precio: r.precio, sinRedondear: r.tope ? 'tope' : null };
-  const porque: SinRedondear | null = !k.regla ? null : r.tope ? 'tope' : redondo >= tope ? 'empate' : 'sin_markup';
+function ponerDesde(k: Cuenta, suelo: number, tope: number, exacto: boolean): PrecioPuesto | null {
+  const r = redondearPrecio(enPesos(suelo), k.regla), redondo = centavos(r.precio);
+  if (!exacto) {
+    if (redondo >= tope) return null;
+    const m = despejarMarkup(r.precio, k.costo, k.iva, k.ieps);
+    if (m != null) return { markup: m, precio: r.precio, sinRedondear: r.tope ? 'tope' : null };
+  }
+  const porque: SinRedondear | null = !k.regla ? null : r.tope ? 'tope' : exacto ? 'empate' : 'sin_markup';
   // Un markup de 4 decimales mueve el precio un millonésimo del costo: dentro de estos pasos siempre hay uno, si cabe.
   const pasos = Math.ceil(n(k.costo) / 5_000) + 2;
-  for (let c = piso.centavos; c <= piso.centavos + pasos && c < tope; c++) {
-    const q = da(c);
-    if (q != null) return { markup: q, precio: enPesos(c), sinRedondear: porque };
+  for (let c = suelo; c <= suelo + pasos && c < tope; c++) {
+    const markup = despejarMarkup(enPesos(c), k.costo, k.iva, k.ieps);
+    if (markup != null) return { markup, precio: enPesos(c), sinRedondear: redondo === c && !r.tope ? null : porque };
+  }
+  return null;
+}
+
+/**
+ * `[CPK.1.9.7]` (D41) Los precios de `cuantos` niveles seguidos que quedaron debajo del mínimo, del de menos cantidad al de más. El de
+ * más cantidad va en el mínimo y cada uno arriba del que le sigue, todos debajo de `anterior`. Se redondean todos; si no caben, queda
+ * exacto el de más cantidad (D26), luego también el que sigue, y así. `null` = ni exactos caben.
+ */
+function alMinimo(k: Cuenta, suelo: number, anterior: string, cuantos = 1): PrecioPuesto[] | null {
+  for (let exactos = 0; exactos <= cuantos; exactos++) {
+    const puestos: PrecioPuesto[] = [];
+    for (let i = 0, desde = suelo; i < cuantos; i++) {
+      const q = ponerDesde(k, desde, centavos(anterior), i < exactos);
+      if (!q) break;
+      puestos.unshift(q);
+      desde = centavos(q.precio) + 1;
+    }
+    if (puestos.length === cuantos) return puestos;
   }
   return null;
 }
@@ -265,31 +288,41 @@ function conMinimo(k: Cuenta, x: UnidadResuelta, piso: Piso): { motivos: string[
     motivos.push(motivo);
     frenos.push({ unidad: x.unidad, desde, precio: p.precio, minimo, sugerido, mayor: piso.mayor, porMayor: piso.porMayor, servidor: piso.servidor });
   };
-  const corregir = (p: PrecioResuelto, q: NonNullable<ReturnType<typeof alMinimo>>) =>
+  const corregir = (p: PrecioResuelto, q: PrecioPuesto) =>
     Object.assign(p, { origen: 'sugerido', markup: q.markup, precio: q.precio, sinRedondear: q.sinRedondear, corregido: { antes: p.precio, minimo } } satisfies Partial<PrecioResuelto>);
 
   if (bajo(x.normal)) {
-    const q = alMinimo(k, piso, null);
+    const q = ponerDesde(k, piso.centavos, Infinity, false);
     // Con niveles, subir el normal al mínimo no les deja lugar: lo decide la persona.
     if (x.normal.origen !== 'a_mano' && !x.niveles.length && q) { corregir(x.normal, q); return { motivos, frenos }; }
     frena(null, x.normal, x.niveles.length ? null : q?.precio ?? null,
       `${u}: el precio normal de $${x.normal.precio} debe ser de al menos $${minimo}, porque ${porque}: súbelo${x.niveles.length ? ', con lugar para su precio por volumen,' : ''} o baja el precio de ${mayor}`);
     return { motivos, frenos };
   }
-  const varios = x.niveles.filter((v) => v.origen !== 'a_mano' && bajo(v)).length > 1;
   let previo = { precio: x.normal.precio, rango: 'del precio normal' };
-  for (const v of x.niveles) {
-    const r = rangoEnPalabras(v.desde, v.hasta), q = bajo(v) || (v.sugerido != null && centavos(v.sugerido) < piso.centavos) ? alMinimo(k, piso, previo.precio) : null;
-    if (v.sugerido != null && centavos(v.sugerido) < piso.centavos) v.sugerido = q?.precio ?? null;
-    if (bajo(v)) {
-      const salidas = `${x.niveles.length > 1 ? 'quita ese nivel, ' : ''}sube el precio normal o baja el precio de ${mayor}`;
-      const debe = `${u}, ${r}: el precio de $${v.precio} debe ser de al menos $${minimo}, porque ${porque}`;
-      if (!q) frena(v.desde, v, null, `${debe}. No cabe debajo ${previo.rango}, de $${previo.precio}: ${salidas}`);
-      else if (v.origen === 'a_mano') frena(v.desde, v, q.precio, debe);
-      else if (varios) frena(v.desde, v, null, `${debe}. Hay varios niveles debajo del mínimo: deja uno solo, tecléalos o baja el precio de ${mayor}`);
-      else corregir(v, q);
+  for (let i = 0; i < x.niveles.length;) {
+    const v = x.niveles[i];
+    let juntos = 0;
+    while (i + juntos < x.niveles.length && bajo(x.niveles[i + juntos])) juntos++;
+    if (!juntos) {
+      if (v.sugerido != null && centavos(v.sugerido) < piso.centavos) v.sugerido = alMinimo(k, piso.centavos, previo.precio)?.[0].precio ?? null;
+      previo = { precio: v.precio, rango: `del nivel de ${rangoEnPalabras(v.desde, v.hasta)}` };
+      i++;
+      continue;
     }
-    previo = { precio: v.precio, rango: `del nivel de ${r}` };
+    // Arriba también del que sigue, si lo tecleó la persona; si ahí no caben, basta con el mínimo.
+    const sigue = x.niveles[i + juntos], deSigue = sigue?.origen === 'a_mano' ? centavos(sigue.precio) + 1 : 0;
+    const puestos = (deSigue > piso.centavos ? alMinimo(k, deSigue, previo.precio, juntos) : null) ?? alMinimo(k, piso.centavos, previo.precio, juntos);
+    x.niveles.slice(i, i + juntos).forEach((w, j) => {
+      const q = puestos?.[j], debe = `${u}, ${rangoEnPalabras(w.desde, w.hasta)}: el precio de $${w.precio} debe ser de al menos $${minimo}, porque ${porque}`;
+      if (w.sugerido != null && centavos(w.sugerido) < piso.centavos) w.sugerido = q?.precio ?? null;
+      if (!q) frena(w.desde, w, null, `${debe}. ${juntos > 1 ? `No caben los ${juntos} niveles que están abajo` : 'No cabe'} debajo ${previo.rango}, de $${previo.precio}: ${x.niveles.length > 1 ? 'quita ese nivel, ' : ''}sube el precio normal o baja el precio de ${mayor}`);
+      else if (w.origen === 'a_mano') frena(w.desde, w, q.precio, debe);
+      else corregir(w, q);
+    });
+    i += juntos;
+    const ultimo = x.niveles[i - 1];
+    previo = { precio: ultimo.precio, rango: `del nivel de ${rangoEnPalabras(ultimo.desde, ultimo.hasta)}` };
   }
   return { motivos, frenos };
 }

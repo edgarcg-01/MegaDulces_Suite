@@ -311,11 +311,10 @@ describe('que comprar suelto no salga más barato que por caja [CPK.1.9.2]', () 
     expect(casilla(r, 'PZA|0', 'c7')).toBe('11.16');
   });
 
-  it('100 · dos niveles abajo del mínimo: frena, y cada salida que nombra funciona', () => {
+  it('100 · dos niveles abajo del mínimo: suben los dos, y lo que la persona decida en su lugar también pasa (D41)', () => {
     const e = conTramos(conCaja(), [t(0, '3', '5', '10.0000', '44.00'), t(1, '6', '999999', '8.7500', '43.50')]);
     const r = con([e], PZA({ redondear: true }));
-    expect(r.entreUnidades?.map((f) => [f.desde, f.sugerido])).toEqual([['3', null], ['6', null]]);
-    expect(motivos(r)).toMatch(/deja uno solo, tecléalos o baja el precio de caja/);
+    expect([precios(r), motivos(r), r.entreUnidades]).toEqual([['48.00 20.0000', '45.00 12.5000', '44.50 11.2500'], '', undefined]);
     expect(precios(con([e], PZA({ redondear: true, niveles: [nivel('3', null)] })))).toEqual(['48.00 20.0000', '44.50 11.2500']);
     expect(motivos(con([e], PZA({ redondear: true, niveles: [nivel('3', '5', { precio: '45' }), nivel('6', null, { precio: '44.50' })] })))).toBe('');
     expect(motivos(con([e], [PZA({ redondear: true }), CJA({ precio: '430' })]))).toBe(''); // 43.00 → mínimo 43.22
