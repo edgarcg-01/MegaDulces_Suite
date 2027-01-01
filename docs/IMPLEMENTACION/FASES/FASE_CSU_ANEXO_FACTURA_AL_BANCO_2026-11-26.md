@@ -1128,7 +1128,7 @@ R3 y R5 ya tienen dibujo, hecho con un día real: [lienzo privado](https://claud
 | Viernes 18-dic | Respuesta de Tesorería: para qué más usa el libro. La firma de Edgar llegó el 16 |
 | Martes 22-dic | R1 en uso |
 | 23 al 30-dic | **En paralelo**: se identifica en la Suite y el libro se sigue llenando (5 días hábiles) |
-| Jueves 31-dic | **Decidido por Edgar el 2026-12-30: el libro sigue una semana más (D15).** Francisco mide de todos modos las cuatro condiciones, para decir qué faltó. No se adelanta R1.2 para que pase |
+| Jueves 31-dic | **Decidido por Edgar el 2026-12-30: el libro sigue una semana más (D15).** Francisco mide de todos modos las cuatro condiciones, para decir qué faltó. No se adelanta R1.2 para que pase. **Medido el 31-dic:** pasan la 1 y la 2; la 3 no, porque nadie identificó a mano; la 4 sin respuesta (ver «La compuerta, medida») |
 | Jueves 7-ene | Se revisa otra vez la compuerta, con la medición de las cuatro condiciones, y Edgar decide |
 | 8-ene | Si pasaron las cuatro, ya no se llena el libro |
 
@@ -1282,6 +1282,44 @@ las sucursales revueltas, la 2 da 39 %; con el nombre del cliente de otro depós
   da a otra tienda; un depósito que el libro da a una tienda y Kepler a otra; uno que el libro da a un cliente y Kepler a una tienda;
   tres donde un lado nombra al negocio y el otro a una persona, que pueden ser el mismo cliente; uno con dos personas distintas; y uno
   que es el mismo cliente con el nombre cortado, que el guion no reconoció.
+
+### La compuerta, medida con el paralelo del 23 al 30 de diciembre (2026-12-31)
+
+Edgar ya había aplicado D15 el 30-dic; esta medición dice qué falta para el 7-ene. **Cómo se midió:** el mismo guion del ensayo, con
+el libro de Drive tal como estaba el 31-dic por la tarde y las listas de la API de producción (sólo GET, con la sesión de Francisco,
+autorizado por él). Dos cambios, los dos declarados antes de correrlo: la cuenta de inversión de BanBajío sale (Edgar, 2026-12-30; 20
+renglones en diciembre) y se cuenta lo que identificó una persona. **Controles:** con los importes movidos un centavo, la condición 1
+da 0 %; con las sucursales revueltas, la 2 cae a 39.6 %; con el nombre de otro cliente, coinciden 6 de 981. Del 1 al 22 de diciembre el
+libro da exactamente lo mismo que en la medición del 28-dic; lo nuevo es sólo del 23 y 24, que Tesorería terminó de capturar después.
+
+| Condición | Paralelo, 23 al 30 de diciembre | |
+|---|---|---|
+| 1. Todo depósito del libro está en la Suite | **100 %** (837 de 837); 11 con uno o dos días de diferencia | **Pasa** |
+| 2. Lo que la Suite resolvió sola coincide con el libro, 99 % o más | **99.4 %** (525 de 528). Por documento de Kepler 369 de 372; por terminal 156 de 156; clientes, por nombre, 177 de 179 | **Pasa** |
+| 3. Al cierre del día, no más pendientes en la Suite que en el libro | El 30-dic, **262 contra 240** | **No pasa, ningún día** |
+| 4. Tesorería no usa el libro para nada más | Sin respuesta todavía | **No medido** |
+
+- **La condición 3 falla por uso, no por el motor.** En el paralelo **nadie identificó un depósito a mano en la Suite**; en todo
+  diciembre, uno. Lo que la Suite resuelve sola deja más pendientes que el libro después del trabajo de Tesorería, y la diferencia crece
+  con los días:
+
+  | Día | 23 | 24 | 26 | 27 | 28 | 29 | 30 |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | Pendientes en la Suite, acumulados | 34 | 51 | 64 | 65 | 112 | 152 | 262 |
+  | Sin identificar en el libro, acumulados | 26 | 40 | 52 | 52 | 91 | 134 | 240 |
+
+  Los 262 del 30-dic son 180 de la lista de tiendas, 61 de telemarketing y 21 de Tesorería. Con la foto de hoy, si la gente identifica
+  en la Suite unos 25, empezando por los del 23 y 24, la condición pasa todos los días del paralelo. La foto del 7-ene será otra: el
+  libro sigue llenándose y Tesorería sigue identificando en él. ⚠️ **No medido:** si las personas del reparto ya tienen su llave en la
+  Suite. Cero identificados puede ser falta de llave o falta de uso, y eso se mira antes del 7-ene.
+- **Las 3 que no coinciden en la condición 2:** el mismo cliente con el nombre mal tecleado en el libro, que el guion no reconoce; dos
+  clientes distintos; y una tienda distinta entre el libro y Kepler.
+- **Diciembre entero, como referencia y no como compuerta:** la condición 1 da 3,496 de 3,498; de los dos, uno está en la Suite con tres
+  días de diferencia (el guion tolera dos) y el otro es un ajuste de centavos que sólo vive en el libro. La condición 2 da 98.6 % (2,762
+  de 2,802): varias de las 40 son nombres tecleados distinto y depósitos iguales del mismo día emparejados cruzados entre sí. El guion
+  **no se ajustó** después de ver esa cifra, para que siga siendo comparable con el 17 y el 28-dic.
+- **Para el 7-ene faltan dos cosas, y ninguna es código:** que las personas del reparto identifiquen en la bandeja (condición 3) y la
+  respuesta de Tesorería sobre para qué más usa el libro (condición 4). R1.2 bajaría los pendientes, pero no se adelanta para que pase.
 
 ### R1.1 — un día que falta en medio (🔨 2026-12-17, en código)
 
@@ -1654,3 +1692,8 @@ Tamaño de las dos: **grande** (escriben en Kepler). Antes del «sí», cada fic
   de crédito que tienen su cobro en Kepler, y sólo 3 de 3,510 cobros del año están fuera de su zona; la cartera de CEDIS sí lo está, pero ahí
   no se aplica ningún depósito. Se paró antes de C1, como pidió Edgar, y se le propusieron D24 a D26, que firmó ese mismo día. Lección: la cartera y el dinero no viven
   en el mismo lugar; CEDIS tiene la cuarta parte de las facturas de crédito y ninguno de sus cobros.
+- **2026-12-31 (la compuerta, medida)** — Con lectura de producción autorizada por Francisco, el paralelo del 23 al 30 de diciembre: pasan
+  la condición 1 (todos los depósitos del libro están en la Suite) y la 2 (lo que la Suite resolvió sola coincide en 99.4 %); no pasa la
+  3 (262 pendientes contra 240 el 30-dic) y la 4 sigue sin la respuesta de Tesorería. En el paralelo nadie identificó a mano en la Suite.
+  Lección: la compuerta se atora en el uso y no en el motor; lo que la Suite hace sola ya alcanza, y lo que necesita a una persona no lo
+  tomó nadie. La condición que falta se resuelve con capacitación y llaves, no con código.
