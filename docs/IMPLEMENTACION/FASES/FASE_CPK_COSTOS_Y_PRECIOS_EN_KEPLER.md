@@ -1244,7 +1244,9 @@ y de ahí lo copian la caja y la ingesta.
     3. **El mínimo gana a la distancia entre niveles** (D23): el nivel corregido la pierde, y la ficha lo dice.
     4. **El precio tiene que poderse capturar:** se busca el primero, del mínimo hacia arriba, que dé un markup de 4 decimales.
     5. **Lo tecleado a mano no se cambia.** Frena, dice el mínimo y da un botón: «Poner $54.00».
-    6. **Si no cabe,** porque alcanza al precio normal o hay varios niveles bajo el mínimo, frena y nombra las salidas: subir el
+    6. **Si son varios niveles bajo el mínimo, suben todos** (D41, `[CPK.1.9.7]`): el de más cantidad al mínimo y cada uno arriba del que le
+       sigue, debajo del último que ya cumplía. Redondeados; si no caben, queda exacto primero el de más cantidad (D26).
+       **Si no cabe,** porque alcanza al precio normal, frena y nombra las salidas: subir el
        normal, quitar un nivel o bajar la caja. Nunca queda un freno sin salida.
     7. **Un producto que ya venía cruzado** se corrige cuando alguien propone algo en su ficha, aunque sólo toque la caja. La unidad
        que se corrige aparece en la tabla y se firma con el resto. Abrir la ficha sin tocar nada no propone nada.
@@ -1309,6 +1311,7 @@ y de ahí lo copian la caja y la ingesta.
     | `[CPK.1.9.4]` C3 | La ficha y la vista de quien aprueba | Mirada en escritorio, Fold y celular, claro y oscuro |
     | `[CPK.1.9.5]` C3 | La lista de cruzados, leída de Kepler por el ODS, con sucursal y hora de lectura; cada uno abre su ficha. Va junto con «Precios por redondear» (`[CPK.1.8.8]`): una lista con dos motivos, no dos listas | Uno corregido sale de la lista; con el espejo atrasado, lo dice |
     | `[CPK.1.9.6]` C4 | El ensayo que falta, ya con el freno y con las capturas | Los trece casos con quien propone, aprueba y captura |
+    | `[CPK.1.9.7]` C1 | Varios niveles bajo el mínimo: los acomoda todos (D41) | Escenarios 100 y 110, y los 8 de la muestra sin un empate |
 
     **Sin medir:** el catálogo completo y las otras ocho sucursales; si el cliente compra menos suelto cuando sube ese nivel; si el orden
     de captura cruza precios unos minutos (se prueba paso por paso en `[CPK.1.9.3]`).
@@ -1389,6 +1392,7 @@ borrarlo.
 | **D38** | ¿Cuánto más barata debe salir la unidad mayor? | 0.5 % como mínimo. Aceptada el 2026-12-31 | Es política de precios: la firma Dirección y vive como dato con dueño | **Validada** el 2026-12-31, sin nota |
 | **D39** | ¿Qué precio se corrige? | Sube la unidad menor; la mayor no baja. Aceptada el 2026-12-31 | Suben precios por volumen sueltos. El mínimo gana a la distancia entre niveles de D23 | **Validada** el 2026-12-31, sin nota |
 | **D40** | ¿Se permiten excepciones por razón comercial? | No por ahora. Aceptada el 2026-12-31 | Una promoción de pieza suelta por debajo de la caja no se podría proponer desde la Suite. Si aparece un caso real, se decide con él | **Validada** el 2026-12-31, sin nota |
+| **D41** | Si varios precios por volumen quedan bajo el mínimo, ¿la Suite los acomoda todos? | Sí. Aceptada el 2026-12-31 | **Amplía D39**, que sólo corregía uno. En la muestra de 96, hoy le pasa a 1; con la caja 5 puntos arriba, a 8, y en los 8 caben | **Validada** el 2026-12-31, sin nota |
 
 ## 6. Rebanadas
 
@@ -1526,7 +1530,7 @@ se emparejen (D7).
 | 97 | Freno: el nivel de paquete sugerido queda abajo de la caja | Sube al mínimo y al siguiente .00 o .50; dice que se corrigió |
 | 98 | Freno: el mismo precio, tecleado a mano | No lo cambia. Frena y ofrece ponerlo |
 | 99 | Freno: caja, paquete y pieza, y corregir el paquete mueve el mínimo de la pieza | Se resuelve de mayor a menor; ningún par queda cruzado |
-| 100 | Freno: dos niveles bajo el mínimo | Frena y nombra las salidas; ninguna deja otro freno sin salida |
+| 100 | Freno: dos niveles bajo el mínimo | Suben los dos, cada uno más barato que el anterior (D41) |
 | 101 | Freno: el nivel corregido alcanza al normal | Intenta el mínimo exacto; si no cabe, frena |
 | 102 | Freno: el cociente entre piezas no es exacto | El porcentaje se aplica antes de redondear; nunca queda un centavo abajo |
 | 103 | Freno: ningún markup de 4 decimales da el mínimo al centavo | Toma el siguiente precio que sí; no propone uno que Kepler no guarda |
@@ -1536,6 +1540,7 @@ se emparejen (D7).
 | 107 | Freno: se enciende la regla, o cambia, con una propuesta por aprobar | Vence. Control: una ya aprobada sigue y se cierra contra lo firmado |
 | 108 | Freno: se propone por la API un cruzado, sin pasar por la pantalla | Lo rechaza el servidor, también al aprobar |
 | 109 | Freno: un costo del proveedor o de sucursal deja precios cruzados | Pasa, avisa y ofrece «Revisar precios». Con la regla vacía, todo sigue como hoy |
+| 110 | Freno: varios niveles bajo el mínimo, con uno tecleado a mano o sin lugar debajo del normal | Lo tecleado no cambia: frena y su botón no empata con los demás. Sin lugar, frena y cada salida que nombra funciona |
 
 **Escala:** el pico medido, 217 productos × 9 servidores en una corrida, con fallos independientes por
 servidor, y el tiempo medido contra la meta que se fije.
@@ -1626,6 +1631,7 @@ por escrito.
 | 2026-12-31 | Primer ensayo de la ficha única con personas: 1 de 13 casos como dice la tarjeta. Se propuso, aprobó, rechazó y canceló sin errores, pero nadie capturó en el Concentrador de ensayo y los valores no fueron los de la hoja: la captura y el testigo siguen sin probarse con personas. Seis propuestas se aprobaron en 12 segundos, una con el aviso de que por caja dejaba de convenir. Se repite con el freno puesto | Francisco con Claude |
 | 2026-12-31 | Francisco pide que la Suite frene cuando suelto sale más barato que por caja, y acepta D37–D40. Diseño en §4.19, criticado en sólo lectura (§12.5), sin código. | Francisco con Claude |
 | 2026-12-31 | Edgar valida en la tarjeta D37–D40, sin notas y tal como se propusieron. D37 es el «sí» para construir `[CPK.1.9]` | Edgar, Francisco con Claude |
+| 2026-12-31 | Edgar decide adelantar #997 a #1000 y los fusiona ese día, con la regla apagada. Valida D41 en la tarjeta, sin nota: varios niveles bajo el mínimo se acomodan todos (`[CPK.1.9.7]`) | Edgar, Francisco con Claude |
 
 ---
 
@@ -1740,7 +1746,7 @@ pueda capturar. **No sustituye el «sí» de Edgar.**
 
 | Hallazgo | Qué se hizo |
 |---|---|
-| Con varios niveles bajo el mínimo, subirlos los empata y no hay salida | Frena y nombra las salidas; uno de 37 en la muestra; escenario 100 |
+| Con varios niveles bajo el mínimo, subirlos los empata y no hay salida | Primero frenaba y nombraba las salidas. Desde D41 sube cada uno un escalón; escenarios 100 y 110 |
 | Con tres unidades, corregir una mueve el mínimo de la otra | De mayor a menor, y se revisa el resultado completo; escenario 99 |
 | Puede no haber markup que dé el mínimo, y redondear antes lo deja corto | Primero el porcentaje; después, el primer precio que se pueda capturar; escenarios 102 y 103 |
 | La sucursal de referencia puede pedir menos que otra | Manda el mínimo más alto; escenario 104 |
