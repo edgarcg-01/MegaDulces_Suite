@@ -348,6 +348,45 @@ export interface ProductPriceChangeListDto {
   by_status: Record<ProductPriceChangeStatus, number>;
 }
 
+/** `[CPK.1.9.5]` Por qué un producto está en «Precios por revisar»: suelto más barato que por la unidad mayor, o un costo nuevo que quitó el redondeo. */
+export type ProductPriceReviewReason = 'unit_gap' | 'new_cost';
+
+/** Precios con impuestos, como en la ficha. Con `unit_gap`, el precio más alejado de su mínimo; `prices_below` dice cuántos hay. */
+export interface ProductPriceReviewItemDto {
+  product_code: string;
+  description: string;
+  reasons: ProductPriceReviewReason[];
+  /** Venta con impuestos de los últimos 30 días, toda la red. */
+  sales_30d: string;
+  unit: string | null;
+  /** Desde cuántas; `null` = el precio normal. */
+  from: string | null;
+  price: string | null;
+  minimum: string | null;
+  larger_unit: string | null;
+  price_by_larger: string | null;
+  prices_below: number;
+  /** Sucursales (código) donde algún precio está debajo. */
+  servers: string[];
+  cost_seen_at: string | null;
+  active_change: { id: string; folio: string; status: ProductPriceChangeStatus } | null;
+}
+
+/** `GET commercial/product-price-changes/review` — se deriva cada vez de Kepler (ODS); no guarda nada. */
+export interface ProductPriceReviewListDto {
+  items: ProductPriceReviewItemDto[];
+  /** Todos, aunque `items` se haya topado. */
+  total: number;
+  by_reason: Record<ProductPriceReviewReason, number>;
+  /** `null` = la regla está apagada y no se busca suelto más barato. */
+  min_unit_gap_pct: string | null;
+  rounding_on: boolean;
+  /** Cuántas sucursales hay en la red: para decir «todas». */
+  servers_total: number;
+  /** La última ingesta de fichas y de precios por volumen: la más vieja de las dos. `null` = no se sabe. */
+  read_at: string | null;
+}
+
 export interface ProductPriceChangeHistoryEntryDto {
   at: string;
   from: string | null;

@@ -1979,6 +1979,12 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER, Permission.COMMERCIAL_PRICE_CHANGE_APROBAR)]
       },
       {
+        // [CPK.1.9.5] Lo que conviene corregir: una unidad más barata suelta que por la mayor, o un costo nuevo que dejó el precio sin redondear.
+        path: 'catalogo/cambios/por-revisar',
+        loadComponent: () => import('./modules/compras/pages/compras-precios-por-revisar.component').then(m => m.ComprasPreciosPorRevisarComponent),
+        canActivate: [anyPermissionGuard(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER, Permission.COMMERCIAL_PRICE_CHANGE_APROBAR)]
+      },
+      {
         // [CPK.1.4] Proponer un cambio de costo o precio: sólo quien propone (quien sólo aprueba no captura).
         path: 'catalogo/cambios/nuevo',
         loadComponent: () => import('./modules/compras/pages/compras-cambio-precio-nuevo.component').then(m => m.ComprasCambioPrecioNuevoComponent),

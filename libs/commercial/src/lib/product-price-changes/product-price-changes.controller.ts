@@ -13,6 +13,7 @@ import type {
   ProductPriceChangeListQuery,
   ProductPriceChangePlanDto,
   ProductPriceEvidenceDto,
+  ProductPriceReviewListDto,
   ProductPriceStateDto,
   ProposeProductPriceChangeDto,
 } from '@megadulces/contracts';
@@ -59,6 +60,14 @@ export class ProductPriceChangesController {
   })
   estado(@Param('code') code: string): Promise<ProductPriceStateDto> {
     return this.service.estado(code);
+  }
+
+  // También antes de `@Get(':id')`.
+  @Get('review')
+  @RequireAnyPermission(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER, Permission.COMMERCIAL_PRICE_CHANGE_APROBAR)
+  @ApiOperation({ summary: 'Precios por revisar: suelto más barato que por la unidad mayor, o sin redondeo por un costo nuevo' })
+  porRevisar(): Promise<ProductPriceReviewListDto> {
+    return this.service.porRevisar();
   }
 
   @Post('preview')
