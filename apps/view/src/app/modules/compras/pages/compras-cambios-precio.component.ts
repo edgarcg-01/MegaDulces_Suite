@@ -255,10 +255,10 @@ const TOPE_DE_LA_LISTA = 200;
 
             <section aria-labelledby="cpc-plan-t">
               <h2 id="cpc-plan-t" class="cpc-h2">{{ tituloDelPlan() }}</h2>
+              @if (avisos().length) {
+                <ul class="cpc-avisos" id="cpc-avisos">@for (t of avisos(); track t) { <li><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ t }}</li> }</ul>
+              }
               @if (c.sheet; as h) {
-                @if (avisos().length) {
-                  <ul class="cpc-avisos" id="cpc-avisos">@for (t of avisos(); track t) { <li><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ t }}</li> }</ul>
-                }
                 <app-compras-ficha-precios [impuestos]="impuestos()" [bloques]="bloques()" [sheet]="h" />
               }
               <p class="cpc-sub">{{ esVolumen() ? 'Precios ' + impuestos() : 'Costos sin impuestos · precios ' + impuestos() }}</p>
@@ -300,9 +300,6 @@ const TOPE_DE_LA_LISTA = 200;
                 </ng-template>
               </p-table>
               </div>
-              }
-              @if (avisos().length && !c.sheet) {
-                <ul class="cpc-lista" id="cpc-avisos">@for (t of avisos(); track t) { <li>{{ t }}</li> }</ul>
               }
               @if (publicados().length) {
                 <h3 class="cpc-h3">En el catálogo y los pedidos</h3>
@@ -546,7 +543,7 @@ export class ComprasCambiosPrecioComponent implements OnInit {
   readonly masCaros = computed(() => masCaros(this.sel()?.capture));
   readonly publicados = computed(() => (this.sel()?.volume?.published ?? []).map(publicadoTexto));
   /** Los avisos que vio quien propuso: quien aprueba decide con lo mismo. */
-  readonly avisos = computed(() => (this.esVolumen() || this.sel()?.sheet ? avisosDelPlan(this.sel()?.servers ?? []) : []));
+  readonly avisos = computed(() => avisosDelPlan(this.sel()?.servers ?? []));
   /** Los precios por volumen: conservan el markup de su tramo, y cuántos se mueven un centavo por redondeo. */
   readonly notaTramos = computed(() => { const c = this.sel(); return c && c.kind !== 'volume' && c.kind !== 'price_sheet' ? notaDeTramos(c.servers) : null; });
   /** Arriba del plan, sólo lo que cambia de la ficha: antes, después y cuánto se mueve. */
