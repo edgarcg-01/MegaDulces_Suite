@@ -9,6 +9,9 @@ import {
 
 const n = (v: unknown) => Number(v) || 0;
 
+/** «Hoy» en México. `CURRENT_DATE` da el día de la sesión (UTC): desde las 18:00 ya es mañana. */
+const HOY_MX = `(now() AT TIME ZONE 'America/Mexico_City')::date`;
+
 /**
  * `[RA-PRO.63]` Flujo de compras: requisición → OC de Kepler (XA3501) → entrada (XA2001).
  * Solo lectura. La liga requisición→OC es SUGERIDA (ver `flujo-compras.contract.ts`): hoy nadie
@@ -34,7 +37,7 @@ export class PurchaseFlowService {
 
     return this.tk.run(async (trx) => {
       const rango = (await trx.raw(
-        `SELECT (CURRENT_DATE - ?::int)::text AS desde, CURRENT_DATE::text AS hasta`, [dias])).rows[0] as { desde: string; hasta: string };
+        `SELECT (${HOY_MX} - ?::int)::text AS desde, ${HOY_MX}::text AS hasta`, [dias])).rows[0] as { desde: string; hasta: string };
       const vacio: FlujoComprasDto = {
         desde: rango.desde, hasta: rango.hasta, dias, ventana_dias: VENTANA_OC_DIAS,
         resumen: resumenFlujo([]), requisiciones: [], negados_recurrentes: [], traspasos_fuera: 0,
@@ -44,7 +47,7 @@ export class PurchaseFlowService {
       // Filtro de requisiciones compartido por las dos consultas (mismo universo).
       const filtro = `
         r.tenant_id = :t AND r.estado <> 'cancelled'
-        AND r.created_at >= (CURRENT_DATE - CAST(:dias AS int))
+        AND r.created_at >= ((${HOY_MX} - CAST(:dias AS int))::timestamp AT TIME ZONE 'America/Mexico_City')
         ${codigos ? "AND (w.code = ANY(string_to_array(:codigos, ',')) OR w.kepler_code = ANY(string_to_array(:codigos, ',')))" : ''}`;
       // Los códigos son de dos dígitos (validados por el alcance): viajan como texto separado por comas.
       const b = { t: tenantId, dias, codigos: (codigos ?? []).join(',') };
@@ -52,7 +55,7 @@ export class PurchaseFlowService {
       const lineas = (await trx.raw(`
         SELECT r.id, r.folio,
                (r.created_at AT TIME ZONE 'America/Mexico_City')::date::text AS fecha,
-               CURRENT_DATE - (r.created_at AT TIME ZONE 'America/Mexico_City')::date AS dias_desde,
+               ${HOY_MX} - (r.created_at AT TIME ZONE 'America/Mexico_City')::date AS dias_desde,
                r.source_type, w.code AS wcode, w.kepler_code, w.name AS wname,
                s.code AS prov_code, s.name AS prov_name,
                p.sku, p.nombre, l.line_cost
@@ -190,7 +193,7 @@ export class PurchaseFlowService {
         const etapa = etapaRequisicion({ sinFuente: !sucK, conOc: !!e, conEntrada: !!entrada || !!deOtro, diasDesde });
         const motivo =
           etapa === 'sin_fuente' ? 'Este almacén no hace sus órdenes en Kepler (Wincaja): no hay OC que buscar.'
-          : etapa === 'esperando' ? `Tiene ${diasDesde} día(s); se espera la OC hasta ${VENTANA_OC_DIAS} días.`
+          : etapa === 'esperando' ? `${diasDesde <= 0 ? 'Es de hoy' : diasDesde === 1 ? 'Tiene 1 día' : `Tiene ${diasDesde} días`}; se espera la OC hasta ${VENTANA_OC_DIAS} días.`
           : etapa === 'sin_oc' ? `Ninguna OC del proveedor en ${VENTANA_OC_DIAS} días trae al menos la mitad de sus productos.`
           : deOtro ? `Se le pidió a ${h.prov_name ?? 'otro proveedor'} y llegó a nombre de ${deOtro.proveedores.join(' y ')}. No cuenta como surtido.`
           : e?.ambigua ? 'Otra OC trae los mismos productos: se ligó la más cercana en fecha.'
